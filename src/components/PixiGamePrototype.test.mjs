@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, test } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
+import prototypeSource from './PixiGamePrototype.vue?raw';
 
 function liveScene(controls = {}) {
     return {
@@ -323,6 +324,13 @@ describe('Pixi host labels', () => {
         expect(wrapper.find('.pixi-game-hint span').exists()).toBe(false);
         expect(wrapper.text()).not.toMatch(/priorité|BATTLEFIELD|Retour au menu|session Rust/u);
         wrapper.unmount();
+    });
+
+    test('keeps the exit button in the last header column when diagnostics are hidden', () => {
+        const rule = prototypeSource.match(/
+\.pixi-game-menu-actions \{([^}]*)\}/u)?.[1] ?? '';
+        expect(rule).toMatch(/grid-column:\s*-2/u);
+        expect(rule).toMatch(/justify-self:\s*end/u);
     });
 
     test('keeps its historical text by default and hides diagnostics on request', async () => {

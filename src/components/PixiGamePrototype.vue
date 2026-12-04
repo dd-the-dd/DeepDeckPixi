@@ -2666,6 +2666,9 @@ onBeforeUnmount(() => {
     align-items: center;
     display: flex;
     gap: 0.65rem;
+    /* Stay in the last column when the diagnostics column is hidden. */
+    grid-column: -2;
+    justify-self: end;
 }
 
 .pixi-game-frame-rate {
