@@ -11,25 +11,38 @@ export const PixiGame: DefineComponent<{
 
 export interface PixiLabels {
     advance: string;
+    counters: string;
     exitToMenu: string;
     liveHint: string;
+    log: string;
+    logEmpty: string;
     localBattlefield: string;
     manaPool: string;
     nextPlayer: string;
     opponentBattlefield: string;
     passPriority: string;
     passStack: string;
-    phases: Record<'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap', string>;
+    phases: Record<PixiPhaseId, string>;
+    phaseSteps: Record<PixiPhaseId, string>;
+    phaseTrack: string;
     playerNavigator: string;
     previousPlayer: string;
     priority: string;
+    priorityHolder: string;
     prototypeHint: string;
     replayHint: string;
+    stack: string;
+    stackEmpty: string;
     stopPassStack: string;
+    turn: string;
+    turnShort: string;
 }
 
-export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases'>> & {
+export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';
+
+export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps'>> & {
     phases?: Partial<PixiLabels['phases']>;
+    phaseSteps?: Partial<PixiLabels['phaseSteps']>;
 };
 
 export const defaultPixiLabels: Readonly<PixiLabels>;

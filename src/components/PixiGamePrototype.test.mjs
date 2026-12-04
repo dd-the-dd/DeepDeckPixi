@@ -346,3 +346,67 @@ describe('Pixi host labels', () => {
         quiet.unmount();
     });
 });
+
+describe('Pixi table status', () => {
+    function statusScene(extra = {}) {
+        const scene = liveScene({ showPassPriority: false, showAdvance: false });
+        scene.phase = 'main';
+        scene.status = '';
+        scene.turn = { number: 17, playerName: 'Pilot' };
+        scene.players = [
+            { id: 'p1', name: 'Pilot', local: true, active: true, life: 20, hand: [], zones: [], battlefield: [] },
+            { id: 'p2', name: 'Rival', local: false, priority: true, life: 20, hand: [], zones: [], battlefield: [] },
+        ];
+        return { ...scene, ...extra };
+    }
+
+    test('names the turn and the current phase in the top bar', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene(), labels: { turn: 'Turn' } } });
+        const track = wrapper.get('.pixi-turn-track');
+        expect(track.get('strong').text()).toBe('Turn 17 · Pilot');
+        expect(track.get('[aria-current="step"]').text()).toBe('Principale 1');
+        expect(track.findAll('li')).toHaveLength(6);
+        wrapper.unmount();
+    });
+
+    test('shows the host subtitle in the brand cell instead of over the turn', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene({ subtitle: 'Mill vs Reanimator' }) } });
+        const subtitle = wrapper.get('.pixi-game-brand .pixi-game-subtitle');
+        expect(subtitle.text()).toBe('Mill vs Reanimator');
+        expect(subtitle.attributes('title')).toBe('Mill vs Reanimator');
+        wrapper.unmount();
+        const bare = mount(PixiGamePrototype, { props: { scene: statusScene() } });
+        expect(bare.find('.pixi-game-subtitle').exists()).toBe(false);
+        bare.unmount();
+    });
+
+    test('keeps the stack and the game log in one side column and offers a decision host', async () => {
+        const scene = statusScene({ log: [{ id: '1', turn: 17, text: 'Pilot casts Brainstorm.' }] });
+        const wrapper = mount(PixiGamePrototype, { props: { scene, labels: { priorityHolder: 'Priority' } } });
+        await wrapper.vm.$nextTick();
+        const panel = wrapper.get('.pixi-stack-panel.pixi-side-panel');
+        expect(panel.text()).toContain('Priority : Rival');
+        expect(panel.text()).not.toContain('Avatar Aang');
+        expect(panel.get('.pixi-stack-empty').text()).toBe('La pile est vide.');
+        expect(panel.get('.pixi-game-log li').text()).toBe('T17 Pilot casts Brainstorm.');
+        const host = panel.get('.pixi-decision-host').element;
+        expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([host]);
+        wrapper.unmount();
+        expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([null]);
+    });
+
+    test('without a log the stack panel only appears for a non-empty stack', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene() } });
+        expect(wrapper.find('.pixi-stack-panel').exists()).toBe(false);
+        expect(wrapper.find('.pixi-decision-host').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('hides a do-nothing advance button and an empty status hint', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene(), labels: { liveHint: '' } } });
+        const buttons = wrapper.findAll('.pixi-game-controls button').map(button => button.text());
+        expect(buttons.some(text => /Continuer|Choose an action/u.test(text))).toBe(false);
+        expect(wrapper.find('.pixi-game-hint').exists()).toBe(false);
+        wrapper.unmount();
+    });
+});
