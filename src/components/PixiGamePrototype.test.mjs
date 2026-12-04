@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, test } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
+import prototypeSource from './PixiGamePrototype.vue?raw';
 
 function liveScene(controls = {}) {
     return {
@@ -295,5 +296,53 @@ describe('Pixi game controls', () => {
         expect(damage.attributes('style')).toContain('color: #123456');
         expect(wrapper.text()).not.toContain('8 commandant');
         wrapper.unmount();
+    });
+});
+
+describe('Pixi host labels', () => {
+    function priorityScene() {
+        const scene = liveScene();
+        scene.players = [{ id: 'p1', name: 'Pilot', local: true, life: 20, priority: true,
+            hand: [], zones: [], battlefield: [] }];
+        return scene;
+    }
+
+    test('lets the host show every visible table text in its own language', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: priorityScene(), labels: {
+            exitToMenu: 'Back to lab', liveHint: '', localBattlefield: 'Your battlefield',
+            opponentBattlefield: 'Opponent battlefield', passPriority: 'Pass', priority: 'priority',
+            phases: { main: 'First main phase' },
+        } } });
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.pixi-return-menu').text()).toBe('Back to lab');
+        expect(wrapper.get('.pixi-player-identity').text()).toContain('priority');
+        expect(wrapper.get('.pixi-zone-label-local').text()).toBe('Your battlefield');
+        expect(wrapper.get('.pixi-zone-label-opponent').text()).toBe('Opponent battlefield');
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Pass');
+        expect(wrapper.get('[data-phase-key="main"]').attributes('title')).toBe('First main phase');
+        expect(wrapper.get('[data-phase-key="end"]').attributes('title')).toBe('Fin de tour et nettoyage');
+        expect(wrapper.find('.pixi-game-hint span').exists()).toBe(false);
+        expect(wrapper.text()).not.toMatch(/priorité|BATTLEFIELD|Retour au menu|session Rust/u);
+        wrapper.unmount();
+    });
+
+    test('keeps the exit button in the last header column when diagnostics are hidden', () => {
+        const rule = prototypeSource.match(/^\.pixi-game-menu-actions \{([^}]*)\}/mu)?.[1] ?? '';
+        expect(rule).toMatch(/grid-column:\s*-2/u);
+        expect(rule).toMatch(/justify-self:\s*end/u);
+    });
+
+    test('keeps its historical text by default and hides diagnostics on request', async () => {
+        const defaults = mount(PixiGamePrototype, { props: { scene: priorityScene() } });
+        expect(defaults.get('.pixi-return-menu').text()).toBe('Retour au menu');
+        expect(defaults.get('.pixi-game-hint span').text()).toContain('session Rust');
+        expect(defaults.find('.pixi-game-frame-rate').exists()).toBe(true);
+        expect(defaults.find('.pixi-game-mode').exists()).toBe(true);
+        defaults.unmount();
+        const quiet = mount(PixiGamePrototype, { props: { scene: priorityScene(), showDiagnostics: false } });
+        expect(quiet.find('.pixi-game-frame-rate').exists()).toBe(false);
+        expect(quiet.find('.pixi-game-mode').exists()).toBe(false);
+        expect(quiet.find('.pixi-return-menu').exists()).toBe(true);
+        quiet.unmount();
     });
 });
