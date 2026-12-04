@@ -281,10 +281,10 @@
           : 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.' }}</span>
     </div>
 
-    <div class="pixi-zone-label pixi-zone-label-opponent">
+    <div class="pixi-zone-label pixi-zone-label-opponent" :style="zoneLabelStyle(false)">
       BATTLEFIELD ADVERSE
     </div>
-    <div class="pixi-zone-label pixi-zone-label-local">
+    <div class="pixi-zone-label pixi-zone-label-local" :style="zoneLabelStyle(true)">
       VOTRE BATTLEFIELD
     </div>
   </section>
@@ -305,10 +305,9 @@ import {
 import {
     pixiCardOutlineColor,
     pixiCounterEntries,
-    pixiHandScale,
     pixiHandFan,
-    pixiPermanentScale,
-    pixiPrivateZonePosition,
+    pixiRowSlots,
+    pixiTableBands,
     pixiToggledZoneKey,
 } from '../helpers/PixiGameLayout.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
@@ -522,6 +521,10 @@ let tokenViews = [];
 let livePlayerViews = [];
 let linkedExileViews = [];
 let livePlayerAnchors = new Map();
+let localHandBand = null;
+let tableBands = null;
+// Band geometry the DOM overlays follow: zone labels and opponent badges.
+const tableGeometry = ref(null);
 const liveCardPositions = new Map();
 let frameCounter = 0;
 let elapsedFpsTime = 0;
@@ -1540,6 +1543,24 @@ function createEquipmentView() {
     cardLayer.addChild(equipment);
 }
 
+// The live table: one tinted panel per battlefield and the middle line.
+function drawTableBands(width, height, bands) {
+    backgroundLayer.clear();
+    backgroundLayer.beginFill(0xf5f6f8);
+    backgroundLayer.drawRect(0, 0, width, height);
+    backgroundLayer.endFill();
+    const fields = [...bands.opponents.map(opponent => opponent.field), bands.local.field];
+    for (const field of fields) {
+        backgroundLayer.lineStyle(1.5, 0x98a2b3, 0.28);
+        backgroundLayer.beginFill(0xffffff, 0.78);
+        backgroundLayer.drawRoundedRect(field.x0, field.y0, field.x1 - field.x0, field.y1 - field.y0, 18);
+        backgroundLayer.endFill();
+    }
+    backgroundLayer.lineStyle(1, 0x667085, 0.22);
+    backgroundLayer.moveTo(24, bands.middleY);
+    backgroundLayer.lineTo(width - 24, bands.middleY);
+}
+
 function drawBackground(width, height) {
     backgroundLayer.clear();
     backgroundLayer.beginFill(0xf5f6f8);
@@ -1583,7 +1604,7 @@ function layoutRow(views, centerX, centerY, maxWidth, scale = 0.78) {
 
 function layoutHand(width, height) {
     const count = handViews.length;
-    const fan = pixiHandFan({ cardCount: count, width, height, cardWidth, cardHeight });
+    const fan = pixiHandFan({ band: localHandBand, cardCount: count, width, height, cardWidth, cardHeight });
     handViews.forEach((view, index) => {
         const { x, y, rotation, scale } = fan[index];
         view.handIndex = index;
@@ -1615,151 +1636,146 @@ function placeLiveView(view, x, y, rotation, scale, zIndex) {
     targetView(view, x, y, rotation, scale);
 }
 
-function layoutLiveGroup(
-    views,
-    centerX,
-    centerY,
-    availableWidth,
-    scale,
-    baseZIndex,
-    rotationForView = view => view.tapped ? Math.PI / 2 : 0,
-) {
-    if (views.length === 0) {
-        return;
-    }
-    const spacing = Math.min(cardWidth * scale * 0.82, availableWidth / Math.max(1, views.length));
-    const startX = centerX - ((views.length - 1) * spacing) / 2;
+function placeRow(views, slots, baseZIndex, rotationForView) {
     views.forEach((view, index) => {
-        placeLiveView(
-            view,
-            startX + index * spacing,
-            centerY,
-            rotationForView(view),
-            scale,
-            baseZIndex + index,
-        );
+        const slot = slots[index];
+        placeLiveView(view, slot.x, slot.y, rotationForView(view), slot.scale, baseZIndex + index);
     });
 }
 
-function liveOpponentAnchor(opponentIndex, opponentCount, width, height) {
-    if (opponentCount <= 1) {
-        return { x: width * 0.5, y: height * 0.29 };
-    }
-    if (opponentCount === 2) {
-        return {
-            x: width * (opponentIndex === 0 ? 0.3 : 0.7),
-            y: height * 0.29,
-        };
-    }
-    return [
-        { x: width * 0.27, y: height * 0.31 },
-        { x: width * 0.5, y: height * 0.27 },
-        { x: width * 0.73, y: height * 0.31 },
-    ][opponentIndex] ?? { x: width * 0.5, y: height * 0.25 };
+const tappedRotation = view => view.tapped ? Math.PI / 2 : 0;
+const zoneRotation = view => view.zoneId === 'exile' ? Math.PI / 2 : 0;
+
+function layoutCardRow(views, band, baseZIndex, options = {}) {
+    const rotationForView = options.rotationForView ?? tappedRotation;
+    const slots = pixiRowSlots({
+        band,
+        cardHeight,
+        cardWidth,
+        cards: views.map(view => ({ sideways: rotationForView(view) !== 0 })),
+        ...options,
+    });
+    placeRow(views, slots, baseZIndex, rotationForView);
 }
 
-function layoutLiveHand(views, player, anchor, width, height) {
+function layoutLiveHand(views, player, band, width, height) {
     if (player.local) {
         handViews = views;
+        localHandBand = band;
         layoutHand(width, height);
         views.forEach((view, index) => {
             view.restZIndex = index;
         });
         return;
     }
-    const scale = pixiHandScale({ cardCount: views.length, local: false, width });
-    const spacing = Math.min(
-        cardWidth * scale * 0.55,
-        Math.max(14, 240 / Math.max(1, views.length)),
-    );
-    const startX = anchor.x - ((views.length - 1) * spacing) / 2;
-    const handY = Math.max(62, anchor.y - cardHeight * 0.56);
-    views.forEach((view, index) => {
-        const rotation = (index - (views.length - 1) / 2) * 0.025;
-        placeLiveView(view, startX + index * spacing, handY, rotation, scale, 120 + index);
+    layoutCardRow(views, band, 120, {
+        gap: 4,
+        maxScale: 0.62,
+        minScale: 0.2,
+        rotationForView: () => 0,
     });
 }
 
-function layoutLivePlayerBoard(entry, anchor, width, playerCount) {
-    const regionWidth = playerCount > 2 ? width * 0.3 : width * 0.86;
+function layoutLivePlayerBoard(entry, bands) {
     const unattached = entry.permanentViews.filter(view => !view.attachedTo);
-    const groups = {
-        creature: unattached.filter(view => view.cardKind === 'creature'),
-        land: unattached.filter(view => view.cardKind === 'land'),
-        other: unattached.filter(view => !['creature', 'land'].includes(view.cardKind)),
-    };
-    const largestGroup = Math.max(0, ...Object.values(groups).map(group => group.length));
-    const scale = pixiPermanentScale({ largestGroup, playerCount, width });
-    const groupWidth = regionWidth / 3;
+    const lands = unattached.filter(view => view.cardKind === 'land');
+    // Creatures first, then other permanents, in one row toward the middle.
+    const nonlands = [
+        ...unattached.filter(view => view.cardKind === 'creature'),
+        ...unattached.filter(view => !['creature', 'land'].includes(view.cardKind)),
+    ];
+    layoutCardRow(lands, bands.lands, 20);
+    layoutCardRow(nonlands, bands.nonlands, 40);
     const verticalDirection = entry.player.local ? 1 : -1;
-    layoutLiveGroup(
-        groups.land,
-        anchor.x - groupWidth,
-        anchor.y + verticalDirection * 26,
-        groupWidth,
-        scale,
-        20,
-    );
-    layoutLiveGroup(groups.creature, anchor.x, anchor.y, groupWidth, scale, 40);
-    layoutLiveGroup(
-        groups.other,
-        anchor.x + groupWidth,
-        anchor.y + verticalDirection * 12,
-        groupWidth,
-        scale,
-        30,
-    );
     for (const attachment of entry.permanentViews.filter(view => view.attachedTo)) {
         const host = entry.permanentViews.find(view => view.cardId === attachment.attachedTo);
         if (host) {
             placeLiveView(
                 attachment,
-                host.restX + 12,
-                host.restY + verticalDirection * 18,
+                host.restX + 14 * host.restScale,
+                host.restY + verticalDirection * 8 * host.restScale,
                 host.restRotation - 0.04,
-                scale * 0.82,
+                host.restScale * 0.82,
                 Math.max(1, host.restZIndex - 1),
             );
         } else {
-            placeLiveView(attachment, anchor.x, anchor.y, 0, scale * 0.82, 10);
+            placeLiveView(attachment, bands.centerX, (bands.nonlands.y0 + bands.nonlands.y1) / 2, 0, 0.5, 10);
         }
     }
-    // Private zones stay on their owner's side of the table. Moving the row
-    // toward the outside edge keeps it clear of both hands and battlefield lands.
-    const privateZonePosition = pixiPrivateZonePosition({
-        anchorX: anchor.x,
-        anchorY: anchor.y,
-        local: entry.player.local,
-        regionWidth,
-        width,
+    layoutCardRow(entry.zoneViews, bands.zones, 150, {
+        align: 'start',
+        maxScale: 0.66,
+        rotationForView: zoneRotation,
     });
-    layoutLiveGroup(
-        entry.zoneViews,
-        privateZonePosition.x,
-        privateZonePosition.y,
-        Math.min(regionWidth * 0.82, 210),
-        Math.min(0.66, scale * 0.7),
-        150,
-        view => view.zoneId === 'exile' ? Math.PI / 2 : 0,
-    );
+}
+
+// How far an opponent badge reaches each side of its centre, name included.
+function opponentHudExtent() {
+    const hud = canvasHost.value?.parentElement
+        ?.querySelector('.pixi-player-hud:not(.pixi-player-hud-local)');
+    if (!hud) {
+        return { left: 85, right: 85 };
+    }
+    const box = hud.getBoundingClientRect();
+    const centerX = (box.left + box.right) / 2;
+    let left = box.left;
+    let right = box.right;
+    for (const element of hud.querySelectorAll('*')) {
+        const part = element.getBoundingClientRect();
+        if (part.width) {
+            left = Math.min(left, part.left);
+            right = Math.max(right, part.right);
+        }
+    }
+    return { left: centerX - left, right: right - centerX };
+}
+
+function tableReserves(height) {
+    const topbar = canvasHost.value?.parentElement?.querySelector('.pixi-game-topbar');
+    const stackPanel = canvasHost.value?.parentElement?.querySelector('.pixi-stack-panel');
+    const stackWidth = stackPanel?.getBoundingClientRect().width
+        || (displayStackItems.value.length ? 216 : 0);
+    return {
+        bottomReserve: Math.min(62, height * 0.08),
+        hudExtent: opponentHudExtent(),
+        rightReserve: stackWidth ? stackWidth + 12 : 0,
+        top: (topbar?.getBoundingClientRect().height || 48) + 8,
+    };
 }
 
 function layoutLiveScene(width, height) {
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
-    const playerCount = livePlayerViews.length;
+    const bands = pixiTableBands({
+        height,
+        opponentCount: opponents.length,
+        width,
+        ...tableReserves(height),
+    });
+    tableBands = bands;
     if (localEntry) {
-        const anchor = { x: width * 0.5, y: height * 0.49 };
-        livePlayerAnchors.set(localEntry.player.id, anchor);
-        layoutLivePlayerBoard(localEntry, anchor, width, playerCount);
-        layoutLiveHand(localEntry.handViews, localEntry.player, anchor, width, height);
+        livePlayerAnchors.set(localEntry.player.id, {
+            x: bands.local.centerX,
+            y: (bands.local.field.y0 + bands.local.field.y1) / 2,
+        });
+        layoutLivePlayerBoard(localEntry, bands.local);
+        layoutLiveHand(localEntry.handViews, localEntry.player, bands.local.hand, width, height);
     }
     opponents.forEach((entry, opponentIndex) => {
-        const anchor = liveOpponentAnchor(opponentIndex, opponents.length, width, height);
-        livePlayerAnchors.set(entry.player.id, anchor);
-        layoutLivePlayerBoard(entry, anchor, width, playerCount);
-        layoutLiveHand(entry.handViews, entry.player, anchor, width, height);
+        const opponentBands = bands.opponents[opponentIndex];
+        livePlayerAnchors.set(entry.player.id, {
+            x: opponentBands.centerX,
+            y: (opponentBands.field.y0 + opponentBands.field.y1) / 2,
+        });
+        layoutLivePlayerBoard(entry, opponentBands);
+        layoutLiveHand(entry.handViews, entry.player, opponentBands.hand, width, height);
     });
+    tableGeometry.value = {
+        middleY: bands.middleY,
+        opponentCenters: Object.fromEntries(opponents.map((entry, index) => [
+            entry.player.id, bands.opponents[index].centerX,
+        ])),
+    };
     layoutLinkedExileViews();
 }
 
@@ -1782,8 +1798,8 @@ function layoutLinkedExileViews() {
         const direction = sourceEntry?.player?.local ? 1 : -1;
         placeLiveView(
             view,
-            source.restX + index * 11,
-            source.restY + direction * index * 20,
+            source.restX + index * 14 * source.restScale,
+            source.restY + direction * index * 6 * source.restScale,
             source.restRotation + 0.035 * index,
             source.restScale * 0.78,
             Math.max(1, source.restZIndex - index - 1),
@@ -1796,12 +1812,13 @@ function layoutScene() {
         return;
     }
     const { width, height } = app.screen;
-    drawBackground(width, height);
     if (props.scene) {
         layoutLiveScene(width, height);
+        drawTableBands(width, height, tableBands);
         drawCombatArrow();
         return;
     }
+    drawBackground(width, height);
     const rowWidth = Math.max(360, width - 310);
     layoutRow(opponentPermanentViews, width / 2, height * 0.33, rowWidth, width < 900 ? 0.62 : 0.72);
     layoutRow(localPermanentViews, width / 2, height * 0.66, rowWidth, width < 900 ? 0.66 : 0.78);
@@ -2048,8 +2065,29 @@ function hudClasses(player, playerIndex) {
 }
 
 function playerHudStyle(player, playerIndex) {
+    const centerX = tableGeometry.value?.opponentCenters?.[player.id];
+    // Live tables centre each opponent badge over that opponent's column.
     return {
         '--pixi-player-accent': playerAccent(player, playerIndex),
+        ...(player.local || centerX === undefined ? {} : {
+            left: `${centerX}px`,
+            right: 'auto',
+            transform: 'translateX(-50%)',
+        }),
+    };
+}
+
+// Labels sit in the gutter on the middle line, outside both battlefields.
+function zoneLabelStyle(local) {
+    const middleY = tableGeometry.value?.middleY;
+    if (middleY === undefined) {
+        return {};
+    }
+    return {
+        bottom: 'auto',
+        left: '2rem',
+        top: `${local ? middleY + 2 : middleY - 13}px`,
+        transform: 'none',
     };
 }
 
