@@ -1,0 +1,45 @@
+/**
+ * Visible text of the Pixi table. Hosts pass a partial `labels` prop so the
+ * whole table reads in the host's language; anything left out keeps these
+ * defaults, which are the strings the renderer has always shown.
+ */
+export const defaultPixiLabels = Object.freeze({
+    advance: 'Continuer',
+    exitToMenu: 'Retour au menu',
+    liveHint: 'Les cartes et les actions proviennent de la session Rust active.',
+    localBattlefield: 'VOTRE BATTLEFIELD',
+    manaPool: 'Réserve de mana',
+    nextPlayer: 'Joueur suivant',
+    opponentBattlefield: 'BATTLEFIELD ADVERSE',
+    passPriority: 'Pass priority',
+    passStack: 'Passer toute la pile',
+    phases: Object.freeze({
+        blockers: 'Déclaration des bloqueurs',
+        combat: 'Attaque et blessures de combat',
+        end: 'Fin de tour et nettoyage',
+        main: 'Première phase principale',
+        main2: 'Deuxième phase principale',
+        untap: 'Dégagement, entretien et pioche',
+    }),
+    playerNavigator: 'Changer le joueur observé',
+    previousPlayer: 'Joueur précédent',
+    priority: 'priorité',
+    prototypeHint: 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.',
+    replayHint: 'Les décisions enregistrées défilent automatiquement dans la table Pixi.',
+    stopPassStack: 'Arrêter auto-pass',
+});
+
+function textOr(value, fallback) {
+    return typeof value === 'string' ? value : fallback;
+}
+
+/** Merges host labels over the defaults. An empty string hides optional text. */
+export function resolvePixiLabels(overrides = {}) {
+    const labels = { ...defaultPixiLabels };
+    for (const [key, fallback] of Object.entries(defaultPixiLabels)) {
+        if (key !== 'phases') labels[key] = textOr(overrides?.[key], fallback);
+    }
+    labels.phases = Object.fromEntries(Object.entries(defaultPixiLabels.phases)
+        .map(([key, fallback]) => [key, textOr(overrides?.phases?.[key], fallback)]));
+    return labels;
+}

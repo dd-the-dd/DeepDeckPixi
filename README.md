@@ -30,7 +30,10 @@ import '@deepdeck/pixi/style.css';
 `PixiGame` accepts a versioned scene and emits action identifiers; it does not
 decide whether an action is legal. Hosts may inject `brandName` and
 `brandLogoUrl`, which keeps DeepDeck Local visually distinct from Deep Deck
-League without forking the renderer.
+League without forking the renderer. `labels` replaces any visible text
+(see `defaultPixiLabels`; an empty hint hides it) so the table reads in the
+host's language, and `showDiagnostics: false` hides the renderer name and the
+frame-rate counter from players.
 
 ## Use the replay host
 
