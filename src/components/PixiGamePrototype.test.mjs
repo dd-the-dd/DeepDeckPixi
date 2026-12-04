@@ -327,8 +327,7 @@ describe('Pixi host labels', () => {
     });
 
     test('keeps the exit button in the last header column when diagnostics are hidden', () => {
-        const rule = prototypeSource.match(/
-\.pixi-game-menu-actions \{([^}]*)\}/u)?.[1] ?? '';
+        const rule = prototypeSource.match(/^\.pixi-game-menu-actions \{([^}]*)\}/mu)?.[1] ?? '';
         expect(rule).toMatch(/grid-column:\s*-2/u);
         expect(rule).toMatch(/justify-self:\s*end/u);
     });
