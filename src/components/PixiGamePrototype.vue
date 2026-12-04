@@ -38,8 +38,24 @@
           :alt="brandName"
         >
         <strong v-else class="pixi-game-brand-name">{{ brandName }}</strong>
+        <span v-if="scene?.subtitle" class="pixi-game-subtitle" :title="scene.subtitle">{{ scene.subtitle }}</span>
       </div>
-      <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      <div class="pixi-game-center">
+        <nav v-if="phaseTrackVisible" class="pixi-turn-track" :aria-label="labels.phaseTrack">
+          <strong>{{ turnLabel }}</strong>
+          <ol>
+            <li
+              v-for="step in phaseMarkers"
+              :key="step.id"
+              :class="{ active: activePhaseId === step.id }"
+              :aria-current="activePhaseId === step.id ? 'step' : undefined"
+            >
+              {{ labels.phaseSteps[step.id] }}
+            </li>
+          </ol>
+        </nav>
+        <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      </div>
       <div class="pixi-game-menu-actions">
         <span v-if="showDiagnostics" class="pixi-game-frame-rate">{{ fps }} FPS</span>
         <button v-if="!isReplay" type="button" class="pixi-return-menu" @click="emit('exit')">
@@ -169,12 +185,19 @@
       </div>
     </aside>
 
-    <aside v-if="displayStackItems.length" class="pixi-stack-panel">
+    <aside
+      v-if="sidePanelVisible || displayStackItems.length"
+      class="pixi-stack-panel"
+      :class="{ 'pixi-side-panel': sidePanelVisible }"
+    >
       <div class="pixi-panel-title">
-        <strong>Stack</strong>
-        <span>Priorité : Avatar Aang</span>
+        <strong>{{ labels.stack }}</strong>
+        <span v-if="priorityHolderName">{{ labels.priorityHolder }} : {{ priorityHolderName }}</span>
       </div>
-      <div class="pixi-stack-card-fan" :style="{ '--stack-count': displayStackItems.length }">
+      <p v-if="!displayStackItems.length" class="pixi-stack-empty">
+        {{ labels.stackEmpty }}
+      </p>
+      <div v-else class="pixi-stack-card-fan" :style="{ '--stack-count': displayStackItems.length }">
         <button
           v-for="(item, index) in displayStackItems"
           :key="item.id"
@@ -200,10 +223,25 @@
           <small>{{ item.detail }}</small>
         </button>
       </div>
+      <section v-if="sidePanelVisible" class="pixi-game-log" :aria-label="labels.log">
+        <div class="pixi-panel-title">
+          <strong>{{ labels.log }}</strong>
+        </div>
+        <ol ref="logList" aria-live="polite">
+          <li v-for="entry in scene.log" :key="entry.id">
+            <span v-if="entry.turn">{{ labels.turnShort }}{{ entry.turn }}</span>
+            {{ entry.text }}
+          </li>
+          <li v-if="!scene.log.length" class="pixi-game-log-empty">
+            {{ labels.logEmpty }}
+          </li>
+        </ol>
+      </section>
+      <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
     </aside>
 
     <details v-if="counterCards.length" class="pixi-counter-inspector">
-      <summary>Marqueurs · {{ counterCards.length }}</summary>
+      <summary>{{ labels.counters }} · {{ counterCards.length }}</summary>
       <div class="pixi-counter-list">
         <section v-for="card in counterCards" :key="card.id">
           <strong>{{ card.name }}</strong>
@@ -251,7 +289,7 @@
           {{ labels.passPriority }}
         </button>
         <button
-          v-else
+          v-else-if="scene.controls?.showAdvance !== false"
           type="button"
           class="primary"
           :disabled="!scene.controls?.canAdvance"
@@ -276,8 +314,8 @@
       </template>
     </div>
 
-    <div class="pixi-game-hint">
-      <strong>{{ displayStatus }}</strong>
+    <div v-if="displayStatus || hintDetail" class="pixi-game-hint">
+      <strong v-if="displayStatus">{{ displayStatus }}</strong>
       <span v-if="hintDetail">{{ hintDetail }}</span>
     </div>
 
@@ -359,6 +397,7 @@ const emit = defineEmits([
     'toggle-pass-stack',
     'toggle-priority',
     'controls-ready',
+    'decision-host-ready',
     'visual-settled',
 ]);
 const extensionControls = ref(null);
@@ -426,6 +465,36 @@ const demoPlayers = computed(() => [
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
+// The host opts into a fixed side column (stack and game log) by sending `scene.log`.
+const wideViewport = ref(typeof window === 'undefined' || window.innerWidth >= 900);
+const sidePanelVisible = computed(() => {
+    return isPlay.value && Array.isArray(props.scene?.log) && wideViewport.value;
+});
+const logList = ref(null);
+// Hosts render the current decision at the bottom of the side column.
+const decisionHost = ref(null);
+watch(decisionHost, element => emit('decision-host-ready', element ?? null), { flush: 'post' });
+const priorityHolderName = computed(() => {
+    return (props.scene?.players ?? []).find(player => player.priority)?.name ?? '';
+});
+const phaseTrackVisible = computed(() => Boolean(props.scene) && isPlay.value);
+const activePhaseId = computed(() => {
+    return phaseMarkers.find(marker => marker.phases.includes(displayPhase.value))?.id ?? '';
+});
+// Keep the newest log line in view, like a chat.
+watch([() => props.scene?.log?.length ?? 0, logList], async () => {
+    await nextTick();
+    if (logList.value) {
+        logList.value.scrollTop = logList.value.scrollHeight;
+    }
+}, { flush: 'post', immediate: true });
+const turnLabel = computed(() => {
+    const turn = props.scene?.turn;
+    const activeName = turn?.playerName ??
+        (props.scene?.players ?? []).find(player => player.active)?.name ?? '';
+    const number = turn?.number ? `${labels.value.turn} ${turn.number}` : '';
+    return [number, activeName].filter(Boolean).join(' · ');
+});
 const hintDetail = computed(() => {
     if (isReplay.value) return labels.value.replayHint;
     return isLiveGame.value ? labels.value.liveHint : labels.value.prototypeHint;
@@ -491,7 +560,7 @@ const outcomeDetail = computed(() => {
 const phaseMarkers = [
     { glyph: '↻', id: 'untap', phases: ['untap', 'upkeep', 'draw'] },
     { glyph: '✦', id: 'main', main: true, phases: ['main'] },
-    { glyph: '⚔', id: 'combat', phases: ['attack', 'combat', 'damageOrder'] },
+    { glyph: '⚔', id: 'combat', phases: ['attack', 'combat', 'damageOrder', 'beginningOfCombat', 'firstStrikeDamage', 'endOfCombat'] },
     { glyph: '◆', id: 'blockers', phases: ['blockers'] },
     { glyph: '✦', id: 'main2', main: true, phases: ['main2', 'secondMain'] },
     { glyph: '☾', id: 'end', phases: ['end', 'discard'] },
@@ -1747,8 +1816,11 @@ function opponentHudExtent() {
 function tableReserves(height) {
     const topbar = canvasHost.value?.parentElement?.querySelector('.pixi-game-topbar');
     const stackPanel = canvasHost.value?.parentElement?.querySelector('.pixi-stack-panel');
-    const stackWidth = stackPanel?.getBoundingClientRect().width
-        || (displayStackItems.value.length ? 216 : 0);
+    // Before Vue has drawn the panel, reserve the width its CSS will give it.
+    const expectedWidth = sidePanelVisible.value
+        ? Math.min(256, Math.max(208, window.innerWidth * 0.17))
+        : displayStackItems.value.length ? 216 : 0;
+    const stackWidth = stackPanel?.getBoundingClientRect().width || expectedWidth;
     return {
         bottomReserve: Math.min(62, height * 0.08),
         hudExtent: opponentHudExtent(),
@@ -2183,6 +2255,7 @@ function endMobilePlayerSwipe(event) {
 
 function updateCompactViewport() {
     compactViewport.value = window.innerWidth <= 700;
+    wideViewport.value = window.innerWidth >= 900;
 }
 
 function commanderDamageEntries(player) {
@@ -2279,6 +2352,7 @@ onBeforeUnmount(() => {
     toolbarObserver?.disconnect();
     visualSceneLatch.cancel();
     emit('controls-ready', null);
+    emit('decision-host-ready', null);
     window.removeEventListener('resize', updateCompactViewport);
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;
@@ -2516,6 +2590,8 @@ onBeforeUnmount(() => {
     border: 1px solid rgb(133 225 194 / 20%);
     border-radius: 0.65rem;
     box-shadow: 0 0.8rem 2.2rem rgb(0 0 0 / 28%);
+    /* Explicit: a host's global `aside` rules must not reflow the stack. */
+    display: block;
     max-height: 48%;
     overflow: hidden;
     padding: 0.45rem;
@@ -3349,5 +3425,162 @@ onBeforeUnmount(() => {
 @media (max-width: 600px) {
     .pixi-game-controls:has(.pixi-extension-controls:not(:empty)) { gap: .35rem; padding: .35rem; }
     .pixi-extension-controls:not(:empty) { flex: 1 1 100%; }
+}
+
+/* Turn and phase, in words, in the middle of the top bar. */
+.pixi-game-center {
+    align-items: center;
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+    min-width: 0;
+}
+
+.pixi-turn-track {
+    align-items: center;
+    display: flex;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.pixi-turn-track > strong {
+    color: #101828;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.pixi-turn-track ol {
+    display: flex;
+    gap: 0.25rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.pixi-turn-track li {
+    border-radius: 999px;
+    color: #667085;
+    font-size: 0.72rem;
+    padding: 0.28rem 0.6rem;
+    white-space: nowrap;
+}
+
+.pixi-turn-track li.active {
+    background: #7d2f36;
+    color: #fff;
+    font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+    .pixi-turn-track li:not(.active) { display: none; }
+}
+
+/* Never wrap the top bar: the opponent badges sit right under it. */
+.pixi-game-topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.pixi-game-center { overflow: hidden; }
+
+/* The host's subtitle (the matchup) shares the brand cell and gives way first. */
+.pixi-game-brand { min-width: 0; }
+
+.pixi-game-subtitle {
+    color: #475467;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    max-width: clamp(8rem, 22vw, 24rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .pixi-game-subtitle { display: none; }
+}
+
+@media (max-width: 700px) {
+    .pixi-turn-track > strong { display: none; }
+}
+
+/* Fixed right column: the stack on top, the game log below. */
+.pixi-stack-panel.pixi-side-panel {
+    bottom: calc(var(--pixi-toolbar-height, 3.25rem) + 0.6rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: none;
+    overflow: hidden;
+    right: 0.55rem;
+    top: 3.6rem;
+    transform: none;
+    width: clamp(13rem, 17vw, 16rem);
+}
+
+.pixi-side-panel .pixi-stack-card-fan {
+    flex: 0 1 auto;
+    max-height: 55%;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.pixi-side-panel .pixi-stack-empty {
+    color: #667085;
+    font-size: 0.72rem;
+    margin: 0;
+    padding: 0.2rem 0.4rem;
+}
+
+.pixi-game-log {
+    background: rgb(255 255 255 / 96%);
+    border: 1px solid #d0d5dd;
+    border-radius: 0.4rem;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.pixi-game-log .pixi-panel-title {
+    border: 0;
+    border-bottom: 1px solid #eaecf0;
+    border-radius: 0.4rem 0.4rem 0 0;
+    box-shadow: none;
+}
+
+.pixi-game-log ol {
+    color: #1d2433;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.72rem;
+    gap: 0.35rem;
+    line-height: 1.4;
+    list-style: none;
+    margin: 0;
+    overflow-y: auto;
+    padding: 0.5rem 0.6rem;
+}
+
+.pixi-game-log li span {
+    color: #8a8f99;
+    margin-right: 0.35rem;
+}
+
+.pixi-game-log-empty { color: #667085; }
+
+.pixi-decision-host {
+    flex: 0 0 auto;
+    max-height: 55%;
+    overflow-y: auto;
+}
+
+.pixi-decision-host:empty { display: none; }
+
+/* With the side column open, the counter inspector sits just left of it. */
+.pixi-game-prototype:has(.pixi-side-panel) .pixi-counter-inspector {
+    right: calc(clamp(13rem, 17vw, 16rem) + 1.1rem);
 }
 </style>

@@ -33,7 +33,9 @@ decide whether an action is legal. Hosts may inject `brandName` and
 League without forking the renderer. `labels` replaces any visible text
 (see `defaultPixiLabels`; an empty hint hides it) so the table reads in the
 host's language, and `showDiagnostics: false` hides the renderer name and the
-frame-rate counter from players.
+frame-rate counter from players. A scene may carry `subtitle` (for example the
+matchup), shown beside the brand, and `turn` / `log` for the turn track and
+the game log.
 
 ## Use the replay host
 
