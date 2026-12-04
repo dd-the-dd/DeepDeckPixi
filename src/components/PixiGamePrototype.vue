@@ -35,11 +35,11 @@
         >
         <strong v-else class="pixi-game-brand-name">{{ brandName }}</strong>
       </div>
-      <span class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
       <div class="pixi-game-menu-actions">
-        <span class="pixi-game-frame-rate">{{ fps }} FPS</span>
+        <span v-if="showDiagnostics" class="pixi-game-frame-rate">{{ fps }} FPS</span>
         <button v-if="!isReplay" type="button" class="pixi-return-menu" @click="emit('exit')">
-          Retour au menu
+          {{ labels.exitToMenu }}
         </button>
       </div>
     </header>
@@ -62,7 +62,7 @@
     >
       <span class="pixi-player-identity">
         <strong>{{ player.name }}</strong>
-        <span v-if="player.priority">priorité</span>
+        <span v-if="player.priority">{{ labels.priority }}</span>
         <span
           v-for="damage in commanderDamageEntries(player)"
           :key="`${player.id}:${damage.commanderId}`"
@@ -74,7 +74,7 @@
       </span>
       <span class="pixi-turn-hud" :class="player.local ? 'pixi-turn-hud-bottom' : 'pixi-turn-hud-top'">
         <div class="pixi-phase-orbit">
-          <span v-if="player.mana?.length" class="pixi-mana-pool" aria-label="Réserve de mana">
+          <span v-if="player.mana?.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
             <span v-for="mana in player.mana" :key="`${player.id}-${mana.symbol}`">
               <i
                 class="ms ms-cost"
@@ -89,8 +89,8 @@
             class="pixi-phase-marker"
             :class="{ active: isPhaseMarkerActive(player, phaseOption) }"
             :data-phase-key="phaseOption.id"
-            :aria-label="phaseOption.label"
-            :title="phaseOption.label"
+            :aria-label="labels.phases[phaseOption.id]"
+            :title="labels.phases[phaseOption.id]"
           >
             {{ phaseOption.glyph }}
           </span>
@@ -102,9 +102,9 @@
     <nav
       v-if="mobileFocusEnabled"
       class="pixi-mobile-player-navigator"
-      aria-label="Changer le joueur observé"
+      :aria-label="labels.playerNavigator"
     >
-      <button type="button" aria-label="Joueur précédent" @click="focusAdjacentOpponent(-1)">
+      <button type="button" :aria-label="labels.previousPlayer" @click="focusAdjacentOpponent(-1)">
         ‹
       </button>
       <div class="pixi-mobile-player-summaries">
@@ -119,7 +119,7 @@
           <strong>{{ player.life }} PV · {{ permanentCount(player) }} perm.</strong>
         </button>
       </div>
-      <button type="button" aria-label="Joueur suivant" @click="focusAdjacentOpponent(1)">
+      <button type="button" :aria-label="labels.nextPlayer" @click="focusAdjacentOpponent(1)">
         ›
       </button>
     </nav>
@@ -235,7 +235,7 @@
           :disabled="!scene.controls.canPassStack"
           @click="emit('toggle-pass-stack')"
         >
-          {{ scene.controls.passStackActive ? 'Arrêter auto-pass' : 'Passer toute la pile' }}
+          {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
         </button>
         <button
           v-if="scene.controls?.showPassPriority"
@@ -244,7 +244,7 @@
           :disabled="!scene.controls?.canPassPriority"
           @click="emit('pass-priority')"
         >
-          Pass priority
+          {{ labels.passPriority }}
         </button>
         <button
           v-else
@@ -253,7 +253,7 @@
           :disabled="!scene.controls?.canAdvance"
           @click="emit('advance')"
         >
-          {{ scene.controls?.advanceLabel || 'Continuer' }}
+          {{ scene.controls?.advanceLabel || labels.advance }}
         </button>
       </template>
       <template v-else>
@@ -274,18 +274,14 @@
 
     <div class="pixi-game-hint">
       <strong>{{ displayStatus }}</strong>
-      <span>{{ isReplay
-        ? 'Les décisions enregistrées défilent automatiquement dans la table Pixi.'
-        : isLiveGame
-          ? 'Les cartes et les actions proviennent de la session Rust active.'
-          : 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.' }}</span>
+      <span v-if="hintDetail">{{ hintDetail }}</span>
     </div>
 
     <div class="pixi-zone-label pixi-zone-label-opponent">
-      BATTLEFIELD ADVERSE
+      {{ labels.opponentBattlefield }}
     </div>
     <div class="pixi-zone-label pixi-zone-label-local">
-      VOTRE BATTLEFIELD
+      {{ labels.localBattlefield }}
     </div>
   </section>
 </template>
@@ -313,6 +309,7 @@ import {
 } from '../helpers/PixiGameLayout.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
+import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 
 const props = defineProps({
     cardBackUrl: {
@@ -327,6 +324,10 @@ const props = defineProps({
         default: 'DeepDeck Pixi',
         type: String,
     },
+    labels: {
+        default: () => ({}),
+        type: Object,
+    },
     mode: {
         default: 'play',
         type: String,
@@ -336,7 +337,12 @@ const props = defineProps({
         default: null,
         type: Object,
     },
+    showDiagnostics: {
+        default: true,
+        type: Boolean,
+    },
 });
+const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
     'advance',
     'card-click',
@@ -417,6 +423,10 @@ const demoPlayers = computed(() => [
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
+const hintDetail = computed(() => {
+    if (isReplay.value) return labels.value.replayHint;
+    return isLiveGame.value ? labels.value.liveHint : labels.value.prototypeHint;
+});
 const allPlayers = computed(() => props.scene?.players ?? demoPlayers.value);
 const localPlayer = computed(() => {
     return allPlayers.value.find(player => player.local) ?? allPlayers.value[0] ?? null;
@@ -476,12 +486,12 @@ const outcomeDetail = computed(() => {
 });
 
 const phaseMarkers = [
-    { glyph: '↻', id: 'untap', label: 'Dégagement, entretien et pioche', phases: ['untap', 'upkeep', 'draw'] },
-    { glyph: '✦', id: 'main', label: 'Première phase principale', main: true, phases: ['main'] },
-    { glyph: '⚔', id: 'combat', label: 'Attaque et blessures de combat', phases: ['attack', 'combat', 'damageOrder'] },
-    { glyph: '◆', id: 'blockers', label: 'Déclaration des bloqueurs', phases: ['blockers'] },
-    { glyph: '✦', id: 'main2', label: 'Deuxième phase principale', main: true, phases: ['main2', 'secondMain'] },
-    { glyph: '☾', id: 'end', label: 'Fin de tour et nettoyage', phases: ['end', 'discard'] },
+    { glyph: '↻', id: 'untap', phases: ['untap', 'upkeep', 'draw'] },
+    { glyph: '✦', id: 'main', main: true, phases: ['main'] },
+    { glyph: '⚔', id: 'combat', phases: ['attack', 'combat', 'damageOrder'] },
+    { glyph: '◆', id: 'blockers', phases: ['blockers'] },
+    { glyph: '✦', id: 'main2', main: true, phases: ['main2', 'secondMain'] },
+    { glyph: '☾', id: 'end', phases: ['end', 'discard'] },
 ];
 
 const handModels = [
@@ -2656,6 +2666,9 @@ onBeforeUnmount(() => {
     align-items: center;
     display: flex;
     gap: 0.65rem;
+    /* Stay in the last column when the diagnostics column is hidden. */
+    grid-column: -2;
+    justify-self: end;
 }
 
 .pixi-game-frame-rate {
