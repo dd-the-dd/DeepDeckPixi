@@ -3,11 +3,44 @@ import { describe, expect, test, vi } from 'vitest';
 import {
     createGameSessionClient,
     gameSessionActionCardId,
+    gameSessionActionPresentations,
     gameSessionCardCatalogFromDeckSelections,
     gameSessionRequestFromDeckSelections,
     gameSessionRequestFromLocalDecks,
     projectGameSessionView,
 } from './GameSessionClient.mjs';
+
+test('groups one declaration whose targets the Oracle Engine mirrors into decisions', () => {
+    // Shape sent by the Oracle Engine for Thespian's Stage: one exact action per
+    // copy target, each echoing its target and the target's identity in decisions.
+    const stage = (id, permanent) => ({
+        id,
+        kind: 'activateAbility',
+        playerId: 'p2',
+        label: "Activate Thespian's Stage ({2})",
+        cardInstanceId: 'stage',
+        paymentSources: ['land-a', 'land-b'],
+        decisions: {
+            __deepdeckTargetBattlefieldIdentitiesV1: {
+                copyTarget: { instanceId: permanent, present: true, zoneIdentity: `object:${permanent}` },
+            },
+            copyTarget: permanent,
+        },
+        targetOrder: ['copyTarget'],
+        targets: { copyTarget: { permanent: { instanceId: permanent } } },
+    });
+    const presentations = gameSessionActionPresentations([
+        stage('activate:0', 'urza-tower'),
+        stage('activate:1', 'dark-depths'),
+        { ...stage('activate:2', 'dark-depths'), decisions: { ...stage('', 'dark-depths').decisions, xValue: 1 } },
+    ]);
+
+    expect(presentations).toHaveLength(2);
+    expect(presentations[0].engineTargetActions.map(action => action.id))
+        .toEqual(['activate:0', 'activate:1']);
+    expect(presentations[0].engineTargetKeys).toEqual(['copyTarget']);
+    expect(presentations[1].engineTargetActions.map(action => action.id)).toEqual(['activate:2']);
+});
 
 test('UI action identity tolerates combat and transport-compatible source fields', () => {
     expect(gameSessionActionCardId({ cardInstanceId: 'spell' })).toBe('spell');
