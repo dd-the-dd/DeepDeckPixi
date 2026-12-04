@@ -4,9 +4,13 @@
     :class="{
       'pixi-game-live': isPlay,
       'pixi-game-mobile-focus': mobileFocusEnabled,
+      'pixi-table-bands': Boolean(tableGeometry),
     }"
     :data-mode="mode"
-    :style="{ '--pixi-toolbar-height': `${toolbarHeight}px` }"
+    :style="{
+      '--pixi-toolbar-height': `${toolbarHeight}px`,
+      '--pixi-middle-y': tableGeometry ? `${tableGeometry.middleY}px` : undefined,
+    }"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
@@ -281,10 +285,10 @@
           : 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.' }}</span>
     </div>
 
-    <div class="pixi-zone-label pixi-zone-label-opponent" :style="zoneLabelStyle(false)">
+    <div class="pixi-zone-label pixi-zone-label-opponent">
       BATTLEFIELD ADVERSE
     </div>
-    <div class="pixi-zone-label pixi-zone-label-local" :style="zoneLabelStyle(true)">
+    <div class="pixi-zone-label pixi-zone-label-local">
       VOTRE BATTLEFIELD
     </div>
   </section>
@@ -2077,19 +2081,6 @@ function playerHudStyle(player, playerIndex) {
     };
 }
 
-// Labels sit in the gutter on the middle line, outside both battlefields.
-function zoneLabelStyle(local) {
-    const middleY = tableGeometry.value?.middleY;
-    if (middleY === undefined) {
-        return {};
-    }
-    return {
-        bottom: 'auto',
-        left: '2rem',
-        top: `${local ? middleY + 2 : middleY - 13}px`,
-        transform: 'none',
-    };
-}
 
 function playerAccent(player, playerIndex) {
     const colors = ['#2563eb', '#dc2626', '#16a34a', '#9333ea'];
@@ -2626,6 +2617,15 @@ onBeforeUnmount(() => {
 
 .pixi-zone-label-opponent { top: 17%; }
 .pixi-zone-label-local { bottom: 27%; }
+
+/* Live tables put both labels in the gutter on the middle line. */
+.pixi-table-bands .pixi-zone-label {
+    bottom: auto;
+    left: 2rem;
+    transform: none;
+}
+.pixi-table-bands .pixi-zone-label-opponent { top: calc(var(--pixi-middle-y) - 13px); }
+.pixi-table-bands .pixi-zone-label-local { top: calc(var(--pixi-middle-y) + 2px); }
 
 @media (max-width: 900px) {
     .pixi-game-prototype { min-height: 590px; }
