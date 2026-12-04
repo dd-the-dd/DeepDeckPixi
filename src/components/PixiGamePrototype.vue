@@ -3415,6 +3415,13 @@ onBeforeUnmount(() => {
     background: rgb(255 253 251 / 96%);
 }
 .pixi-extension-controls:not(:empty) { margin-right: auto; }
+/* Bottom-anchored overlays sit above the toolbar's measured (possibly wrapped) height. */
+.pixi-game-hint { bottom: max(4.1rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+.pixi-counter-inspector,
+.pixi-zone-inspector-opponent { bottom: max(4.5rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+@media (max-width: 700px) {
+    .pixi-counter-inspector { bottom: max(calc(6rem + env(safe-area-inset-bottom, 0px)), calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+}
 @media (max-width: 600px) {
     .pixi-game-controls:has(.pixi-extension-controls:not(:empty)) { gap: .35rem; padding: .35rem; }
     .pixi-extension-controls:not(:empty) { flex: 1 1 100%; }
