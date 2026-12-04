@@ -853,10 +853,15 @@ function engineTargetKeysForActions(actions) {
     return keys;
 }
 
+// The Oracle Engine mirrors each chosen target into `decisions` under its
+// target key and records the target's identity under `__deepdeck…IdentitiesV1`.
+// Both vary with the target, so neither may split one declaration in two.
+const engineTargetIdentityDecision = /^__deepdeck\w*IdentitiesV\d+$/u;
+
 function engineDeclarationSignature(action, targetKeys) {
     const targetKeySet = new Set(targetKeys);
     const decisions = Object.entries(action.decisions ?? {})
-        .filter(([key]) => !targetKeySet.has(key))
+        .filter(([key]) => !targetKeySet.has(key) && !engineTargetIdentityDecision.test(key))
         .sort(([left], [right]) => left.localeCompare(right));
     return JSON.stringify({
         attackerId: targetKeySet.has('attacker') ? null : action.attackerId ?? null,
