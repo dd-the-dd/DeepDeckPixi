@@ -4,9 +4,13 @@
     :class="{
       'pixi-game-live': isPlay,
       'pixi-game-mobile-focus': mobileFocusEnabled,
+      'pixi-table-bands': Boolean(tableGeometry),
     }"
     :data-mode="mode"
-    :style="{ '--pixi-toolbar-height': `${toolbarHeight}px` }"
+    :style="{
+      '--pixi-toolbar-height': `${toolbarHeight}px`,
+      '--pixi-middle-y': tableGeometry ? `${tableGeometry.middleY}px` : undefined,
+    }"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
@@ -34,12 +38,28 @@
           :alt="brandName"
         >
         <strong v-else class="pixi-game-brand-name">{{ brandName }}</strong>
+        <span v-if="scene?.subtitle" class="pixi-game-subtitle" :title="scene.subtitle">{{ scene.subtitle }}</span>
       </div>
-      <span class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      <div class="pixi-game-center">
+        <nav v-if="phaseTrackVisible" class="pixi-turn-track" :aria-label="labels.phaseTrack">
+          <strong>{{ turnLabel }}</strong>
+          <ol>
+            <li
+              v-for="step in phaseMarkers"
+              :key="step.id"
+              :class="{ active: activePhaseId === step.id }"
+              :aria-current="activePhaseId === step.id ? 'step' : undefined"
+            >
+              {{ labels.phaseSteps[step.id] }}
+            </li>
+          </ol>
+        </nav>
+        <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      </div>
       <div class="pixi-game-menu-actions">
-        <span class="pixi-game-frame-rate">{{ fps }} FPS</span>
+        <span v-if="showDiagnostics" class="pixi-game-frame-rate">{{ fps }} FPS</span>
         <button v-if="!isReplay" type="button" class="pixi-return-menu" @click="emit('exit')">
-          Retour au menu
+          {{ labels.exitToMenu }}
         </button>
       </div>
     </header>
@@ -62,7 +82,7 @@
     >
       <span class="pixi-player-identity">
         <strong>{{ player.name }}</strong>
-        <span v-if="player.priority">priorité</span>
+        <span v-if="player.priority">{{ labels.priority }}</span>
         <span
           v-for="damage in commanderDamageEntries(player)"
           :key="`${player.id}:${damage.commanderId}`"
@@ -74,7 +94,7 @@
       </span>
       <span class="pixi-turn-hud" :class="player.local ? 'pixi-turn-hud-bottom' : 'pixi-turn-hud-top'">
         <div class="pixi-phase-orbit">
-          <span v-if="player.mana?.length" class="pixi-mana-pool" aria-label="Réserve de mana">
+          <span v-if="player.mana?.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
             <span v-for="mana in player.mana" :key="`${player.id}-${mana.symbol}`">
               <i
                 class="ms ms-cost"
@@ -89,8 +109,8 @@
             class="pixi-phase-marker"
             :class="{ active: isPhaseMarkerActive(player, phaseOption) }"
             :data-phase-key="phaseOption.id"
-            :aria-label="phaseOption.label"
-            :title="phaseOption.label"
+            :aria-label="labels.phases[phaseOption.id]"
+            :title="labels.phases[phaseOption.id]"
           >
             {{ phaseOption.glyph }}
           </span>
@@ -102,9 +122,9 @@
     <nav
       v-if="mobileFocusEnabled"
       class="pixi-mobile-player-navigator"
-      aria-label="Changer le joueur observé"
+      :aria-label="labels.playerNavigator"
     >
-      <button type="button" aria-label="Joueur précédent" @click="focusAdjacentOpponent(-1)">
+      <button type="button" :aria-label="labels.previousPlayer" @click="focusAdjacentOpponent(-1)">
         ‹
       </button>
       <div class="pixi-mobile-player-summaries">
@@ -119,7 +139,7 @@
           <strong>{{ player.life }} PV · {{ permanentCount(player) }} perm.</strong>
         </button>
       </div>
-      <button type="button" aria-label="Joueur suivant" @click="focusAdjacentOpponent(1)">
+      <button type="button" :aria-label="labels.nextPlayer" @click="focusAdjacentOpponent(1)">
         ›
       </button>
     </nav>
@@ -165,12 +185,19 @@
       </div>
     </aside>
 
-    <aside v-if="displayStackItems.length" class="pixi-stack-panel">
+    <aside
+      v-if="sidePanelVisible || displayStackItems.length"
+      class="pixi-stack-panel"
+      :class="{ 'pixi-side-panel': sidePanelVisible }"
+    >
       <div class="pixi-panel-title">
-        <strong>Stack</strong>
-        <span>Priorité : Avatar Aang</span>
+        <strong>{{ labels.stack }}</strong>
+        <span v-if="priorityHolderName">{{ labels.priorityHolder }} : {{ priorityHolderName }}</span>
       </div>
-      <div class="pixi-stack-card-fan" :style="{ '--stack-count': displayStackItems.length }">
+      <p v-if="!displayStackItems.length" class="pixi-stack-empty">
+        {{ labels.stackEmpty }}
+      </p>
+      <div v-else class="pixi-stack-card-fan" :style="{ '--stack-count': displayStackItems.length }">
         <button
           v-for="(item, index) in displayStackItems"
           :key="item.id"
@@ -196,10 +223,25 @@
           <small>{{ item.detail }}</small>
         </button>
       </div>
+      <section v-if="sidePanelVisible" class="pixi-game-log" :aria-label="labels.log">
+        <div class="pixi-panel-title">
+          <strong>{{ labels.log }}</strong>
+        </div>
+        <ol ref="logList" aria-live="polite">
+          <li v-for="entry in scene.log" :key="entry.id">
+            <span v-if="entry.turn">{{ labels.turnShort }}{{ entry.turn }}</span>
+            {{ entry.text }}
+          </li>
+          <li v-if="!scene.log.length" class="pixi-game-log-empty">
+            {{ labels.logEmpty }}
+          </li>
+        </ol>
+      </section>
+      <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
     </aside>
 
     <details v-if="counterCards.length" class="pixi-counter-inspector">
-      <summary>Marqueurs · {{ counterCards.length }}</summary>
+      <summary>{{ labels.counters }} · {{ counterCards.length }}</summary>
       <div class="pixi-counter-list">
         <section v-for="card in counterCards" :key="card.id">
           <strong>{{ card.name }}</strong>
@@ -251,7 +293,7 @@
           :disabled="!scene.controls.canPassStack"
           @click="emit('toggle-pass-stack')"
         >
-          {{ scene.controls.passStackActive ? 'Arrêter auto-pass' : 'Passer toute la pile' }}
+          {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
         </button>
         <button
           v-if="scene.controls?.showPassPriority"
@@ -260,16 +302,16 @@
           :disabled="!scene.controls?.canPassPriority"
           @click="emit('pass-priority')"
         >
-          Pass priority
+          {{ labels.passPriority }}
         </button>
         <button
-          v-else
+          v-else-if="scene.controls?.showAdvance !== false"
           type="button"
           class="primary"
           :disabled="!scene.controls?.canAdvance"
           @click="emit('advance')"
         >
-          {{ scene.controls?.advanceLabel || 'Continuer' }}
+          {{ scene.controls?.advanceLabel || labels.advance }}
         </button>
       </template>
       <template v-else>
@@ -288,20 +330,16 @@
       </template>
     </div>
 
-    <div class="pixi-game-hint">
-      <strong>{{ displayStatus }}</strong>
-      <span>{{ isReplay
-        ? 'Les décisions enregistrées défilent automatiquement dans la table Pixi.'
-        : isLiveGame
-          ? 'Les cartes et les actions proviennent de la session Rust active.'
-          : 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.' }}</span>
+    <div v-if="displayStatus || hintDetail" class="pixi-game-hint">
+      <strong v-if="displayStatus">{{ displayStatus }}</strong>
+      <span v-if="hintDetail">{{ hintDetail }}</span>
     </div>
 
     <div class="pixi-zone-label pixi-zone-label-opponent">
-      BATTLEFIELD ADVERSE
+      {{ labels.opponentBattlefield }}
     </div>
     <div class="pixi-zone-label pixi-zone-label-local">
-      VOTRE BATTLEFIELD
+      {{ labels.localBattlefield }}
     </div>
   </section>
 </template>
@@ -322,10 +360,9 @@ import {
     pixiCardOutlineColor,
     pixiCombatLinkColor,
     pixiCounterEntries,
-    pixiHandScale,
     pixiHandFan,
-    pixiPermanentScale,
-    pixiPrivateZonePosition,
+    pixiRowSlots,
+    pixiTableBands,
     pixiToggledZoneKey,
 } from '../helpers/PixiGameLayout.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
@@ -343,6 +380,7 @@ import {
     setDecisionNumber,
 } from '../helpers/DecisionSelection.mjs';
 import PixiDecisionPanel from './PixiDecisionPanel.vue';
+import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 
 const props = defineProps({
     cardBackUrl: {
@@ -364,6 +402,10 @@ const props = defineProps({
         default: 'DeepDeck Pixi',
         type: String,
     },
+    labels: {
+        default: () => ({}),
+        type: Object,
+    },
     mode: {
         default: 'play',
         type: String,
@@ -373,7 +415,12 @@ const props = defineProps({
         default: null,
         type: Object,
     },
+    showDiagnostics: {
+        default: true,
+        type: Boolean,
+    },
 });
+const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
     'advance',
     'card-click',
@@ -389,6 +436,7 @@ const emit = defineEmits([
     'controls-ready',
     'decision-submit',
     'decision-unsupported',
+    'decision-host-ready',
     'visual-settled',
 ]);
 const extensionControls = ref(null);
@@ -485,6 +533,41 @@ const decisionPanelVisible = computed(() => {
     });
 });
 const allPlayers = computed(() => renderScene.value?.players ?? demoPlayers.value);
+// The host opts into a fixed side column (stack and game log) by sending `scene.log`.
+const wideViewport = ref(typeof window === 'undefined' || window.innerWidth >= 900);
+const sidePanelVisible = computed(() => {
+    return isPlay.value && Array.isArray(props.scene?.log) && wideViewport.value;
+});
+const logList = ref(null);
+// Hosts render the current decision at the bottom of the side column.
+const decisionHost = ref(null);
+watch(decisionHost, element => emit('decision-host-ready', element ?? null), { flush: 'post' });
+const priorityHolderName = computed(() => {
+    return (props.scene?.players ?? []).find(player => player.priority)?.name ?? '';
+});
+const phaseTrackVisible = computed(() => Boolean(props.scene) && isPlay.value);
+const activePhaseId = computed(() => {
+    return phaseMarkers.find(marker => marker.phases.includes(displayPhase.value))?.id ?? '';
+});
+// Keep the newest log line in view, like a chat.
+watch([() => props.scene?.log?.length ?? 0, logList], async () => {
+    await nextTick();
+    if (logList.value) {
+        logList.value.scrollTop = logList.value.scrollHeight;
+    }
+}, { flush: 'post', immediate: true });
+const turnLabel = computed(() => {
+    const turn = props.scene?.turn;
+    const activeName = turn?.playerName ??
+        (props.scene?.players ?? []).find(player => player.active)?.name ?? '';
+    const number = turn?.number ? `${labels.value.turn} ${turn.number}` : '';
+    return [number, activeName].filter(Boolean).join(' · ');
+});
+const hintDetail = computed(() => {
+    if (isReplay.value) return labels.value.replayHint;
+    return isLiveGame.value ? labels.value.liveHint : labels.value.prototypeHint;
+});
+const allPlayers = computed(() => props.scene?.players ?? demoPlayers.value);
 const localPlayer = computed(() => {
     return allPlayers.value.find(player => player.local) ?? allPlayers.value[0] ?? null;
 });
@@ -543,12 +626,12 @@ const outcomeDetail = computed(() => {
 });
 
 const phaseMarkers = [
-    { glyph: '↻', id: 'untap', label: 'Dégagement, entretien et pioche', phases: ['untap', 'upkeep', 'draw'] },
-    { glyph: '✦', id: 'main', label: 'Première phase principale', main: true, phases: ['main'] },
-    { glyph: '⚔', id: 'combat', label: 'Attaque et blessures de combat', phases: ['attack', 'combat', 'damageOrder'] },
-    { glyph: '◆', id: 'blockers', label: 'Déclaration des bloqueurs', phases: ['blockers'] },
-    { glyph: '✦', id: 'main2', label: 'Deuxième phase principale', main: true, phases: ['main2', 'secondMain'] },
-    { glyph: '☾', id: 'end', label: 'Fin de tour et nettoyage', phases: ['end', 'discard'] },
+    { glyph: '↻', id: 'untap', phases: ['untap', 'upkeep', 'draw'] },
+    { glyph: '✦', id: 'main', main: true, phases: ['main'] },
+    { glyph: '⚔', id: 'combat', phases: ['attack', 'combat', 'damageOrder', 'beginningOfCombat', 'firstStrikeDamage', 'endOfCombat'] },
+    { glyph: '◆', id: 'blockers', phases: ['blockers'] },
+    { glyph: '✦', id: 'main2', main: true, phases: ['main2', 'secondMain'] },
+    { glyph: '☾', id: 'end', phases: ['end', 'discard'] },
 ];
 
 const handModels = [
@@ -589,6 +672,10 @@ let tokenViews = [];
 let livePlayerViews = [];
 let linkedExileViews = [];
 let livePlayerAnchors = new Map();
+let localHandBand = null;
+let tableBands = null;
+// Band geometry the DOM overlays follow: zone labels and opponent badges.
+const tableGeometry = ref(null);
 const liveCardPositions = new Map();
 let frameCounter = 0;
 let elapsedFpsTime = 0;
@@ -1614,6 +1701,24 @@ function createEquipmentView() {
     cardLayer.addChild(equipment);
 }
 
+// The live table: one tinted panel per battlefield and the middle line.
+function drawTableBands(width, height, bands) {
+    backgroundLayer.clear();
+    backgroundLayer.beginFill(0xf5f6f8);
+    backgroundLayer.drawRect(0, 0, width, height);
+    backgroundLayer.endFill();
+    const fields = [...bands.opponents.map(opponent => opponent.field), bands.local.field];
+    for (const field of fields) {
+        backgroundLayer.lineStyle(1.5, 0x98a2b3, 0.28);
+        backgroundLayer.beginFill(0xffffff, 0.78);
+        backgroundLayer.drawRoundedRect(field.x0, field.y0, field.x1 - field.x0, field.y1 - field.y0, 18);
+        backgroundLayer.endFill();
+    }
+    backgroundLayer.lineStyle(1, 0x667085, 0.22);
+    backgroundLayer.moveTo(24, bands.middleY);
+    backgroundLayer.lineTo(width - 24, bands.middleY);
+}
+
 function drawBackground(width, height) {
     backgroundLayer.clear();
     backgroundLayer.beginFill(0xf5f6f8);
@@ -1657,7 +1762,7 @@ function layoutRow(views, centerX, centerY, maxWidth, scale = 0.78) {
 
 function layoutHand(width, height) {
     const count = handViews.length;
-    const fan = pixiHandFan({ cardCount: count, width, height, cardWidth, cardHeight });
+    const fan = pixiHandFan({ band: localHandBand, cardCount: count, width, height, cardWidth, cardHeight });
     handViews.forEach((view, index) => {
         const { x, y, rotation, scale } = fan[index];
         view.handIndex = index;
@@ -1689,151 +1794,149 @@ function placeLiveView(view, x, y, rotation, scale, zIndex) {
     targetView(view, x, y, rotation, scale);
 }
 
-function layoutLiveGroup(
-    views,
-    centerX,
-    centerY,
-    availableWidth,
-    scale,
-    baseZIndex,
-    rotationForView = view => view.tapped ? Math.PI / 2 : 0,
-) {
-    if (views.length === 0) {
-        return;
-    }
-    const spacing = Math.min(cardWidth * scale * 0.82, availableWidth / Math.max(1, views.length));
-    const startX = centerX - ((views.length - 1) * spacing) / 2;
+function placeRow(views, slots, baseZIndex, rotationForView) {
     views.forEach((view, index) => {
-        placeLiveView(
-            view,
-            startX + index * spacing,
-            centerY,
-            rotationForView(view),
-            scale,
-            baseZIndex + index,
-        );
+        const slot = slots[index];
+        placeLiveView(view, slot.x, slot.y, rotationForView(view), slot.scale, baseZIndex + index);
     });
 }
 
-function liveOpponentAnchor(opponentIndex, opponentCount, width, height) {
-    if (opponentCount <= 1) {
-        return { x: width * 0.5, y: height * 0.29 };
-    }
-    if (opponentCount === 2) {
-        return {
-            x: width * (opponentIndex === 0 ? 0.3 : 0.7),
-            y: height * 0.29,
-        };
-    }
-    return [
-        { x: width * 0.27, y: height * 0.31 },
-        { x: width * 0.5, y: height * 0.27 },
-        { x: width * 0.73, y: height * 0.31 },
-    ][opponentIndex] ?? { x: width * 0.5, y: height * 0.25 };
+const tappedRotation = view => view.tapped ? Math.PI / 2 : 0;
+const zoneRotation = view => view.zoneId === 'exile' ? Math.PI / 2 : 0;
+
+function layoutCardRow(views, band, baseZIndex, options = {}) {
+    const rotationForView = options.rotationForView ?? tappedRotation;
+    const slots = pixiRowSlots({
+        band,
+        cardHeight,
+        cardWidth,
+        cards: views.map(view => ({ sideways: rotationForView(view) !== 0 })),
+        ...options,
+    });
+    placeRow(views, slots, baseZIndex, rotationForView);
 }
 
-function layoutLiveHand(views, player, anchor, width, height) {
+function layoutLiveHand(views, player, band, width, height) {
     if (player.local) {
         handViews = views;
+        localHandBand = band;
         layoutHand(width, height);
         views.forEach((view, index) => {
             view.restZIndex = index;
         });
         return;
     }
-    const scale = pixiHandScale({ cardCount: views.length, local: false, width });
-    const spacing = Math.min(
-        cardWidth * scale * 0.55,
-        Math.max(14, 240 / Math.max(1, views.length)),
-    );
-    const startX = anchor.x - ((views.length - 1) * spacing) / 2;
-    const handY = Math.max(62, anchor.y - cardHeight * 0.56);
-    views.forEach((view, index) => {
-        const rotation = (index - (views.length - 1) / 2) * 0.025;
-        placeLiveView(view, startX + index * spacing, handY, rotation, scale, 120 + index);
+    layoutCardRow(views, band, 120, {
+        gap: 4,
+        maxScale: 0.62,
+        minScale: 0.2,
+        rotationForView: () => 0,
     });
 }
 
-function layoutLivePlayerBoard(entry, anchor, width, playerCount) {
-    const regionWidth = playerCount > 2 ? width * 0.3 : width * 0.86;
+function layoutLivePlayerBoard(entry, bands) {
     const unattached = entry.permanentViews.filter(view => !view.attachedTo);
-    const groups = {
-        creature: unattached.filter(view => view.cardKind === 'creature'),
-        land: unattached.filter(view => view.cardKind === 'land'),
-        other: unattached.filter(view => !['creature', 'land'].includes(view.cardKind)),
-    };
-    const largestGroup = Math.max(0, ...Object.values(groups).map(group => group.length));
-    const scale = pixiPermanentScale({ largestGroup, playerCount, width });
-    const groupWidth = regionWidth / 3;
+    const lands = unattached.filter(view => view.cardKind === 'land');
+    // Creatures first, then other permanents, in one row toward the middle.
+    const nonlands = [
+        ...unattached.filter(view => view.cardKind === 'creature'),
+        ...unattached.filter(view => !['creature', 'land'].includes(view.cardKind)),
+    ];
+    layoutCardRow(lands, bands.lands, 20);
+    layoutCardRow(nonlands, bands.nonlands, 40);
     const verticalDirection = entry.player.local ? 1 : -1;
-    layoutLiveGroup(
-        groups.land,
-        anchor.x - groupWidth,
-        anchor.y + verticalDirection * 26,
-        groupWidth,
-        scale,
-        20,
-    );
-    layoutLiveGroup(groups.creature, anchor.x, anchor.y, groupWidth, scale, 40);
-    layoutLiveGroup(
-        groups.other,
-        anchor.x + groupWidth,
-        anchor.y + verticalDirection * 12,
-        groupWidth,
-        scale,
-        30,
-    );
     for (const attachment of entry.permanentViews.filter(view => view.attachedTo)) {
         const host = entry.permanentViews.find(view => view.cardId === attachment.attachedTo);
         if (host) {
             placeLiveView(
                 attachment,
-                host.restX + 12,
-                host.restY + verticalDirection * 18,
+                host.restX + 14 * host.restScale,
+                host.restY + verticalDirection * 8 * host.restScale,
                 host.restRotation - 0.04,
-                scale * 0.82,
+                host.restScale * 0.82,
                 Math.max(1, host.restZIndex - 1),
             );
         } else {
-            placeLiveView(attachment, anchor.x, anchor.y, 0, scale * 0.82, 10);
+            placeLiveView(attachment, bands.centerX, (bands.nonlands.y0 + bands.nonlands.y1) / 2, 0, 0.5, 10);
         }
     }
-    // Private zones stay on their owner's side of the table. Moving the row
-    // toward the outside edge keeps it clear of both hands and battlefield lands.
-    const privateZonePosition = pixiPrivateZonePosition({
-        anchorX: anchor.x,
-        anchorY: anchor.y,
-        local: entry.player.local,
-        regionWidth,
-        width,
+    layoutCardRow(entry.zoneViews, bands.zones, 150, {
+        align: 'start',
+        maxScale: 0.66,
+        rotationForView: zoneRotation,
     });
-    layoutLiveGroup(
-        entry.zoneViews,
-        privateZonePosition.x,
-        privateZonePosition.y,
-        Math.min(regionWidth * 0.82, 210),
-        Math.min(0.66, scale * 0.7),
-        150,
-        view => view.zoneId === 'exile' ? Math.PI / 2 : 0,
-    );
+}
+
+// How far an opponent badge reaches each side of its centre, name included.
+function opponentHudExtent() {
+    const hud = canvasHost.value?.parentElement
+        ?.querySelector('.pixi-player-hud:not(.pixi-player-hud-local)');
+    if (!hud) {
+        return { left: 85, right: 85 };
+    }
+    const box = hud.getBoundingClientRect();
+    const centerX = (box.left + box.right) / 2;
+    let left = box.left;
+    let right = box.right;
+    for (const element of hud.querySelectorAll('*')) {
+        const part = element.getBoundingClientRect();
+        if (part.width) {
+            left = Math.min(left, part.left);
+            right = Math.max(right, part.right);
+        }
+    }
+    return { left: centerX - left, right: right - centerX };
+}
+
+function tableReserves(height) {
+    const topbar = canvasHost.value?.parentElement?.querySelector('.pixi-game-topbar');
+    const stackPanel = canvasHost.value?.parentElement?.querySelector('.pixi-stack-panel');
+    // Before Vue has drawn the panel, reserve the width its CSS will give it.
+    const expectedWidth = sidePanelVisible.value
+        ? Math.min(256, Math.max(208, window.innerWidth * 0.17))
+        : displayStackItems.value.length ? 216 : 0;
+    const stackWidth = stackPanel?.getBoundingClientRect().width || expectedWidth;
+    return {
+        bottomReserve: Math.min(62, height * 0.08),
+        hudExtent: opponentHudExtent(),
+        rightReserve: stackWidth ? stackWidth + 12 : 0,
+        top: (topbar?.getBoundingClientRect().height || 48) + 8,
+    };
 }
 
 function layoutLiveScene(width, height) {
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
-    const playerCount = livePlayerViews.length;
+    const bands = pixiTableBands({
+        height,
+        opponentCount: opponents.length,
+        width,
+        ...tableReserves(height),
+    });
+    tableBands = bands;
     if (localEntry) {
-        const anchor = { x: width * 0.5, y: height * 0.49 };
-        livePlayerAnchors.set(localEntry.player.id, anchor);
-        layoutLivePlayerBoard(localEntry, anchor, width, playerCount);
-        layoutLiveHand(localEntry.handViews, localEntry.player, anchor, width, height);
+        livePlayerAnchors.set(localEntry.player.id, {
+            x: bands.local.centerX,
+            y: (bands.local.field.y0 + bands.local.field.y1) / 2,
+        });
+        layoutLivePlayerBoard(localEntry, bands.local);
+        layoutLiveHand(localEntry.handViews, localEntry.player, bands.local.hand, width, height);
     }
     opponents.forEach((entry, opponentIndex) => {
-        const anchor = liveOpponentAnchor(opponentIndex, opponents.length, width, height);
-        livePlayerAnchors.set(entry.player.id, anchor);
-        layoutLivePlayerBoard(entry, anchor, width, playerCount);
-        layoutLiveHand(entry.handViews, entry.player, anchor, width, height);
+        const opponentBands = bands.opponents[opponentIndex];
+        livePlayerAnchors.set(entry.player.id, {
+            x: opponentBands.centerX,
+            y: (opponentBands.field.y0 + opponentBands.field.y1) / 2,
+        });
+        layoutLivePlayerBoard(entry, opponentBands);
+        layoutLiveHand(entry.handViews, entry.player, opponentBands.hand, width, height);
     });
+    tableGeometry.value = {
+        middleY: bands.middleY,
+        opponentCenters: Object.fromEntries(opponents.map((entry, index) => [
+            entry.player.id, bands.opponents[index].centerX,
+        ])),
+    };
     layoutLinkedExileViews();
 }
 
@@ -1856,8 +1959,8 @@ function layoutLinkedExileViews() {
         const direction = sourceEntry?.player?.local ? 1 : -1;
         placeLiveView(
             view,
-            source.restX + index * 11,
-            source.restY + direction * index * 20,
+            source.restX + index * 14 * source.restScale,
+            source.restY + direction * index * 6 * source.restScale,
             source.restRotation + 0.035 * index,
             source.restScale * 0.78,
             Math.max(1, source.restZIndex - index - 1),
@@ -1870,12 +1973,13 @@ function layoutScene() {
         return;
     }
     const { width, height } = app.screen;
-    drawBackground(width, height);
     if (props.scene) {
         layoutLiveScene(width, height);
+        drawTableBands(width, height, tableBands);
         drawCombatArrow();
         return;
     }
+    drawBackground(width, height);
     const rowWidth = Math.max(360, width - 310);
     layoutRow(opponentPermanentViews, width / 2, height * 0.33, rowWidth, width < 900 ? 0.62 : 0.72);
     layoutRow(localPermanentViews, width / 2, height * 0.66, rowWidth, width < 900 ? 0.66 : 0.78);
@@ -2128,10 +2232,18 @@ function hudClasses(player, playerIndex) {
 }
 
 function playerHudStyle(player, playerIndex) {
+    const centerX = tableGeometry.value?.opponentCenters?.[player.id];
+    // Live tables centre each opponent badge over that opponent's column.
     return {
         '--pixi-player-accent': playerAccent(player, playerIndex),
+        ...(player.local || centerX === undefined ? {} : {
+            left: `${centerX}px`,
+            right: 'auto',
+            transform: 'translateX(-50%)',
+        }),
     };
 }
+
 
 function playerAccent(player, playerIndex) {
     const colors = ['#2563eb', '#dc2626', '#16a34a', '#9333ea'];
@@ -2227,6 +2339,7 @@ function endMobilePlayerSwipe(event) {
 
 function updateCompactViewport() {
     compactViewport.value = window.innerWidth <= 700;
+    wideViewport.value = window.innerWidth >= 900;
 }
 
 function commanderDamageEntries(player) {
@@ -2382,6 +2495,7 @@ onBeforeUnmount(() => {
     toolbarObserver?.disconnect();
     visualSceneLatch.cancel();
     emit('controls-ready', null);
+    emit('decision-host-ready', null);
     window.removeEventListener('resize', updateCompactViewport);
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;
@@ -2619,6 +2733,8 @@ onBeforeUnmount(() => {
     border: 1px solid rgb(133 225 194 / 20%);
     border-radius: 0.65rem;
     box-shadow: 0 0.8rem 2.2rem rgb(0 0 0 / 28%);
+    /* Explicit: a host's global `aside` rules must not reflow the stack. */
+    display: block;
     max-height: 48%;
     overflow: hidden;
     padding: 0.45rem;
@@ -2731,6 +2847,15 @@ onBeforeUnmount(() => {
 .pixi-zone-label-opponent { top: 17%; }
 .pixi-zone-label-local { bottom: 27%; }
 
+/* Live tables put both labels in the gutter on the middle line. */
+.pixi-table-bands .pixi-zone-label {
+    bottom: auto;
+    left: 2rem;
+    transform: none;
+}
+.pixi-table-bands .pixi-zone-label-opponent { top: calc(var(--pixi-middle-y) - 13px); }
+.pixi-table-bands .pixi-zone-label-local { top: calc(var(--pixi-middle-y) + 2px); }
+
 @media (max-width: 900px) {
     .pixi-game-prototype { min-height: 590px; }
     .pixi-game-brand-logo { height: 1.7rem; }
@@ -2798,6 +2923,9 @@ onBeforeUnmount(() => {
     align-items: center;
     display: flex;
     gap: 0.65rem;
+    /* Stay in the last column when the diagnostics column is hidden. */
+    grid-column: -2;
+    justify-self: end;
 }
 
 .pixi-game-frame-rate {
@@ -3432,8 +3560,172 @@ onBeforeUnmount(() => {
     background: rgb(255 253 251 / 96%);
 }
 .pixi-extension-controls:not(:empty) { margin-right: auto; }
+/* Bottom-anchored overlays sit above the toolbar's measured (possibly wrapped) height. */
+.pixi-game-hint { bottom: max(4.1rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+.pixi-counter-inspector,
+.pixi-zone-inspector-opponent { bottom: max(4.5rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+@media (max-width: 700px) {
+    .pixi-counter-inspector { bottom: max(calc(6rem + env(safe-area-inset-bottom, 0px)), calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
+}
 @media (max-width: 600px) {
     .pixi-game-controls:has(.pixi-extension-controls:not(:empty)) { gap: .35rem; padding: .35rem; }
     .pixi-extension-controls:not(:empty) { flex: 1 1 100%; }
+}
+
+/* Turn and phase, in words, in the middle of the top bar. */
+.pixi-game-center {
+    align-items: center;
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+    min-width: 0;
+}
+
+.pixi-turn-track {
+    align-items: center;
+    display: flex;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.pixi-turn-track > strong {
+    color: #101828;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.pixi-turn-track ol {
+    display: flex;
+    gap: 0.25rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.pixi-turn-track li {
+    border-radius: 999px;
+    color: #667085;
+    font-size: 0.72rem;
+    padding: 0.28rem 0.6rem;
+    white-space: nowrap;
+}
+
+.pixi-turn-track li.active {
+    background: #7d2f36;
+    color: #fff;
+    font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+    .pixi-turn-track li:not(.active) { display: none; }
+}
+
+/* Never wrap the top bar: the opponent badges sit right under it. */
+.pixi-game-topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.pixi-game-center { overflow: hidden; }
+
+/* The host's subtitle (the matchup) shares the brand cell and gives way first. */
+.pixi-game-brand { min-width: 0; }
+
+.pixi-game-subtitle {
+    color: #475467;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    max-width: clamp(8rem, 22vw, 24rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .pixi-game-subtitle { display: none; }
+}
+
+@media (max-width: 700px) {
+    .pixi-turn-track > strong { display: none; }
+}
+
+/* Fixed right column: the stack on top, the game log below. */
+.pixi-stack-panel.pixi-side-panel {
+    bottom: calc(var(--pixi-toolbar-height, 3.25rem) + 0.6rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: none;
+    overflow: hidden;
+    right: 0.55rem;
+    top: 3.6rem;
+    transform: none;
+    width: clamp(13rem, 17vw, 16rem);
+}
+
+.pixi-side-panel .pixi-stack-card-fan {
+    flex: 0 1 auto;
+    max-height: 55%;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.pixi-side-panel .pixi-stack-empty {
+    color: #667085;
+    font-size: 0.72rem;
+    margin: 0;
+    padding: 0.2rem 0.4rem;
+}
+
+.pixi-game-log {
+    background: rgb(255 255 255 / 96%);
+    border: 1px solid #d0d5dd;
+    border-radius: 0.4rem;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.pixi-game-log .pixi-panel-title {
+    border: 0;
+    border-bottom: 1px solid #eaecf0;
+    border-radius: 0.4rem 0.4rem 0 0;
+    box-shadow: none;
+}
+
+.pixi-game-log ol {
+    color: #1d2433;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.72rem;
+    gap: 0.35rem;
+    line-height: 1.4;
+    list-style: none;
+    margin: 0;
+    overflow-y: auto;
+    padding: 0.5rem 0.6rem;
+}
+
+.pixi-game-log li span {
+    color: #8a8f99;
+    margin-right: 0.35rem;
+}
+
+.pixi-game-log-empty { color: #667085; }
+
+.pixi-decision-host {
+    flex: 0 0 auto;
+    max-height: 55%;
+    overflow-y: auto;
+}
+
+.pixi-decision-host:empty { display: none; }
+
+/* With the side column open, the counter inspector sits just left of it. */
+.pixi-game-prototype:has(.pixi-side-panel) .pixi-counter-inspector {
+    right: calc(clamp(13rem, 17vw, 16rem) + 1.1rem);
 }
 </style>
