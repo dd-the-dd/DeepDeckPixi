@@ -164,6 +164,33 @@ export function pixiHandFan({ cardCount, width, height, cardWidth = 118, cardHei
     });
 }
 
+// Pose of a hovered local hand card: upright, enlarged and lifted *upward*.
+// The enlarged card's bottom edge stays at (or above) the resting card's bottom
+// edge, so it never sinks under the hand or the toolbar; it is clamped fully
+// inside the viewport. Neighbours keep their rest pose.
+export function pixiHandHoverPose({
+    rest,
+    width,
+    height,
+    band = null,
+    cardWidth = 118,
+    cardHeight = 166,
+    lift = 14,
+    margin = 8,
+}) {
+    const restScale = rest?.scale ?? 1;
+    const maxScale = Math.max(restScale, (height - margin * 2) / cardHeight);
+    const scale = Math.min(maxScale, Math.max(1.18, restScale * 1.08));
+    const halfWidth = cardWidth * scale / 2;
+    const halfHeight = cardHeight * scale / 2;
+    const restBottom = rest.y + cardHeight * restScale / 2;
+    const floor = Math.min(band ? band.y1 : height - margin, height - margin);
+    const bottom = Math.min(restBottom, floor) - lift;
+    const y = Math.max(margin + halfHeight, Math.min(bottom - halfHeight, rest.y));
+    const x = Math.max(margin + halfWidth, Math.min(width - margin - halfWidth, rest.x));
+    return { x, y, scale };
+}
+
 export function pixiPermanentScale({ largestGroup = 0, playerCount = 2, width = 1280 }) {
     const roomyScale = playerCount <= 2
         ? width >= 1200 ? 1.08 : width >= 900 ? 0.98 : width >= 700 ? 0.88 : 0.76

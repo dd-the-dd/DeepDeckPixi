@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
 import prototypeSource from './PixiGamePrototype.vue?raw';
 
@@ -204,6 +204,41 @@ describe('Pixi game controls', () => {
 
         expect(wrapper.emitted('toggle-priority')).toHaveLength(1);
         expect(wrapper.emitted('pass-priority')).toHaveLength(1);
+        wrapper.unmount();
+    });
+
+    test('passes priority automatically once outside own main phases, Arena-like.', async () => {
+        vi.useFakeTimers();
+        try {
+            const scene = liveScene({ autoPassActive: false });
+            scene.players = [{ active: true, id: 'me', local: true, priority: true }];
+            const wrapper = mount(PixiGamePrototype, { props: { scene } });
+            await vi.advanceTimersByTimeAsync(300);
+            expect(wrapper.emitted('pass-priority')).toEqual([[{ automatic: true }]]);
+
+            await wrapper.setProps({ scene: { ...scene, phase: 'main' } });
+            await vi.advanceTimersByTimeAsync(300);
+            expect(wrapper.emitted('pass-priority')).toHaveLength(1);
+
+            await wrapper.setProps({ scene: { ...scene, phase: 'end' } });
+            await wrapper.get('.pixi-auto-pass').trigger('click');
+            await vi.advanceTimersByTimeAsync(300);
+            expect(wrapper.emitted('pass-priority')).toHaveLength(1);
+            expect(wrapper.get('.pixi-auto-pass').text()).toBe('Auto-pass: OFF');
+            wrapper.unmount();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    test('keeps the primary action in a fixed slot at the right of the toolbar.', () => {
+        const wrapper = mount(PixiGamePrototype, {
+            props: { scene: liveScene({ showPassPriority: false, showAdvance: false }) },
+        });
+        const controls = wrapper.get('.pixi-game-controls');
+        expect(controls.element.lastElementChild.classList.contains('pixi-control-primary')).toBe(true);
+        expect(wrapper.find('.pixi-control-placeholder').exists()).toBe(true);
+        expect(prototypeSource).toMatch(/\.pixi-control-primary \{ width: 10\.5rem; \}/u);
         wrapper.unmount();
     });
 
