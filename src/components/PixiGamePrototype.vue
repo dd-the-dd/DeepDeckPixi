@@ -261,18 +261,11 @@
         <span class="pixi-replay-label">{{ scene.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
       <template v-else-if="isLiveGame">
-        <button
-          type="button"
-          class="pixi-auto-pass"
-          :class="{ active: scene.controls?.autoPassActive }"
-          :aria-pressed="scene.controls?.autoPassActive ? 'true' : 'false'"
-          @click="emit('toggle-priority')"
-        >
-          Auto-pass: {{ scene.controls?.autoPassActive ? 'ON' : 'OFF' }}
-        </button>
+        <!-- Fixed slots, right to left: primary action, auto-pass, then optional buttons. -->
         <button
           v-if="scene.controls?.showPassStack"
           type="button"
+          class="pixi-control-slot"
           :class="{ danger: scene.controls.passStackActive }"
           :disabled="!scene.controls.canPassStack"
           @click="emit('toggle-pass-stack')"
@@ -280,9 +273,19 @@
           {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
         </button>
         <button
+          type="button"
+          class="pixi-control-slot pixi-auto-pass"
+          :class="{ active: autoPassShown }"
+          :aria-pressed="autoPassShown ? 'true' : 'false'"
+          title="Pass priority automatically outside your main phases while the stack is empty"
+          @click="toggleAutoPass"
+        >
+          Auto-pass: {{ autoPassShown ? 'ON' : 'OFF' }}
+        </button>
+        <button
           v-if="scene.controls?.showPassPriority"
           type="button"
-          class="primary pixi-pass-priority"
+          class="primary pixi-control-slot pixi-control-primary pixi-pass-priority"
           :disabled="!scene.controls?.canPassPriority"
           @click="emit('pass-priority')"
         >
@@ -291,12 +294,14 @@
         <button
           v-else-if="scene.controls?.showAdvance !== false"
           type="button"
-          class="primary"
+          class="primary pixi-control-slot pixi-control-primary"
+          :title="scene.controls?.advanceLabel || labels.advance"
           :disabled="!scene.controls?.canAdvance"
           @click="emit('advance')"
         >
           {{ scene.controls?.advanceLabel || labels.advance }}
         </button>
+        <span v-else class="pixi-control-slot pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
       </template>
       <template v-else>
         <button type="button" class="primary" :disabled="animating" @click="animateCombat">
@@ -344,6 +349,7 @@ import {
     pixiCardOutlineColor,
     pixiCounterEntries,
     pixiHandFan,
+    pixiHandHoverPose,
     pixiRowSlots,
     pixiTableBands,
     pixiToggledZoneKey,
@@ -351,8 +357,20 @@ import {
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
+import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
 
 const props = defineProps({
+    // Arena-like stops: pass priority automatically outside your own main
+    // phases while the stack is empty. The toolbar toggle switches it off.
+    autoPassStops: {
+        default: true,
+        type: Boolean,
+    },
+    // Extra phases (projected ids such as 'upkeep' or 'end') to always stop in.
+    priorityStops: {
+        default: () => [],
+        type: Array,
+    },
     cardBackUrl: {
         default: 'https://cards.scryfall.io/back.png',
         type: String,
@@ -1134,13 +1152,15 @@ function createCardView(model, options = {}) {
                 view.hoveredStatsBadge.scale.set(1 / Math.max(0.5, view.restScale ?? 1));
             }
             if (view.sceneZone === 'hand' && view.scenePlayer?.local) {
-                targetView(
-                    view,
-                    view.restX,
-                    app.screen.height - cardHeight / 2 - 24,
-                    0,
-                    Math.max(1.18, (view.restScale ?? 1) * 1.08),
-                );
+                const pose = pixiHandHoverPose({
+                    band: localHandBand,
+                    cardHeight,
+                    cardWidth,
+                    height: app.screen.height,
+                    rest: { scale: view.restScale, x: view.restX, y: view.restY },
+                    width: app.screen.width,
+                });
+                targetView(view, pose.x, pose.y, 0, pose.scale);
             } else if (view.sceneZone !== 'battlefield') {
                 targetView(view, view.restX, view.restY - 34, 0, 0.86);
             } else {
@@ -2314,6 +2334,51 @@ watch(
     { immediate: true },
 );
 
+const arenaAutoPass = ref(props.autoPassStops);
+watch(() => props.autoPassStops, value => {
+    arenaAutoPass.value = value;
+});
+const autoPassShown = computed(() => {
+    return arenaAutoPass.value || Boolean(props.scene?.controls?.autoPassActive);
+});
+let autoPassSentKey = null;
+let autoPassTimer = null;
+
+function toggleAutoPass() {
+    arenaAutoPass.value = !arenaAutoPass.value;
+    emit('toggle-priority', { arenaAutoPass: arenaAutoPass.value });
+}
+
+function autoPassOptions() {
+    return { enabled: isLiveGame.value && arenaAutoPass.value, stops: props.priorityStops };
+}
+
+// Send one pass per priority window; wait a beat so a stale scene that the
+// host replaces right away is not passed.
+watch(
+    () => [props.scene, arenaAutoPass.value],
+    ([scene]) => {
+        window.clearTimeout(autoPassTimer);
+        autoPassTimer = null;
+        if (!pixiShouldAutoPass(scene, autoPassOptions())) {
+            autoPassSentKey = null;
+            return;
+        }
+        const key = pixiAutoPassKey(scene);
+        if (key === autoPassSentKey) {
+            return;
+        }
+        autoPassTimer = window.setTimeout(() => {
+            autoPassTimer = null;
+            if (props.scene === scene && pixiShouldAutoPass(scene, autoPassOptions())) {
+                autoPassSentKey = key;
+                emit('pass-priority', { automatic: true });
+            }
+        }, 120);
+    },
+    { flush: 'post', immediate: true },
+);
+
 onMounted(async () => {
     await nextTick();
     emit('controls-ready', extensionControls.value);
@@ -2349,6 +2414,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+    window.clearTimeout(autoPassTimer);
     toolbarObserver?.disconnect();
     visualSceneLatch.cancel();
     emit('controls-ready', null);
@@ -2636,9 +2702,11 @@ onBeforeUnmount(() => {
 .pixi-stack-empty { color: #789b90; font-size: 0.6rem; padding: 0.55rem 0.2rem; }
 
 .pixi-game-controls {
+    align-items: center;
     bottom: 1rem;
     display: flex;
     gap: 0.3rem;
+    justify-content: flex-end;
     position: absolute;
     right: 0.8rem;
     z-index: 25;
@@ -2663,6 +2731,20 @@ onBeforeUnmount(() => {
 }
 
 .pixi-game-controls button:disabled { cursor: wait; opacity: 0.65; }
+
+/* Fixed-size slots: labels and optional buttons never move the primary action. */
+.pixi-game-controls .pixi-control-slot {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 7.6rem;
+}
+
+.pixi-game-controls .pixi-control-primary { width: 10.5rem; }
+.pixi-game-controls .pixi-control-placeholder { display: block; visibility: hidden; }
 
 .pixi-replay-label {
     color: #f4eadb;

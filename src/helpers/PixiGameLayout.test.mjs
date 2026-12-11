@@ -8,6 +8,7 @@ import {
     pixiHandScale,
     pixiHandCards,
     pixiHandFan,
+    pixiHandHoverPose,
     pixiPermanentScale,
     pixiPrivateZonePosition,
     pixiToggledZoneKey,
@@ -174,4 +175,26 @@ test('Pixi normalizes current and compatible combat payloads into visible links'
         targetCardId: 'planeswalker',
         targetPlayerId: '',
     }));
+});
+
+test('hovered hand card grows upward, stays upright-sized inside the viewport', () => {
+    const band = { x0: 0, x1: 1280, y0: 560, y1: 760 };
+    const fan = pixiHandFan({ band, cardCount: 7, height: 800, width: 1280 });
+    fan.forEach(rest => {
+        const pose = pixiHandHoverPose({ band, height: 800, rest, width: 1280 });
+        const restBottom = rest.y + 166 * rest.scale / 2;
+        expect(pose.scale).toBeGreaterThan(rest.scale);
+        expect(pose.y).toBeLessThanOrEqual(rest.y);
+        expect(pose.y + 166 * pose.scale / 2).toBeLessThanOrEqual(restBottom);
+        expect(pose.y - 166 * pose.scale / 2).toBeGreaterThanOrEqual(0);
+        expect(pose.x - 118 * pose.scale / 2).toBeGreaterThanOrEqual(0);
+        expect(pose.x + 118 * pose.scale / 2).toBeLessThanOrEqual(1280);
+    });
+});
+
+test('hovered hand card is clamped on small viewports', () => {
+    const pose = pixiHandHoverPose({ height: 220, rest: { scale: 1, x: 10, y: 150 }, width: 300 });
+    expect(pose.y - 166 * pose.scale / 2).toBeGreaterThanOrEqual(8 - 1e-9);
+    expect(pose.y + 166 * pose.scale / 2).toBeLessThanOrEqual(212 + 1e-9);
+    expect(pose.x - 118 * pose.scale / 2).toBeGreaterThanOrEqual(8 - 1e-9);
 });
