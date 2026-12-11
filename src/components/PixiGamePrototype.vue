@@ -274,6 +274,14 @@
           {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
         </button>
         <button
+          v-if="attackAll.declare.length || attackAll.allSelected"
+          type="button"
+          class="pixi-control-slot pixi-attack-all"
+          @click="toggleAttackAll"
+        >
+          {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
+        </button>
+        <button
           type="button"
           class="pixi-control-slot pixi-auto-pass"
           :class="{ active: autoPassShown }"
@@ -364,6 +372,7 @@ import {
     groupBattlefieldCards,
     groupStackItems,
 } from '../helpers/cardGroups.mjs';
+import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import { applyCardGroupDecoration } from '../helpers/CardGroupDecoration.mjs';
 
 const props = defineProps({
@@ -411,7 +420,9 @@ const props = defineProps({
 const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
     'advance',
+    'attack-all',
     'card-click',
+    'clear-attackers',
     'card-double-click',
     'card-hover',
     'card-leave',
@@ -539,6 +550,24 @@ const focusedOpponent = computed(() => {
     const active = opponentPlayers.value.find(player => player.active);
     return selected ?? active ?? opponentPlayers.value[0] ?? null;
 });
+// Arena's "Attack all": selects every creature the Engine lets attack; the
+// host declares them one by one and the normal confirm finishes attackers.
+const attackAll = computed(() => {
+    if (!isLiveGame.value || !localPlayer.value?.local) {
+        return { allSelected: false, cancel: [], declare: [] };
+    }
+    return attackAllPlan(sceneAttackOptions(localPlayer.value), {
+        preferredPlayerId: focusedOpponent.value?.id,
+    });
+});
+function toggleAttackAll() {
+    const plan = attackAll.value;
+    if (plan.allSelected) {
+        emit('clear-attackers', { actionIds: plan.cancel });
+    } else if (plan.declare.length) {
+        emit('attack-all', { actionIds: plan.declare });
+    }
+}
 const displayPlayers = computed(() => {
     if (!mobileFocusEnabled.value) {
         return allPlayers.value;

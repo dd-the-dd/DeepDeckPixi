@@ -242,6 +242,34 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('offers Attack all from the Engine attack options, then Clear attackers.', async () => {
+        const attack = id => ({ attackerId: id, id: `attack:${id}:p2`, kind: 'declareAttacker',
+            targets: { defender: { player: { playerId: 'p2' } } } });
+        const creature = (id, options) => ({ id, kind: 'creature', name: id, actionState: { options } });
+        const scene = liveScene();
+        scene.phase = 'attack';
+        scene.players = [
+            { id: 'p1', local: true, life: 20, name: 'Me', hand: [], zones: [],
+                battlefield: [creature('a', [attack('a')]), creature('b', [attack('b')]), creature('sick', [])] },
+            { id: 'p2', life: 20, name: 'Opponent', hand: [], zones: [], battlefield: [] },
+        ];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('attack-all')[0]).toEqual([{ actionIds: ['attack:a:p2', 'attack:b:p2'] }]);
+
+        const cancel = id => ({ attackerId: id, id: `cancelAttack:3:${id}`, kind: 'cancelAttacker' });
+        const declared = [creature('a', [cancel('a')]), creature('b', [cancel('b')]), creature('sick', [])];
+        await wrapper.setProps({ scene: { ...scene,
+            players: [{ ...scene.players[0], battlefield: declared }, scene.players[1]] } });
+        expect(wrapper.get('.pixi-attack-all').text()).toBe('Clear attackers');
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('clear-attackers')[0]).toEqual([{ actionIds: ['cancelAttack:3:a', 'cancelAttack:3:b'] }]);
+
+        await wrapper.setProps({ scene: liveScene() });
+        expect(wrapper.find('.pixi-attack-all').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
     test('shows the activated ability text on a Pixi stack item.', () => {
         const scene = liveScene();
         scene.stack = [{
