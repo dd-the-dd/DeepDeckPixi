@@ -265,6 +265,13 @@ describe('Pixi game controls', () => {
         await wrapper.get('.pixi-attack-all').trigger('click');
         expect(wrapper.emitted('clear-attackers')[0]).toEqual([{ actionIds: ['cancelAttack:3:a', 'cancelAttack:3:b'] }]);
 
+        // The host disables the slot while it submits a sequence.
+        await wrapper.setProps({ scene: { ...scene, controls: { ...scene.controls, canAttackAll: false },
+            players: [{ ...scene.players[0], battlefield: declared }, scene.players[1]] } });
+        expect(wrapper.get('.pixi-attack-all').attributes('disabled')).toBeDefined();
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('clear-attackers')).toHaveLength(1);
+
         await wrapper.setProps({ scene: liveScene() });
         expect(wrapper.find('.pixi-attack-all').exists()).toBe(false);
         wrapper.unmount();
