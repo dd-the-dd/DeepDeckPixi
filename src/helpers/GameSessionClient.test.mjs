@@ -992,6 +992,92 @@ describe('GameSessionClient', () => {
         expect(transformed.state.transformed).toBe(true);
     });
 
+    test('Feature: Activated planeswalker actions and stack items expose their exact Oracle ability text.', () => {
+        const oracleText = [
+            '+2: Until your next turn, whenever a creature attacks you or a planeswalker you control, it gets -1/-0 until end of turn.',
+            '-3: Return target instant or sorcery card from your graveyard to your hand.',
+            '-7: Draw cards equal to half the number of cards in your library, rounded up.',
+        ].join('\n');
+        const faces = [
+            {
+                name: 'Tamiyo, Inquisitive Student',
+                oracleText: 'When you draw your third card in a turn, transform Tamiyo.',
+            },
+            {
+                name: 'Tamiyo, Seasoned Scholar',
+                oracleText,
+            },
+        ];
+        const tamiyo = {
+            controller: 'player-1',
+            definition: {
+                id: 'tamiyo',
+                manaCost: '',
+                name: 'Tamiyo, Seasoned Scholar',
+                rules: [
+                    { activeFaceIndex: 1, kind: 'activatedAbility' },
+                    { activeFaceIndex: 1, kind: 'activatedAbility' },
+                    { activeFaceIndex: 1, kind: 'activatedAbility' },
+                    { kind: 'rulesMarker', transformFaces: faces },
+                ],
+                typeLine: 'Legendary Planeswalker - Tamiyo',
+            },
+            flags: { transformed: true },
+            instanceId: 'player-1:tamiyo:0',
+            owner: 'player-1',
+            tapped: false,
+        };
+        const action = {
+            cardInstanceId: tamiyo.instanceId,
+            decisions: { abilityRuleIndex: 1 },
+            id: 'activate:player-1:tamiyo:0:1',
+            kind: 'activateAbility',
+            label: 'Activate Tamiyo, Seasoned Scholar',
+            playerId: 'player-1',
+        };
+        const base = sessionView();
+        const projected = projectGameSessionView(sessionView({
+            decision: {
+                ...base.decision,
+                options: [action],
+            },
+            state: {
+                ...base.state,
+                players: [{
+                    ...base.state.players[0],
+                    battlefield: [tamiyo],
+                    hand: [],
+                }],
+                stack: [{
+                    abilityKind: 'activatedAbility',
+                    abilityRule: tamiyo.definition.rules[1],
+                    card: tamiyo,
+                    controller: 'player-1',
+                    decisions: { abilityRuleIndex: 1 },
+                    id: 'stack:tamiyo:1',
+                    targets: {},
+                }],
+            },
+        }), {
+            cardCatalog: {
+                tamiyo: {
+                    faces,
+                    layout: 'transform',
+                    urlBack: 'tamiyo-back.jpg',
+                    urlFront: 'tamiyo-front.jpg',
+                },
+            },
+        });
+
+        const permanent = projected.players[0].zones.battlefield.nonCreaturePermanents[0];
+        expect(permanent.actionState.options[0].rulesText).toBe(
+            '-3: Return target instant or sorcery card from your graveyard to your hand.',
+        );
+        expect(projected.stack[0].rulesText).toBe(
+            '-3: Return target instant or sorcery card from your graveyard to your hand.',
+        );
+    });
+
     test('Feature: Modal double-faced permanents display the face selected by the engine action.', () => {
         const card = {
             canonicalRules: [{

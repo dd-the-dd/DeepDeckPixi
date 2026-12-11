@@ -167,6 +167,68 @@ function activeModalFaceIndex(definition, metadata) {
     });
 }
 
+function cardFaceMetadata(definition, metadata, showingBackFace = false) {
+    const definitionName = cardPresentationKey(definition?.name);
+    const metadataFaces = Array.isArray(metadata?.faces) ? metadata.faces : [];
+    const ruleFaces = (definition?.rules ?? []).flatMap(rule => {
+        return rule?.kind === 'rulesMarker' && Array.isArray(rule.transformFaces)
+            ? rule.transformFaces
+            : [];
+    });
+    const faces = ruleFaces.length > 0 ? ruleFaces : metadataFaces;
+    const matchingFace = faces.find(face => {
+        return definitionName && cardPresentationKey(face?.name) === definitionName;
+    });
+    if (matchingFace) {
+        return matchingFace;
+    }
+    if (showingBackFace && faces[1]) {
+        return faces[1];
+    }
+    return faces[0] ?? metadata ?? {};
+}
+
+function oracleAbilityTexts(oracleText) {
+    const abilities = [];
+    for (const rawLine of String(oracleText ?? '').replace(/\r\n?/gu, '\n').split('\n')) {
+        const line = rawLine.trim();
+        if (!line) {
+            continue;
+        }
+        if (/^(?:•|\+\s)/u.test(line) && abilities.length > 0) {
+            abilities[abilities.length - 1] += `\n${line}`;
+            continue;
+        }
+        abilities.push(line);
+    }
+    return abilities.filter(text => {
+        const normalized = text.toLowerCase();
+        return !(
+            text.startsWith('(') &&
+            text.endsWith(')') &&
+            normalized.includes('{t}') &&
+            normalized.includes(': add ')
+        );
+    });
+}
+
+function abilityRulesText(action, definition, oracleText) {
+    const rawRuleIndex = action?.decisions?.abilityRuleIndex;
+    const ruleIndex = Number(rawRuleIndex);
+    const rules = definition?.rules ?? [];
+    if (!Number.isInteger(ruleIndex) || ruleIndex < 0 || ruleIndex >= rules.length) {
+        return '';
+    }
+    if (rules[ruleIndex]?.kind === 'rulesMarker') {
+        return '';
+    }
+    const abilityIndex = rules
+        .slice(0, ruleIndex)
+        .filter(rule => rule?.kind !== 'rulesMarker')
+        .length;
+    return oracleAbilityTexts(oracleText)[abilityIndex] ?? '';
+}
+
 function registerCardPresentation(catalog, metadata, ...names) {
     for (const name of names) {
         const key = cardPresentationKey(name);
@@ -947,10 +1009,15 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
         embeddedMetadata;
     const transformed = Boolean(instance.flags?.transformed);
     const showingBackFace = transformed || activeModalFaceIndex(definition, metadata) > 0;
+    const activeFace = cardFaceMetadata(definition, metadata, showingBackFace);
+    const oracleText = activeFace.oracleText ?? metadata.oracleText ?? '';
     const cardActions = actions.filter(action => {
         return gameSessionActionCardId(action) === instance.instanceId;
     });
-    const presentationActions = gameSessionActionPresentations(cardActions);
+    const presentationActions = gameSessionActionPresentations(cardActions).map(action => ({
+        ...action,
+        rulesText: abilityRulesText(action, definition, oracleText),
+    }));
     const counterModifier = Number(instance.counters?.['+1/+1'] ?? 0) -
         Number(instance.counters?.['-1/-1'] ?? 0);
     const effectiveStats = calculatedStats[instance.instanceId] ?? null;
@@ -979,6 +1046,7 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
             : metadata.imageUrl || metadata.urlFront || metadata.imageUri || embeddedMetadata.imageUrl || '',
         manaCost: definition.manaCost ?? '',
         name: definition.name ?? metadata.name ?? 'Unknown card',
+        oracleText,
         power: definition.power ?? null,
         quantity: 1,
         ...(sourceZone && sourceZone !== 'hand' ? { sourceZone } : {}),
@@ -1417,15 +1485,19 @@ export function projectGameSessionView(view, options = {}) {
     const priorityPlayer = Number.isInteger(state.priorityPlayer)
         ? players[state.priorityPlayer] ?? null
         : null;
-    const stack = (state.stack ?? []).map(item => ({
-        card: displayCard(item.card, cardCatalog, []),
-        controllerKey: item.controller,
-        id: item.id,
-        label: item.abilityKind
-            ? `${item.card?.definition?.name ?? 'Ability'} - ${item.abilityKind}`
-            : item.card?.definition?.name ?? 'Spell',
-        type: item.abilityKind ?? 'spell',
-    }));
+    const stack = (state.stack ?? []).map(item => {
+        const card = displayCard(item.card, cardCatalog, []);
+        return {
+            card,
+            controllerKey: item.controller,
+            id: item.id,
+            label: item.abilityKind
+                ? `${item.card?.definition?.name ?? 'Ability'} - ${item.abilityKind}`
+                : item.card?.definition?.name ?? 'Spell',
+            rulesText: abilityRulesText(item, item.card?.definition, card.oracleText),
+            type: item.abilityKind ?? 'spell',
+        };
+    });
     const phase = phaseFromEngineStep(state.step, decision?.kind);
     const resolutionChoice = resolutionCardChoice(state, decision, cardCatalog);
     const resolutionTargetChoice = resolutionBoardTargetChoice(state, decision);
