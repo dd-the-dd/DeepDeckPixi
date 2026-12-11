@@ -5,6 +5,8 @@
  */
 export const defaultPixiLabels = Object.freeze({
     advance: 'Continuer',
+    attackAll: 'Attack all',
+    clearAttackers: 'Clear attackers',
     counters: 'Marqueurs',
     exitToMenu: 'Retour au menu',
     liveHint: 'Les cartes et les actions proviennent de la session Rust active.',
