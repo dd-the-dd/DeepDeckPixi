@@ -242,6 +242,23 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('shows the activated ability text on a Pixi stack item.', () => {
+        const scene = liveScene();
+        scene.stack = [{
+            detail: '-3: Return target instant or sorcery card from your graveyard to your hand.',
+            id: 'stack:tamiyo:1',
+            imageUrl: '/tamiyo-back.jpg',
+            name: 'Tamiyo, Seasoned Scholar',
+            type: 'activatedAbility',
+        }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+
+        expect(wrapper.get('.pixi-stack-item small').text()).toBe(
+            '-3: Return target instant or sorcery card from your graveyard to your hand.',
+        );
+        wrapper.unmount();
+    });
+
     test('keeps pass priority visible but disabled when Rust omits the action.', () => {
         const wrapper = mount(PixiGamePrototype, {
             props: {
