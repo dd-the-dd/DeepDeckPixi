@@ -214,6 +214,7 @@
           @mouseleave="emit('card-leave')"
         >
           <strong>{{ item.name }}</strong>
+          <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
           <img
             class="pixi-stack-art"
             :src="item.imageUrl || magicCardBackUrl"
@@ -358,6 +359,12 @@ import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
+import {
+    COMBAT_DECLARATION_PHASES,
+    groupBattlefieldCards,
+    groupStackItems,
+} from '../helpers/cardGroups.mjs';
+import { applyCardGroupDecoration } from '../helpers/CardGroupDecoration.mjs';
 
 const props = defineProps({
     // Arena-like stops: pass priority automatically outside your own main
@@ -554,7 +561,7 @@ const inspectedZone = computed(() => {
     });
     return player && zone ? { player, zone } : null;
 });
-const displayStackItems = computed(() => props.scene?.stack ?? stackItems.value);
+const displayStackItems = computed(() => groupStackItems(props.scene?.stack ?? stackItems.value));
 const displayPhase = computed(() => props.scene?.phase ?? phase.value);
 const displayStatus = computed(() => props.scene?.status ?? status.value);
 const outcomeDetail = computed(() => {
@@ -1487,8 +1494,14 @@ function renderLiveScene() {
     const indexedViews = indexLiveSceneViews();
     resetLiveSceneIndexes();
     for (const player of displayPlayers.value) {
-        const permanentViews = (player.battlefield ?? []).map(card => {
-            const view = createLiveCardView(card, player, 'battlefield', indexedViews);
+        // Identical permanents share one view (top card + "×N"), see cardGroups.mjs.
+        const permanentViews = groupBattlefieldCards(player.battlefield ?? [], {
+            combat: props.scene.combat,
+            expandCreatures: COMBAT_DECLARATION_PHASES.includes(displayPhase.value),
+        }).map(group => {
+            const view = createLiveCardView(group.top, player, 'battlefield', indexedViews);
+            view.groupedCardIds = group.cards.map(card => card.id);
+            applyCardGroupDecoration(view, group.count, { height: cardHeight, width: cardWidth });
             cardLayer.addChild(view);
             return view;
         });
@@ -1736,6 +1749,8 @@ function placeLiveView(view, x, y, rotation, scale, zIndex) {
     view.restScale = scale;
     view.restZIndex = zIndex;
     view.zIndex = zIndex;
+    // Keep the "×N" group badge readable on small (mobile, crowded) boards.
+    view.groupBadge?.scale.set(Math.max(1, 0.55 / Math.max(scale, 0.01)));
     targetView(view, x, y, rotation, scale);
 }
 
@@ -3234,6 +3249,23 @@ onBeforeUnmount(() => {
 
 .pixi-stack-item.ability { border-color: #0e7490; }
 .pixi-stack-item.top { box-shadow: 0 0.8rem 1.6rem rgb(16 24 40 / 28%); }
+
+.pixi-stack-count {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    z-index: 1;
+    min-width: 1.8rem;
+    padding: 0.1rem 0.45rem;
+    border: 2px solid #facc15;
+    border-radius: 999px;
+    background: #101828;
+    color: #fff;
+    font-size: 0.85rem;
+    font-style: normal;
+    font-weight: 900;
+    text-align: center;
+}
 
 .pixi-stack-item > strong {
     border-bottom: 1px solid #d0d5dd;
