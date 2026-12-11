@@ -277,6 +277,7 @@
           v-if="attackAll.declare.length || attackAll.allSelected"
           type="button"
           class="pixi-control-slot pixi-attack-all"
+          :disabled="scene.controls?.canAttackAll === false"
           @click="toggleAttackAll"
         >
           {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
@@ -562,6 +563,7 @@ const attackAll = computed(() => {
 });
 function toggleAttackAll() {
     const plan = attackAll.value;
+    if (props.scene?.controls?.canAttackAll === false) return;
     if (plan.allSelected) {
         emit('clear-attackers', { actionIds: plan.cancel });
     } else if (plan.declare.length) {
