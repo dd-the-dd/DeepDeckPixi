@@ -207,6 +207,45 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('shows Pass turn and Attack all only when the host offers them.', async () => {
+        const hidden = mount(PixiGamePrototype, { props: { scene: liveScene() } });
+        expect(hidden.find('.pixi-pass-turn').exists()).toBe(false);
+        expect(hidden.find('.pixi-attack-all').exists()).toBe(false);
+        hidden.unmount();
+
+        const wrapper = mount(PixiGamePrototype, {
+            props: {
+                scene: liveScene({
+                    canAttackAll: true,
+                    canPassTurn: true,
+                    passTurnActive: false,
+                    showAttackAll: true,
+                    showPassTurn: true,
+                }),
+            },
+        });
+        expect(wrapper.get('.pixi-pass-turn').text()).toBe('Passer le tour');
+        expect(wrapper.get('.pixi-attack-all').text()).toBe('Attaquer avec tout');
+        await wrapper.get('.pixi-pass-turn').trigger('click');
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('toggle-pass-turn')).toHaveLength(1);
+        expect(wrapper.emitted('attack-all')).toHaveLength(1);
+
+        await wrapper.setProps({
+            scene: liveScene({
+                canAttackAll: false,
+                canPassTurn: true,
+                passTurnActive: true,
+                showAttackAll: true,
+                showPassTurn: true,
+            }),
+        });
+        expect(wrapper.get('.pixi-pass-turn').text()).toBe('Arrêter de passer');
+        expect(wrapper.get('.pixi-pass-turn').attributes('aria-pressed')).toBe('true');
+        expect(wrapper.find('.pixi-attack-all').attributes('disabled')).toBeDefined();
+        wrapper.unmount();
+    });
+
     test('passes priority automatically once outside own main phases, Arena-like.', async () => {
         vi.useFakeTimers();
         try {

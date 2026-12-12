@@ -263,6 +263,28 @@
       <template v-else-if="isLiveGame">
         <!-- Fixed slots, right to left: primary action, auto-pass, then optional buttons. -->
         <button
+          v-if="scene.controls?.showAttackAll"
+          type="button"
+          class="pixi-control-slot pixi-attack-all"
+          title="Declare every creature that can attack a player; review, then confirm"
+          :disabled="!scene.controls.canAttackAll"
+          @click="emit('attack-all')"
+        >
+          {{ labels.attackAll }}
+        </button>
+        <button
+          v-if="scene.controls?.showPassTurn"
+          type="button"
+          class="pixi-control-slot pixi-pass-turn"
+          :class="{ danger: scene.controls.passTurnActive }"
+          :aria-pressed="scene.controls.passTurnActive ? 'true' : 'false'"
+          title="Pass priority until the end of the turn; stops if an opponent casts something or a choice is needed"
+          :disabled="!scene.controls.canPassTurn"
+          @click="emit('toggle-pass-turn')"
+        >
+          {{ scene.controls.passTurnActive ? labels.stopPassTurn : labels.passTurn }}
+        </button>
+        <button
           v-if="scene.controls?.showPassStack"
           type="button"
           class="pixi-control-slot"
@@ -412,7 +434,9 @@ const emit = defineEmits([
     'player-click',
     'pass-priority',
     'stack-click',
+    'attack-all',
     'toggle-pass-stack',
+    'toggle-pass-turn',
     'toggle-priority',
     'controls-ready',
     'decision-host-ready',
