@@ -333,6 +333,9 @@ describe('Pixi game controls', () => {
 
         // The Engine's attackers decision arrives: the armed button declares its attacks once.
         const attackers = { ...scene, phase: 'attack', players: [me([creature('a', [attack('a')]), creature('b', [attack('b')])]), opponent] };
+        // While the host is busy it disables the slot; the armed button waits for it.
+        await wrapper.setProps({ scene: { ...attackers, controls: { ...attackers.controls, canAttackAll: false } } });
+        expect(wrapper.emitted('attack-all')).toBeUndefined();
         await wrapper.setProps({ scene: attackers });
         expect(wrapper.emitted('attack-all')).toEqual([[{ actionIds: ['attack:a:p2', 'attack:b:p2'] }]]);
         await wrapper.setProps({ scene: { ...attackers } });

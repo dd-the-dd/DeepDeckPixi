@@ -839,7 +839,7 @@ const attackAllShown = computed(() => {
     return attackAll.value.declare.length > 0 || attackAll.value.allSelected ||
         attackAllBeforeCombat.value || attackAllArmed.value;
 });
-watch([attackAll, displayPhase, () => localPlayer.value?.active], ([plan, phase, active]) => {
+watch([attackAll, displayPhase, () => localPlayer.value?.active, () => props.scene?.controls?.canAttackAll], ([plan, phase, active]) => {
     if (!attackAllArmed.value) return;
     if (!active || ['blockers', 'combat', 'secondMain', 'end'].includes(phase)) {
         attackAllArmed.value = false;
