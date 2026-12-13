@@ -9,6 +9,7 @@ import {
     PIXI_SEAT_COLORS,
     pixiSeatBoards,
     pixiSeatColors,
+    pixiSideboardInterlude,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
@@ -318,5 +319,35 @@ describe('seat colours', () => {
         expect([...colors.entries()].map(([id, seat]) => [id, seat.key])).toEqual([['p3', 'a'], ['p1', 'b'], ['p2', 'c'], ['p4', 'd']]);
         expect(new Set([...colors.values()].map(seat => seat.color)).size).toBe(4);
         expect(pixiSeatBoards([{ board: board('opponent', 100), player: { id: 'ghost' } }], players)[0].tag).toBeNull();
+    });
+});
+
+describe('sideboard interlude', () => {
+    const players = [
+        { id: 'b', name: 'Bêta' },
+        { id: 'a', name: 'Alpha', local: true },
+    ];
+    const heat = { count: 2, imageUrl: 'heat.jpg', name: 'Unholy Heat' };
+    const push = { count: 2, imageUrl: 'push.jpg', name: 'Fatal Push' };
+    const scene = sideboardChanges => ({ match: { gameNumber: 1, sideboardChanges, winsNeeded: 2 }, players });
+
+    test('between games each reported player gets their swap, the spectated seat first', () => {
+        const changes = [
+            { fromGame: 1, in: [heat], out: [push], playerId: 'b', toGame: 2 },
+            { fromGame: 1, in: [], out: [], playerId: 'a', toGame: 2 },
+        ];
+        const interlude = pixiSideboardInterlude(scene(undefined), scene(changes));
+        expect(interlude).toMatchObject({ fromGame: 1, toGame: 2 });
+        expect(interlude.players.map(entry => [entry.playerId, entry.side, entry.unchanged])).toEqual([['a', 'a', true], ['b', 'b', false]]);
+        expect(interlude.players[1]).toMatchObject({ in: [heat], name: 'Bêta', out: [push] });
+    });
+
+    test('nothing without the field, on the first scene, or once a transition was shown', () => {
+        const changes = [{ fromGame: 1, in: [heat], out: [push], playerId: 'b', toGame: 2 }];
+        expect(pixiSideboardInterlude(scene(undefined), scene(undefined))).toBeNull();
+        expect(pixiSideboardInterlude(null, scene(changes))).toBeNull();
+        expect(pixiSideboardInterlude(scene(changes), scene(changes))).toBeNull();
+        const later = [...changes, { fromGame: 2, in: [], out: [], playerId: 'b', toGame: 3 }];
+        expect(pixiSideboardInterlude(scene(changes), scene(later))).toMatchObject({ fromGame: 2, toGame: 3 });
     });
 });

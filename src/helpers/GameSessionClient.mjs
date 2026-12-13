@@ -1378,9 +1378,36 @@ export function gameSessionMatchScore(matchState) {
     };
 }
 
+// Between-games sideboard swaps exactly as the host sends them in
+// matchState.sideboardChanges: [{ playerId, fromGame, toGame, out: [{ name,
+// cardId?, imageUrl?, count }], in: [...] }]. Only card art is filled in from
+// the catalog; counts and the cards themselves are never derived here.
+export function gameSessionSideboardChanges(matchState, cardCatalog = {}) {
+    const entries = Array.isArray(matchState?.sideboardChanges) ? matchState.sideboardChanges : [];
+    const cards = list => (Array.isArray(list) ? list : []).flatMap(card => {
+        const name = String(card?.name ?? '').trim();
+        if (!name) return [];
+        const metadata = cardCatalog[card.cardId] ?? cardCatalog[cardPresentationKey(name)] ?? {};
+        const count = Number(card.count);
+        return [{
+            count: Number.isInteger(count) && count > 0 ? count : 1,
+            imageUrl: card.imageUrl || card.imageUri || metadata.imageUrl || '',
+            name,
+        }];
+    });
+    return entries.flatMap(entry => {
+        const fromGame = Number(entry?.fromGame);
+        const toGame = Number(entry?.toGame);
+        if (!entry?.playerId || !Number.isInteger(fromGame) || !Number.isInteger(toGame)) return [];
+        return [{ fromGame, in: cards(entry.in), out: cards(entry.out), playerId: String(entry.playerId), toGame }];
+    });
+}
+
 export function projectGameSessionView(view, options = {}) {
     validateSessionView(view);
-    const match = gameSessionMatchScore(view.matchState);
+    const matchScore = gameSessionMatchScore(view.matchState);
+    const sideboardChanges = gameSessionSideboardChanges(view.matchState, options.cardCatalog ?? {});
+    const match = matchScore && sideboardChanges.length ? { ...matchScore, sideboardChanges } : matchScore;
     const state = view.state ?? {};
     const decision = view.decision ?? null;
     const actions = decision?.options ?? [];
