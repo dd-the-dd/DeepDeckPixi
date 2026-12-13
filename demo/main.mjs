@@ -3,6 +3,7 @@
 // add &view=spectator for the broadcast view, which plays a short sequence.
 import { createApp, h, shallowRef } from 'vue';
 import { PixiGame, pixiDemoScene } from '../src/index.mjs';
+import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
 
 const query = new URLSearchParams(window.location.search);
 const players = Number(query.get('players')) === 4 ? 4 : 2;
@@ -76,6 +77,23 @@ if (viewMode === 'spectator' && query.get('script') !== 'off') {
             seat(next, 'mathilde').life -= 4;
             next.phase = 'combat';
             next.evaluation = 0.6;
+        }],
+        // Between games: the host reports each player's sideboard swaps.
+        [3600, next => {
+            const swap = (key, name, count) => ({ count, imageUrl: pixiDemoImageUrl(key), name });
+            const others = next.players.filter(player => !['me', 'mathilde'].includes(player.id));
+            const order = ['me', 'mathilde', ...others.map(player => player.id)];
+            const plans = [
+                { out: [swap('bauble', 'Mishra’s Bauble', 2), swap('ponder', 'Ponder', 1)], in: [swap('solitude', 'Solitude', 2), swap('adeline', 'Adeline, Resplendent Cathar', 1)] },
+                { out: [swap('thalia', 'Thalia, Guardian of Thraben', 2)], in: [swap('esper', 'Esper Sentinel', 2)] },
+                { out: [], in: [] },
+                { out: [swap('consider', 'Consider', 1)], in: [swap('bolt', 'Lightning Bolt', 1)] },
+            ];
+            next.match = {
+                ...next.match,
+                phase: 'sideboarding',
+                sideboardChanges: order.map((playerId, index) => ({ fromGame: 2, playerId, toGame: 3, ...plans[index] })),
+            };
         }],
     ];
     let delay = 0;

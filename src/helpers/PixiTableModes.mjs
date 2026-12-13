@@ -313,6 +313,47 @@ export const PIXI_CINEMA_STACK_LIMIT = 5;
  *   Attack declarations alone produce nothing.
  * - `lifeDeltas`: every life change; losses also become a `damage` caption.
  */
+/**
+ * The between-games sideboard interlude for cinema mode: the swaps the host
+ * sent for a game transition that the previous scene did not have yet. One
+ * entry per player the host reported, in seat order; nothing is inferred for
+ * players the host left out.
+ */
+export function pixiSideboardInterlude(previous, next) {
+    if (!previous || !next) return null;
+    const changes = next.match?.sideboardChanges ?? [];
+    if (!changes.length) return null;
+    const transition = entry => `${entry.fromGame}>${entry.toGame}`;
+    const known = new Set((previous.match?.sideboardChanges ?? []).map(transition));
+    const fresh = changes.filter(entry => !known.has(transition(entry)));
+    if (!fresh.length) return null;
+    const latest = fresh.reduce((best, entry) => (entry.toGame > best.toGame ? entry : best));
+    const players = next.players ?? [];
+    const { a } = pixiSpectatorSeats(players);
+    // The spectated seat first (left, as on the scoreboard), then table order.
+    const seatIndex = id => {
+        if (a && id === a.id) return -1;
+        const index = players.findIndex(player => player.id === id);
+        return index < 0 ? players.length : index;
+    };
+    const entries = fresh
+        .filter(entry => transition(entry) === transition(latest))
+        .sort((left, right) => seatIndex(left.playerId) - seatIndex(right.playerId))
+        .map(entry => {
+            const player = players.find(candidate => candidate.id === entry.playerId) ?? null;
+            return {
+                in: entry.in,
+                name: player?.name ?? entry.playerId,
+                out: entry.out,
+                player,
+                playerId: entry.playerId,
+                side: a && entry.playerId === a.id ? 'a' : 'b',
+                unchanged: !entry.in.length && !entry.out.length,
+            };
+        });
+    return { fromGame: latest.fromGame, players: entries, toGame: latest.toGame };
+}
+
 export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
     const empty = { actingPlayerId: null, caption: null, exiled: [], lifeDeltas: [], snaps: [], stackCast: null, statDeltas: [] };
     if (!previous || !next) return empty;

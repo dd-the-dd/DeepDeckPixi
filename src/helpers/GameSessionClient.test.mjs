@@ -176,6 +176,38 @@ test('projects the engine best-of-three score and hides it for a single game', (
     expect(projectGameSessionView(sessionView()).match).toBeNull();
 });
 
+test('projects the host sideboard swaps between games, art from the catalog', () => {
+    const view = sessionView({
+        matchState: {
+            gameNumber: 1,
+            gamesToWin: 2,
+            phase: 'sideboarding',
+            winsByPlayerId: {'player-1': 1, 'player-2': 0},
+            sideboardChanges: [
+                {
+                    fromGame: 1, playerId: 'player-2', toGame: 2,
+                    out: [{cardId: 'push', count: 2, name: 'Fatal Push'}],
+                    in: [{count: 2, imageUrl: 'heat.jpg', name: 'Unholy Heat'}, {name: ''}],
+                },
+                {fromGame: 1, playerId: 'player-1', toGame: 2, out: [], in: []},
+                {playerId: 'player-1', out: [], in: []},
+            ],
+        },
+    });
+    const projection = projectGameSessionView(view, {cardCatalog: {push: {imageUrl: 'push.jpg'}}});
+    expect(projection.match.sideboardChanges).toEqual([
+        {
+            fromGame: 1, playerId: 'player-2', toGame: 2,
+            out: [{count: 2, imageUrl: 'push.jpg', name: 'Fatal Push'}],
+            in: [{count: 2, imageUrl: 'heat.jpg', name: 'Unholy Heat'}],
+        },
+        {fromGame: 1, in: [], out: [], playerId: 'player-1', toGame: 2},
+    ]);
+    expect(projectGameSessionView(sessionView({
+        matchState: {gameNumber: 1, gamesToWin: 2, phase: 'game', winsByPlayerId: {}},
+    })).match).not.toHaveProperty('sideboardChanges');
+});
+
 test('a hidden final zone slot does not present an earlier visible card as its top', () => {
     const view = sessionView({decision: null});
     view.state.players[0].sideboard = [view.state.players[0].hand[0], null];
