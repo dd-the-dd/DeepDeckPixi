@@ -29,6 +29,7 @@ const MODE_LAYERS = Object.freeze({
         prompt: true,
         scoreboard: false,
         spectatorControls: false,
+        stackCard: true,
     }),
     spectator: Object.freeze({
         actions: false,
@@ -45,6 +46,7 @@ const MODE_LAYERS = Object.freeze({
         prompt: false,
         scoreboard: true,
         spectatorControls: true,
+        stackCard: false,
     }),
 });
 
@@ -73,6 +75,18 @@ export function pixiTableLayers(mode, { playerCount = 2, overrides = {} } = {}) 
     }
     if (viewMode === 'player') layers.evaluation = false;
     return layers;
+}
+
+/**
+ * The stack as the table shows it beside the board: the top object as a large
+ * card, then up to `maxBelow` smaller entries (next to resolve first) and a
+ * count of the rest. `items` are top first.
+ */
+export function pixiStackShowcase(items = [], { maxBelow = 4 } = {}) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    const limit = Math.max(0, Math.floor(Number(maxBelow) || 0));
+    const below = list.slice(1, 1 + limit);
+    return { below, hidden: Math.max(0, list.length - 1 - below.length), top: list[0] ?? null };
 }
 
 /** The host's win probability for seat A (0–1), or null when it is hidden. */

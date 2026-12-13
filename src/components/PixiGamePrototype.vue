@@ -326,7 +326,6 @@
             </li>
           </ol>
         </section>
-        <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
       </div>
     </aside>
 
@@ -344,6 +343,43 @@
         </section>
       </div>
     </details>
+
+    <!-- The stack, readable on the table: top object large, the others below. -->
+    <section
+      v-if="layers.stackCard && stackFocus && !previewCard"
+      class="pixi-stack-showcase"
+      :aria-label="labels.stack"
+    >
+      <button
+        type="button"
+        class="pixi-stack-showcase-top"
+        :class="{ targetable: stackFocus.targetable, resolving: stackFocus === stackShowcase.top }"
+        :title="stackFocus.detail || stackFocus.name"
+        @click="handleStackClick(stackFocus)"
+      >
+        <img :src="stackFocus.imageUrl || magicCardBackUrl" :alt="stackFocus.name">
+        <em v-if="stackFocus.count > 1" class="pixi-stack-count">×{{ stackFocus.count }}</em>
+        <span class="pixi-stack-showcase-caption">
+          <strong>{{ stackFocus.name }}</strong>
+          <small>{{ stackFocus.detail || stackKindLabel(stackFocus) }}</small>
+        </span>
+      </button>
+      <div v-if="stackShowcase.below.length" class="pixi-stack-showcase-below">
+        <button
+          v-for="item in stackShowcase.below"
+          :key="item.id"
+          type="button"
+          :class="{ targetable: item.targetable }"
+          :title="item.name"
+          @click="handleStackClick(item)"
+          @mouseenter="stackFocusId = item.id"
+          @mouseleave="stackFocusId = null"
+        >
+          <img :src="item.imageUrl || magicCardBackUrl" :alt="item.name">
+        </button>
+        <span v-if="stackShowcase.hidden" class="pixi-stack-showcase-more">+{{ stackShowcase.hidden }}</span>
+      </div>
+    </section>
 
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
       <img :src="previewCard.imageUrl" alt="">
@@ -378,12 +414,16 @@
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
       <template v-else-if="isPlay">
+        <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
+        <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
         <div class="pixi-actions-secondary">
           <button
-            v-if="attackAll.declare.length || attackAll.allSelected"
+            v-if="attackAllShown"
             type="button"
             class="pixi-control-slot pixi-attack-all"
             title="Declare every creature that can attack a player; review, then confirm"
+            :class="{ armed: attackAllArmed }"
+            :aria-pressed="attackAllArmed ? 'true' : 'false'"
             :disabled="scene?.controls?.canAttackAll === false"
             @click="toggleAttackAll"
           >
@@ -628,6 +668,7 @@ import {
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
     pixiSpectatorSeats,
+    pixiStackShowcase,
     pixiTableLayers,
     pixiViewMode,
 } from '../helpers/PixiTableModes.mjs';
@@ -819,9 +860,46 @@ const attackAll = computed(() => {
         preferredPlayerId: focusedOpponent.value?.id,
     });
 });
+// Arena also offers "Attack all" in your first main phase, before the Engine
+// lists any attack: a click passes priority to combat and arms the button,
+// which declares the Engine's offered attacks once the attackers decision comes.
+// Only the Engine decides which creatures may attack.
+const attackAllArmed = ref(false);
+const attackAllBeforeCombat = computed(() => {
+    const local = localPlayer.value;
+    const controls = props.scene?.controls ?? {};
+    return Boolean(isLiveGame.value && local?.local && local.active && local.priority &&
+        displayPhase.value === 'main' && displayStackItems.value.length === 0 &&
+        controls.showPassPriority && controls.canPassPriority &&
+        (local.battlefield ?? []).some(card => card.kind === 'creature' && !card.tapped));
+});
+const attackAllShown = computed(() => {
+    return attackAll.value.declare.length > 0 || attackAll.value.allSelected ||
+        attackAllBeforeCombat.value || attackAllArmed.value;
+});
+watch([attackAll, displayPhase, () => localPlayer.value?.active, () => props.scene?.controls?.canAttackAll], ([plan, phase, active]) => {
+    if (!attackAllArmed.value) return;
+    if (!active || ['blockers', 'combat', 'secondMain', 'end'].includes(phase)) {
+        attackAllArmed.value = false;
+        return;
+    }
+    if (plan.declare.length && props.scene?.controls?.canAttackAll !== false) {
+        attackAllArmed.value = false;
+        emit('attack-all', { actionIds: plan.declare });
+    }
+});
 function toggleAttackAll() {
     const plan = attackAll.value;
     if (props.scene?.controls?.canAttackAll === false) return;
+    if (!plan.declare.length && !plan.allSelected) {
+        if (attackAllArmed.value) {
+            attackAllArmed.value = false;
+        } else if (attackAllBeforeCombat.value) {
+            attackAllArmed.value = true;
+            emit('pass-priority');
+        }
+        return;
+    }
     if (plan.allSelected) {
         emit('clear-attackers', { actionIds: plan.cancel });
     } else if (plan.declare.length) {
@@ -859,6 +937,16 @@ const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.car
 const zoneCardsNewestFirst = computed(() => [...(inspectedZone.value?.zone.cards ?? [])].reverse());
 const displayStackItems = computed(() => groupStackItems(activeScene.value.stack ?? []));
 const stackItemsTopFirst = computed(() => [...displayStackItems.value].reverse());
+// The stack beside the board: the top object large enough to read, the rest small.
+const stackShowcase = computed(() => pixiStackShowcase(stackItemsTopFirst.value, { maxBelow: 4 }));
+// Hovering a smaller entry shows it in the large slot.
+const stackFocusId = ref(null);
+const stackFocus = computed(() => {
+    return stackShowcase.value.below.find(item => item.id === stackFocusId.value) ?? stackShowcase.value.top;
+});
+function stackKindLabel(item) {
+    return item?.type === 'TRIGGER' ? 'Triggered ability' : item?.type ?? '';
+}
 const displayStatus = computed(() => activeScene.value.status ?? '');
 const promptVisible = computed(() => Boolean(displayStatus.value));
 const promptPhaseName = computed(() => {
@@ -3312,6 +3400,18 @@ button {
 .pixi-game-log li span { margin-right: .4cqh; color: var(--gold-soft); font-weight: 700; }
 .pixi-decision-host:empty { display: none; }
 
+/* Host-rendered choices in the action column, above its buttons. */
+.pixi-actions .pixi-decision-host {
+    display: grid;
+    justify-items: end;
+    gap: .8cqh;
+    width: min(26rem, 34cqw);
+    max-height: 46cqh;
+    overflow-y: auto;
+}
+
+.pixi-actions-secondary button.armed { border-color: var(--gold); color: var(--gold); }
+
 /* Large hover preview of any card, left of the drawer. */
 .pixi-card-preview {
     position: absolute;
@@ -3324,6 +3424,90 @@ button {
 }
 
 .pixi-drawer-open .pixi-card-preview { right: calc(min(22cqw, 340px) + 1.5cqw); }
+
+/* The stack on the table: the top object at preview size, the rest below. */
+.pixi-stack-showcase {
+    position: absolute;
+    z-index: 7;
+    top: 13cqh;
+    right: 2cqw;
+    display: grid;
+    justify-items: center;
+    gap: 1cqh;
+    width: min(26cqh, 18cqw);
+    animation: pixi-fade-in .15s ease-out;
+}
+
+.pixi-drawer-open .pixi-stack-showcase { right: calc(min(22cqw, 340px) + 1.5cqw); }
+/* Three opponent lanes leave less room: still hand-card size or more. */
+.pixi-table-multi .pixi-stack-showcase { width: min(20cqh, 13cqw); }
+
+.pixi-stack-showcase button {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.pixi-stack-showcase img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    border-radius: 4.75% / 3.4%;
+    object-fit: cover;
+}
+
+.pixi-stack-showcase-top { width: 100%; }
+
+.pixi-stack-showcase-top img { box-shadow: 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
+.pixi-stack-showcase-top.resolving img { box-shadow: 0 0 0 .3cqh var(--gold), 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
+
+.pixi-stack-showcase-top.targetable img,
+.pixi-stack-showcase-below button.targetable img {
+    box-shadow: 0 0 0 .35cqh #ff6b5a, 0 0 2cqh rgb(255 107 90 / 60%);
+}
+
+.pixi-stack-showcase-top .pixi-stack-count {
+    position: absolute;
+    top: 1cqh;
+    right: 1cqh;
+    background: var(--panel);
+}
+
+.pixi-stack-showcase-caption {
+    display: grid;
+    margin-top: .8cqh;
+    padding: .5cqh 1cqh;
+    border: 1px solid var(--line);
+    border-radius: 1cqh;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.4cqh);
+    text-align: center;
+}
+
+.pixi-stack-showcase-caption strong,
+.pixi-stack-showcase-caption small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-stack-showcase-caption small { color: var(--muted); font-size: .88em; }
+
+.pixi-stack-showcase-below {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: .6cqh;
+}
+
+.pixi-stack-showcase-below button { width: 6.4cqh; }
+.pixi-stack-showcase-below img { box-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 60%); }
+.pixi-stack-showcase-below button:hover img { box-shadow: 0 0 0 .25cqh var(--gold-soft); }
+.pixi-stack-showcase-more { color: var(--muted); font-size: max(11px, 1.4cqh); font-weight: 700; }
 
 .pixi-card-preview img {
     display: block;
