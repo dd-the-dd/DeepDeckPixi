@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
     PIXI_TABLE_LAYERS,
     pixiStackShowcase,
+    pixiAttackLean,
     pixiEvaluation,
     pixiHandZoneCastables,
     pixiScoreboard,
@@ -35,7 +36,7 @@ describe('view modes and layers', () => {
         const player = pixiTableLayers('player');
         expect(player).toMatchObject({ actions: true, plates: true, handFan: true, prompt: true, scoreboard: false, cinematic: false });
         const spectator = pixiTableLayers('spectator');
-        expect(spectator).toMatchObject({ actions: false, plates: false, handFan: false, scoreboard: true, evaluation: true, cinematic: true, handsVisible: true, commentator: true });
+        expect(spectator).toMatchObject({ actions: false, plates: true, handFan: false, scoreboard: true, evaluation: true, cinematic: true, handsVisible: true, commentator: true });
     });
 
     test('a spectated multiplayer table keeps the seat plates instead of the duel scoreboard', () => {
@@ -107,15 +108,29 @@ describe('spectator layout', () => {
             expect(project(800, board.y0).scale).toBeLessThan(project(800, board.y1).scale);
         }
     });
-    test('anchors attack arrows on the scoreboard portraits', () => {
-        expect(layout.local.avatar.x).toBeLessThan(800);
-        expect(layout.opponents[0].avatar.x).toBeGreaterThan(800);
-        expect(layout.local.avatar.y).toBe(layout.opponents[0].avatar.y);
+    test('seats each portrait beside its own board, where attacks aim', () => {
+        const local = layout.local;
+        const opponent = layout.opponents[0];
+        expect(local.avatar.y).toBeGreaterThan(layout.middleY);
+        expect(local.avatar.y).toBeGreaterThan(local.board.y1);
+        expect(opponent.avatar.y).toBeLessThan(layout.middleY);
+        expect(opponent.avatar.y).toBeLessThan(opponent.board.y0);
+        // Left of the boards, clear of the cast rail on the right.
+        for (const avatar of [local.avatar, opponent.avatar]) {
+            expect(avatar.x + avatar.radius).toBeLessThan(local.board.x0);
+        }
     });
-    test('cinema mode moves the scoreboard and its anchors below the letterbox', () => {
+    test('keeps the face-up hands beside the plates, off the boards', () => {
+        const localTop = layout.local.hand.bottom - layout.local.hand.cardWidth * 88 / 63;
+        expect(localTop).toBeGreaterThan(layout.local.board.y1);
+        expect(layout.opponents[0].hand.bottom).toBeLessThan(layout.opponents[0].board.y0 + 10);
+        expect(layout.local.hand.x).toBeGreaterThan(layout.local.avatar.x + layout.local.avatar.radius);
+    });
+    test('cinema mode moves the scoreboard and the portraits inside the letterbox', () => {
         const cinema = pixiSpectatorLayout({ width: 1600, height: 900, letterbox: true });
-        expect(cinema.scoreboard.top).toBeCloseTo(layout.scoreboard.top + 46.8);
-        expect(cinema.local.avatar.y).toBeCloseTo(layout.local.avatar.y + 46.8);
+        expect(cinema.scoreboard.top).toBeCloseTo(layout.scoreboard.top + 49.5);
+        expect(cinema.local.avatar.y).toBeCloseTo(layout.local.avatar.y - 49.5);
+        expect(cinema.opponents[0].avatar.y).toBeCloseTo(layout.opponents[0].avatar.y + 49.5);
         expect(cinema.local.board.y0).toBe(layout.local.board.y0);
     });
     test('clamps the boards left of an open drawer', () => {
@@ -349,5 +364,22 @@ describe('sideboard interlude', () => {
         expect(pixiSideboardInterlude(scene(changes), scene(changes))).toBeNull();
         const later = [...changes, { fromGame: 2, in: [], out: [], playerId: 'b', toGame: 3 }];
         expect(pixiSideboardInterlude(scene(changes), scene(later))).toMatchObject({ fromGame: 2, toGame: 3 });
+    });
+});
+
+describe('pixiAttackLean', () => {
+    test('leans an attacker toward its target, wherever that is', () => {
+        // The top player's creature attacking the bottom portrait goes down.
+        const down = pixiAttackLean({ x: 800, y: 300 }, { x: 60, y: 840 }, 1, 20);
+        expect(down.y).toBeGreaterThan(0);
+        expect(down.x).toBeLessThan(0);
+        expect(Math.hypot(down.x, down.y)).toBeCloseTo(20);
+        // A bottom creature attacking the seat on the right goes right.
+        const right = pixiAttackLean({ x: 800, y: 600 }, { x: 1500, y: 600 }, -1, 20);
+        expect(right).toEqual({ x: 20, y: 0 });
+    });
+    test('falls back to the table middle without a target', () => {
+        expect(pixiAttackLean({ x: 1, y: 1 }, null, -1, 12)).toEqual({ x: 0, y: -12 });
+        expect(pixiAttackLean({ x: 1, y: 1 }, { x: 1, y: 1 }, 1, 12)).toEqual({ x: 0, y: 12 });
     });
 });
