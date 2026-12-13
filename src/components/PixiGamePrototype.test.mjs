@@ -207,6 +207,26 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('shows Pass turn only when the host offers it.', async () => {
+        const hidden = mount(PixiGamePrototype, { props: { scene: liveScene() } });
+        expect(hidden.find('.pixi-pass-turn').exists()).toBe(false);
+        hidden.unmount();
+
+        const wrapper = mount(PixiGamePrototype, {
+            props: { scene: liveScene({ canPassTurn: true, passTurnActive: false, showPassTurn: true }) },
+        });
+        expect(wrapper.get('.pixi-pass-turn').text()).toBe('Passer le tour');
+        await wrapper.get('.pixi-pass-turn').trigger('click');
+        expect(wrapper.emitted('toggle-pass-turn')).toHaveLength(1);
+
+        await wrapper.setProps({
+            scene: liveScene({ canPassTurn: true, passTurnActive: true, showPassTurn: true }),
+        });
+        expect(wrapper.get('.pixi-pass-turn').text()).toBe('Arrêter de passer');
+        expect(wrapper.get('.pixi-pass-turn').attributes('aria-pressed')).toBe('true');
+        wrapper.unmount();
+    });
+
     test('passes priority automatically once outside own main phases, Arena-like.', async () => {
         vi.useFakeTimers();
         try {

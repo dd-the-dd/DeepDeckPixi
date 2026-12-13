@@ -24,6 +24,7 @@ export interface PixiLabels {
     opponentBattlefield: string;
     passPriority: string;
     passStack: string;
+    passTurn: string;
     phases: Record<PixiPhaseId, string>;
     phaseSteps: Record<PixiPhaseId, string>;
     phaseTrack: string;
@@ -36,6 +37,7 @@ export interface PixiLabels {
     stack: string;
     stackEmpty: string;
     stopPassStack: string;
+    stopPassTurn: string;
     turn: string;
     turnShort: string;
 }
@@ -68,5 +70,29 @@ export function attackAllPlan(
 ): AttackAllPlan;
 export function engineAttackActions(options?: Record<string, unknown>[]): Record<string, unknown>[];
 export function sceneAttackOptions(player?: Record<string, unknown> | null): Record<string, unknown>[];
+
+/** A step of a quick-play loop: send an action, wait for another player, or stop. */
+export type PixiQuickPlayStep =
+    | { kind: 'submit'; actionId: string }
+    | { kind: 'wait' }
+    | { kind: 'stop'; reason: string };
+
+/** The memory of a "Pass turn" run. */
+export interface PixiPassTurnRun {
+    playerId: string;
+    seenStackIds: string[];
+    turnNumber: number;
+}
+
+/** The memory of an "Attack all" run: attackers left to the player. */
+export interface PixiAttackAllRun {
+    skipped: string[];
+}
+
+export function startPassTurn(projection: Record<string, unknown> | null): PixiPassTurnRun | null;
+export function passTurnStep(projection: Record<string, unknown> | null, run: PixiPassTurnRun | null): PixiQuickPlayStep;
+export function rememberStack(run: PixiPassTurnRun, projection: Record<string, unknown> | null): PixiPassTurnRun;
+export function attackAllStep(projection: Record<string, unknown> | null, run: PixiAttackAllRun | null): PixiQuickPlayStep;
+export function canAttackAll(projection: Record<string, unknown> | null): boolean;
 
 export * from './shared/PixiReplayV2Element.mjs';

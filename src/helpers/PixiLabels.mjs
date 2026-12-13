@@ -18,6 +18,7 @@ export const defaultPixiLabels = Object.freeze({
     opponentBattlefield: 'BATTLEFIELD ADVERSE',
     passPriority: 'Pass priority',
     passStack: 'Passer toute la pile',
+    passTurn: 'Passer le tour',
     phaseSteps: Object.freeze({
         blockers: 'Bloqueurs',
         combat: 'Combat',
@@ -44,6 +45,7 @@ export const defaultPixiLabels = Object.freeze({
     stack: 'Stack',
     stackEmpty: 'La pile est vide.',
     stopPassStack: 'Arrêter auto-pass',
+    stopPassTurn: 'Arrêter de passer',
     turn: 'Tour',
     turnShort: 'T',
 });
