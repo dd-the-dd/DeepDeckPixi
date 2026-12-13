@@ -326,7 +326,6 @@
             </li>
           </ol>
         </section>
-        <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
       </div>
     </aside>
 
@@ -378,12 +377,16 @@
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
       <template v-else-if="isPlay">
+        <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
+        <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
         <div class="pixi-actions-secondary">
           <button
-            v-if="attackAll.declare.length || attackAll.allSelected"
+            v-if="attackAllShown"
             type="button"
             class="pixi-control-slot pixi-attack-all"
             title="Declare every creature that can attack a player; review, then confirm"
+            :class="{ armed: attackAllArmed }"
+            :aria-pressed="attackAllArmed ? 'true' : 'false'"
             :disabled="scene?.controls?.canAttackAll === false"
             @click="toggleAttackAll"
           >
@@ -819,9 +822,46 @@ const attackAll = computed(() => {
         preferredPlayerId: focusedOpponent.value?.id,
     });
 });
+// Arena also offers "Attack all" in your first main phase, before the Engine
+// lists any attack: a click passes priority to combat and arms the button,
+// which declares the Engine's offered attacks once the attackers decision comes.
+// Only the Engine decides which creatures may attack.
+const attackAllArmed = ref(false);
+const attackAllBeforeCombat = computed(() => {
+    const local = localPlayer.value;
+    const controls = props.scene?.controls ?? {};
+    return Boolean(isLiveGame.value && local?.local && local.active && local.priority &&
+        displayPhase.value === 'main' && displayStackItems.value.length === 0 &&
+        controls.showPassPriority && controls.canPassPriority &&
+        (local.battlefield ?? []).some(card => card.kind === 'creature' && !card.tapped));
+});
+const attackAllShown = computed(() => {
+    return attackAll.value.declare.length > 0 || attackAll.value.allSelected ||
+        attackAllBeforeCombat.value || attackAllArmed.value;
+});
+watch([attackAll, displayPhase, () => localPlayer.value?.active], ([plan, phase, active]) => {
+    if (!attackAllArmed.value) return;
+    if (!active || ['blockers', 'combat', 'secondMain', 'end'].includes(phase)) {
+        attackAllArmed.value = false;
+        return;
+    }
+    if (plan.declare.length && props.scene?.controls?.canAttackAll !== false) {
+        attackAllArmed.value = false;
+        emit('attack-all', { actionIds: plan.declare });
+    }
+});
 function toggleAttackAll() {
     const plan = attackAll.value;
     if (props.scene?.controls?.canAttackAll === false) return;
+    if (!plan.declare.length && !plan.allSelected) {
+        if (attackAllArmed.value) {
+            attackAllArmed.value = false;
+        } else if (attackAllBeforeCombat.value) {
+            attackAllArmed.value = true;
+            emit('pass-priority');
+        }
+        return;
+    }
     if (plan.allSelected) {
         emit('clear-attackers', { actionIds: plan.cancel });
     } else if (plan.declare.length) {
@@ -3311,6 +3351,18 @@ button {
 
 .pixi-game-log li span { margin-right: .4cqh; color: var(--gold-soft); font-weight: 700; }
 .pixi-decision-host:empty { display: none; }
+
+/* Host-rendered choices in the action column, above its buttons. */
+.pixi-actions .pixi-decision-host {
+    display: grid;
+    justify-items: end;
+    gap: .8cqh;
+    width: min(26rem, 34cqw);
+    max-height: 46cqh;
+    overflow-y: auto;
+}
+
+.pixi-actions-secondary button.armed { border-color: var(--gold); color: var(--gold); }
 
 /* Large hover preview of any card, left of the drawer. */
 .pixi-card-preview {

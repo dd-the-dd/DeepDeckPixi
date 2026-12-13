@@ -311,6 +311,52 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('offers Attack all in the first main phase: passes to combat, then declares the offered attacks.', async () => {
+        const attack = id => ({ attackerId: id, id: `attack:${id}:p2`, kind: 'declareAttacker',
+            targets: { defender: { player: { playerId: 'p2' } } } });
+        const creature = (id, options = []) => ({ id, kind: 'creature', name: id, actionState: { options } });
+        const opponent = { id: 'p2', life: 20, name: 'Opponent', hand: [], zones: [], battlefield: [] };
+        const me = battlefield => ({ id: 'p1', active: true, local: true, priority: true, life: 20, name: 'Me',
+            hand: [], zones: [], battlefield });
+        const scene = { ...liveScene({ autoPassActive: false }), phase: 'main', players: [me([creature('a'), creature('b')]), opponent] };
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        // The bar also holds Pass turn when the host offers it.
+        await wrapper.setProps({ scene: { ...scene, controls: { ...scene.controls, showPassTurn: true, canPassTurn: true } } });
+        const button = wrapper.get('.pixi-actions-secondary .pixi-attack-all');
+        expect(button.text()).toBe('Attaquer avec tout');
+        expect(wrapper.find('.pixi-actions-secondary .pixi-pass-turn').exists()).toBe(true);
+
+        await button.trigger('click');
+        expect(wrapper.emitted('pass-priority')).toEqual([[]]);
+        expect(wrapper.get('.pixi-attack-all').attributes('aria-pressed')).toBe('true');
+        expect(wrapper.emitted('attack-all')).toBeUndefined();
+
+        // The Engine's attackers decision arrives: the armed button declares its attacks once.
+        const attackers = { ...scene, phase: 'attack', players: [me([creature('a', [attack('a')]), creature('b', [attack('b')])]), opponent] };
+        await wrapper.setProps({ scene: attackers });
+        expect(wrapper.emitted('attack-all')).toEqual([[{ actionIds: ['attack:a:p2', 'attack:b:p2'] }]]);
+        await wrapper.setProps({ scene: { ...attackers } });
+        expect(wrapper.emitted('attack-all')).toHaveLength(1);
+        wrapper.unmount();
+    });
+
+    test('keeps Attack all hidden outside your first main phase without Engine attack options.', () => {
+        const creature = { id: 'a', kind: 'creature', name: 'a', actionState: { options: [] } };
+        const me = (extra = {}) => ({ id: 'p1', active: true, local: true, priority: true, life: 20, name: 'Me',
+            hand: [], zones: [], battlefield: [creature], ...extra });
+        const hidden = [
+            { ...liveScene(), phase: 'secondMain', players: [me()] },
+            { ...liveScene(), phase: 'main', players: [me({ active: false })] },
+            { ...liveScene(), phase: 'main', players: [me({ battlefield: [] })] },
+            { ...liveScene(), phase: 'main', players: [me()], stack: [{ id: 's', name: 'Bolt', type: 'INSTANT' }] },
+        ];
+        for (const scene of hidden) {
+            const wrapper = mount(PixiGamePrototype, { props: { scene } });
+            expect(wrapper.find('.pixi-attack-all').exists()).toBe(false);
+            wrapper.unmount();
+        }
+    });
+
     test('shows the activated ability text on a Pixi stack item.', () => {
         const scene = liveScene();
         scene.stack = [{
@@ -516,7 +562,7 @@ describe('Pixi table status', () => {
         bare.unmount();
     });
 
-    test('keeps the stack and the game log in one side column and offers a decision host', async () => {
+    test('keeps the stack and the game log in one side column, and decisions in the action bar', async () => {
         const scene = statusScene({ log: [{ id: '1', turn: 17, text: 'Pilot casts Brainstorm.' }] });
         const wrapper = mount(PixiGamePrototype, { props: { scene, labels: { priorityHolder: 'Priority' } } });
         await wrapper.vm.$nextTick();
@@ -525,17 +571,23 @@ describe('Pixi table status', () => {
         expect(panel.text()).not.toContain('Avatar Aang');
         expect(panel.get('.pixi-stack-empty').text()).toBe('La pile est vide.');
         expect(panel.get('.pixi-game-log li').text()).toBe('T17 Pilot casts Brainstorm.');
-        const host = panel.get('.pixi-decision-host').element;
+        expect(panel.find('.pixi-decision-host').exists()).toBe(false);
+        const host = wrapper.get('.pixi-actions .pixi-decision-host').element;
         expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([host]);
+        // Host choices come before the action buttons, next to Pass turn.
+        const bar = wrapper.get('.pixi-actions').element;
+        expect([...bar.children].indexOf(host)).toBeLessThan(
+            [...bar.children].indexOf(wrapper.get('.pixi-actions-secondary').element));
         wrapper.unmount();
         expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([null]);
     });
 
-    test('without a log the drawer holds only the stack and no decision host', async () => {
+    test('without a log the drawer holds only the stack; decisions stay in the action bar', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene() } });
         expect(wrapper.get('.pixi-drawer .pixi-stack-empty').exists()).toBe(true);
         expect(wrapper.find('.pixi-game-log').exists()).toBe(false);
-        expect(wrapper.find('.pixi-decision-host').exists()).toBe(false);
+        expect(wrapper.find('.pixi-drawer .pixi-decision-host').exists()).toBe(false);
+        expect(wrapper.find('.pixi-actions .pixi-decision-host').exists()).toBe(true);
         const tab = wrapper.get('.pixi-drawer-tab');
         const open = tab.attributes('aria-expanded') === 'true';
         await tab.trigger('click');
