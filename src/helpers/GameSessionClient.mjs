@@ -1018,25 +1018,14 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
         ...action,
         rulesText: abilityRulesText(action, definition, oracleText),
     }));
-    const counterModifier = Number(instance.counters?.['+1/+1'] ?? 0) -
-        Number(instance.counters?.['-1/-1'] ?? 0);
+    // Current power/toughness come only from the Rust engine; the UI never
+    // derives them from printed stats, counters or modifiers.
     const effectiveStats = calculatedStats[instance.instanceId] ?? null;
-    const currentStat = (base, modifier) => {
-        if (base === null || base === undefined) {
-            return null;
-        }
-        const numericBase = Number(base);
-        return (Number.isFinite(numericBase) ? numericBase : 0) +
-            counterModifier +
-            Number(modifier ?? 0);
-    };
     return {
         ...metadata,
         canonicalRules: definition.rules ?? [],
-        currentPower: effectiveStats?.currentPower ??
-            currentStat(definition.power, instance.powerModifier),
-        currentToughness: effectiveStats?.currentToughness ??
-            currentStat(definition.toughness, instance.toughnessModifier),
+        currentPower: effectiveStats?.currentPower ?? null,
+        currentToughness: effectiveStats?.currentToughness ?? null,
         id: instance.instanceId,
         definitionId: definition.id,
         isCommander,
@@ -1085,6 +1074,18 @@ function zoneView(instances, cardCatalog, actions, sourceZone) {
         count: instances.length,
         top: instances.at(-1) ? cards.at(-1) ?? null : null,
     };
+}
+
+/**
+ * The engine's current power/toughness map: the session view's own copy, or
+ * the one projected inside the game state (agent observations, replay traces).
+ */
+function engineCalculatedStats(view) {
+    const viewStats = view.calculatedStats;
+    if (viewStats && Object.keys(viewStats).length > 0) {
+        return viewStats;
+    }
+    return view.state?.calculatedStats ?? {};
 }
 
 function battlefieldView(instances, cardCatalog, actions, calculatedStats = {}) {
@@ -1356,8 +1357,30 @@ function phaseFromEngineStep(step, decisionKind) {
     }[step] ?? step;
 }
 
+/**
+ * The best-of-N score the engine publishes in `matchState`, or null for a
+ * single game. The engine owns the count; the table only shows it.
+ */
+export function gameSessionMatchScore(matchState) {
+    const winsNeeded = Number(matchState?.gamesToWin ?? 0);
+    if (!Number.isInteger(winsNeeded) || winsNeeded < 2) {
+        return null;
+    }
+    const winsByPlayerKey = Object.fromEntries(
+        Object.entries(matchState.winsByPlayerId ?? {}).map(([key, wins]) => [key, Number(wins) || 0]),
+    );
+    return {
+        gameNumber: Number(matchState.gameNumber ?? 1),
+        phase: matchState.phase ?? 'game',
+        winnerPlayerKey: matchState.winnerPlayerId ?? null,
+        winsByPlayerKey,
+        winsNeeded,
+    };
+}
+
 export function projectGameSessionView(view, options = {}) {
     validateSessionView(view);
+    const match = gameSessionMatchScore(view.matchState);
     const state = view.state ?? {};
     const decision = view.decision ?? null;
     const actions = decision?.options ?? [];
@@ -1443,6 +1466,7 @@ export function projectGameSessionView(view, options = {}) {
             hasLost: Boolean(player.hasLost),
             key: player.id,
             life: Number(player.life ?? 0),
+            matchWins: match?.winsByPlayerKey[player.id] ?? 0,
             commanderDamage: (player.commanderDamage ?? []).map(damage => ({
                 amount: Number(damage.amount ?? 0),
                 commanderId: damage.commanderId,
@@ -1457,7 +1481,7 @@ export function projectGameSessionView(view, options = {}) {
                     player.battlefield ?? [],
                     cardCatalog,
                     actions,
-                    view.calculatedStats ?? {},
+                    engineCalculatedStats(view),
                 ),
                 commandZone,
                 exile,
@@ -1550,6 +1574,7 @@ export function projectGameSessionView(view, options = {}) {
         decisionSourceCard,
         dungeonChoice,
         gameNotes,
+        match,
         directActions: actions.filter(action => {
             return hasAbstractResolutionChoice ||
                 decision?.kind === 'replacementChoice' ||

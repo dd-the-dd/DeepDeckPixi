@@ -27,6 +27,7 @@
   },
   "scripts": {
     "build": "vite build",
+    "demo": "vite --config vite.demo.config.mjs",
     "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest"

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeepDeck Pixi · table demo</title>
+  <style>
+    html, body, #app { margin: 0; height: 100%; background: #0b0d10; }
+    .demo-switch { position: fixed; z-index: 100; right: 0; bottom: 0; display: flex; gap: 6px; padding: 4px; opacity: .35; }
+    .demo-switch:hover { opacity: 1; }
+    .demo-switch a { padding: 3px 9px; border: 1px solid #333; border-radius: 10px; background: #111; color: #ccc; font: 12px system-ui; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <nav class="demo-switch"><a href="?players=2">2 joueurs</a><a href="?players=4">4 joueurs</a><a href="?players=2&view=spectator">Spectateur</a><a href="?players=4&view=spectator">Spectateur 4p</a></nav>
+  <script type="module" src="./main.mjs"></script>
+</body>
+</html>

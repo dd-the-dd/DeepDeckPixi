@@ -1,23 +1,26 @@
 <template>
   <section
-    class="pixi-game-prototype"
+    class="pixi-game-prototype pixi-table-b"
     :class="{
       'pixi-game-live': isPlay,
       'pixi-game-mobile-focus': mobileFocusEnabled,
-      'pixi-table-bands': Boolean(tableGeometry),
+      'pixi-table-multi': multiOpponent,
+      'pixi-drawer-open': drawerOpen && layers.drawer,
+      [`pixi-view-${viewMode}`]: true,
+      'pixi-letterbox': letterboxOn,
+      'pixi-spectator-duel': spectatorDuel,
     }"
     :data-mode="mode"
-    :style="{
-      '--pixi-toolbar-height': `${toolbarHeight}px`,
-      '--pixi-middle-y': tableGeometry ? `${tableGeometry.middleY}px` : undefined,
-    }"
+    :data-view-mode="viewMode"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
+    @keydown.esc="closeKnownZone"
   >
     <div
       ref="canvasHost"
       class="pixi-game-canvas"
+      :class="cameraSide ? `pixi-camera-${cameraSide}` : ''"
       :aria-busy="imageDiagnostics.loading > 0 ? 'true' : 'false'"
       :data-card-images-expected="imageDiagnostics.expected"
       :data-card-images-failed="imageDiagnostics.failed"
@@ -28,7 +31,7 @@
       :data-token-images-ready="imageDiagnostics.tokenReady"
     />
 
-    <header class="pixi-game-topbar">
+    <header class="pixi-game-corner">
       <div class="pixi-game-brand">
         <span class="pixi-game-live-dot" />
         <img
@@ -40,28 +43,8 @@
         <strong v-else class="pixi-game-brand-name">{{ brandName }}</strong>
         <span v-if="scene?.subtitle" class="pixi-game-subtitle" :title="scene.subtitle">{{ scene.subtitle }}</span>
       </div>
-      <div class="pixi-game-center">
-        <nav v-if="phaseTrackVisible" class="pixi-turn-track" :aria-label="labels.phaseTrack">
-          <strong>{{ turnLabel }}</strong>
-          <ol>
-            <li
-              v-for="step in phaseMarkers"
-              :key="step.id"
-              :class="{ active: activePhaseId === step.id }"
-              :aria-current="activePhaseId === step.id ? 'step' : undefined"
-            >
-              {{ labels.phaseSteps[step.id] }}
-            </li>
-          </ol>
-        </nav>
-        <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
-      </div>
-      <div class="pixi-game-menu-actions">
-        <span v-if="showDiagnostics" class="pixi-game-frame-rate">{{ fps }} FPS</span>
-        <button v-if="!isReplay" type="button" class="pixi-return-menu" @click="emit('exit')">
-          {{ labels.exitToMenu }}
-        </button>
-      </div>
+      <span v-if="showDiagnostics" class="pixi-game-mode">Oracle Engine · PixiJS / WebGL</span>
+      <span v-if="showDiagnostics" class="pixi-game-frame-rate">{{ fps }} FPS</span>
     </header>
 
     <div v-if="scene?.outcome" class="pixi-game-outcome" role="status" aria-live="polite">
@@ -70,54 +53,190 @@
       <small>{{ outcomeDetail }}</small>
     </div>
 
-    <button
-      v-for="(player, playerIndex) in displayPlayers"
-      :key="player.id"
-      type="button"
-      class="pixi-player-hud"
-      :class="hudClasses(player, playerIndex)"
-      :style="playerHudStyle(player, playerIndex)"
-      :disabled="isLiveGame && !player.targetable"
-      @click="handlePlayerClick(player)"
-    >
-      <span class="pixi-player-identity">
-        <strong>{{ player.name }}</strong>
-        <span v-if="player.priority">{{ labels.priority }}</span>
-        <span
-          v-for="damage in commanderDamageEntries(player)"
-          :key="`${player.id}:${damage.commanderId}`"
-          class="pixi-commander-damage"
-          :style="commanderDamageStyle(damage)"
+    <nav v-if="phaseTrackVisible" class="pixi-turn-track" :aria-label="labels.phaseTrack">
+      <strong :title="turnLabel">{{ turnNumberLabel }}</strong>
+      <ol>
+        <li
+          v-for="step in phaseSteps"
+          :key="step.id"
+          class="pixi-phase-step"
+          :class="step.state"
+          :data-phase-key="step.id"
+          :aria-current="step.state === 'now' ? 'step' : undefined"
+          :aria-label="labels.phaseNames[step.id]"
+          :title="labels.phaseNames[step.id]"
         >
-          {{ damage.commanderName }} : {{ damage.amount }}
-        </span>
-      </span>
-      <span class="pixi-turn-hud" :class="player.local ? 'pixi-turn-hud-bottom' : 'pixi-turn-hud-top'">
-        <div class="pixi-phase-orbit">
-          <span v-if="player.mana?.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
-            <span v-for="mana in player.mana" :key="`${player.id}-${mana.symbol}`">
-              <i
-                class="ms ms-cost"
-                :class="`ms-${mana.symbol.toLowerCase()}`"
-                aria-hidden="true"
-              />{{ mana.amount }}
+          <svg viewBox="0 0 24 24" aria-hidden="true" v-html="phaseIcons[step.icon]" />
+          <span class="pixi-phase-tip">{{ labels.phaseNames[step.id] }}</span>
+        </li>
+      </ol>
+    </nav>
+
+    <template v-if="layers.plates">
+      <div
+        v-for="player in displayPlayers"
+        :key="player.id"
+        class="pixi-player-hud"
+        :class="seatClasses(player)"
+        :style="seatStyle(player)"
+        :data-player-id="player.id"
+      >
+        <button
+          type="button"
+          class="pixi-avatar"
+          :class="{
+            turn: player.active,
+            attacked: attackedPlayerIds.has(player.id),
+            targetable: player.targetable,
+          }"
+          :style="avatarStyle(player)"
+          :disabled="isLiveGame && !player.targetable"
+          :aria-label="`${player.name} · ${player.life}`"
+          @click="handlePlayerClick(player)"
+        >
+          <span v-if="!playerAvatarUrl(player)" class="pixi-avatar-initial">{{ playerInitial(player) }}</span>
+          <span class="pixi-life-orb" :class="{ local: player.local }">{{ player.life }}</span>
+        </button>
+        <div class="pixi-player-identity">
+          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
+            <strong class="pixi-plate-name">{{ player.name }}</strong>
+            <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ player.local && viewMode === 'player' ? labels.yourTurn : labels.theirTurn }}</span>
+            <span v-if="player.priority && labels.priority" class="pixi-tag pixi-tag-priority">{{ labels.priority }}</span>
+            <span
+              v-if="matchWinsNeeded"
+              class="pixi-match-pips"
+              role="img"
+              :aria-label="matchScoreLabel(player)"
+              :title="matchScoreLabel(player)"
+            ><i
+              v-for="pip in matchWinsNeeded"
+              :key="pip"
+              :class="{ won: pip <= matchWins(player) }"
+            /></span>
+          </div>
+          <div v-if="commanderDamageEntries(player).length" class="pixi-commander-damages">
+            <span
+              v-for="damage in commanderDamageEntries(player)"
+              :key="`${player.id}:${damage.commanderId}`"
+              class="pixi-commander-damage"
+              :style="commanderDamageStyle(damage)"
+            >
+              {{ damage.commanderName }} : {{ damage.amount }}
             </span>
-          </span>
+          </div>
+          <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
+            <img
+              v-for="icon in manaIcons(player).icons"
+              :key="icon.key"
+              :src="icon.url"
+              :alt="icon.symbol"
+              draggable="false"
+            >
+            <span v-if="manaIcons(player).hidden">+{{ manaIcons(player).hidden }}</span>
+          </div>
+          <div class="pixi-zone-chips">
+            <span v-if="seatCompact(player)" class="pixi-zone-chip">{{ labels.handShort }} <b>{{ handCount(player) }}</b></span>
+            <component
+              :is="zoneChipOpenable(chip) ? 'button' : 'span'"
+              v-for="chip in zoneChips(player)"
+              :key="chip.id"
+              :type="zoneChipOpenable(chip) ? 'button' : undefined"
+              class="pixi-zone-chip"
+              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) }"
+              :data-zone="chip.id"
+              @click="zoneChipOpenable(chip) && openKnownZone(player, chip.zone)"
+            >
+              {{ chip.label }} <b>{{ chip.count }}</b>
+            </component>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template v-if="layers.opponentHandBacks">
+      <span
+        v-for="count in opponentHandCounts"
+        :key="`hand-count-${count.id}`"
+        class="pixi-hand-count"
+        :style="count.style"
+      >{{ count.count }} {{ labels.inHand }}</span>
+    </template>
+
+    <!-- Spectator: broadcast scoreboard and the host's win probability. -->
+    <div
+      v-if="layers.scoreboard && scoreboard"
+      class="pixi-scoreboard"
+      :style="scoreboardStyle"
+      role="group"
+      :aria-label="turnLabel"
+    >
+      <template v-for="side in [scoreboard.a, scoreboard.b]" :key="side?.key ?? 'empty'">
+        <div
+          v-if="side"
+          class="pixi-sb-side"
+          :class="[`pixi-sb-${side.key}`, { active: side.active }]"
+          :data-player-id="side.id"
+        >
           <span
-            v-for="phaseOption in phaseMarkers"
-            :key="`${player.id}-${phaseOption.id}`"
-            class="pixi-phase-marker"
-            :class="{ active: isPhaseMarkerActive(player, phaseOption) }"
-            :data-phase-key="phaseOption.id"
-            :aria-label="labels.phases[phaseOption.id]"
-            :title="labels.phases[phaseOption.id]"
-          >
-            {{ phaseOption.glyph }}
+            class="pixi-sb-portrait"
+            :style="side.avatarUrl ? { backgroundImage: `url(&quot;${side.avatarUrl}&quot;)` } : {}"
+          >{{ side.avatarUrl ? '' : playerInitial(side) }}</span>
+          <span class="pixi-sb-who">
+            <strong class="pixi-sb-name">
+              {{ side.name }}
+              <span v-if="side.pips.length" class="pixi-match-pips" role="img" :aria-label="`${labels.matchScore} : ${side.pips.filter(Boolean).length}/${side.pips.length}`">
+                <i v-for="(won, index) in side.pips" :key="index" :class="{ won }" />
+              </span>
+            </strong>
+            <small class="pixi-sb-sub">
+              <span v-if="side.subtitle">{{ side.subtitle }}</span>
+              <template v-for="chip in zoneChips(playerById(side.id))" :key="chip.id">
+                <button
+                  v-if="chip.id !== 'library' && zoneChipOpenable(chip)"
+                  type="button"
+                  class="pixi-sb-zone"
+                  :class="{ open: isZoneOpen(playerById(side.id), chip.id) }"
+                  :data-zone="chip.id"
+                  @click="openKnownZone(playerById(side.id), chip.zone)"
+                >{{ chip.label }} <b>{{ chip.count }}</b></button>
+              </template>
+            </small>
+            <span class="pixi-sb-lifebar"><i :style="{ width: `${Math.round(side.lifeRatio * 100)}%` }" /></span>
+          </span>
+          <span class="pixi-sb-life" :class="{ hit: lifeHits[side.key]?.delta < 0, heal: lifeHits[side.key]?.delta > 0 }">
+            {{ side.life }}
+            <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
           </span>
         </div>
-        <span class="pixi-life-orb" :class="{ local: player.local }">{{ player.life }}</span>
-      </span>
-    </button>
+      </template>
+      <div class="pixi-sb-mid">
+        <span class="pixi-sb-turn">{{ scoreboard.turn ? `${labels.turn.toUpperCase()} ${scoreboard.turn}` : '' }}</span>
+        <span class="pixi-sb-phase">{{ promptPhaseName }}</span>
+      </div>
+    </div>
+    <div v-if="evaluation && scoreboard" class="pixi-evaluation" :style="evaluationStyle" role="meter" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="evaluation.aPercent" :aria-label="labels.winChance">
+      <div class="pixi-evaluation-bar">
+        <i :style="{ width: `${evaluation.aPercent}%` }" />
+      </div>
+      <div class="pixi-evaluation-labels">
+        <span>{{ scoreboard.a?.name }} <b>{{ evaluation.aPercent }} %</b></span>
+        <span>{{ labels.winChance }}</span>
+        <span><b>{{ evaluation.bPercent }} %</b> {{ scoreboard.b?.name }}</span>
+      </div>
+    </div>
+    <span
+      v-for="label in spectatorHandLabels"
+      :key="`spectator-hand-${label.id}`"
+      class="pixi-spectator-hand-label"
+      :style="label.style"
+    >{{ label.text }}</span>
+
+    <div v-if="promptVisible && layers.prompt" class="pixi-game-hint pixi-prompt" role="status">
+      <template v-if="promptPhaseName">
+        <span class="pixi-prompt-phase">{{ promptPhaseName }}</span> ·
+      </template>
+      <strong>{{ displayStatus }}</strong>
+    </div>
 
     <nav
       v-if="mobileFocusEnabled"
@@ -132,7 +251,6 @@
           v-for="player in summarizedPlayers"
           :key="player.id"
           type="button"
-          :style="playerHudStyle(player, allPlayers.indexOf(player))"
           @click="focusOpponent(player.id)"
         >
           <span>{{ player.name }}</span>
@@ -145,100 +263,71 @@
     </nav>
 
     <aside
-      v-if="inspectedZone"
-      ref="zoneInspectorElement"
-      class="pixi-zone-inspector"
-      :class="inspectedZone.player.local
-        ? 'pixi-zone-inspector-local'
-        : 'pixi-zone-inspector-opponent'"
-      role="dialog"
-      aria-modal="false"
-      :aria-label="`${knownZoneLabel(inspectedZone.zone.id)} de ${inspectedZone.player.name}`"
-      tabindex="-1"
-      @keydown.esc="closeKnownZone"
+      v-if="drawerVisible && layers.drawer"
+      ref="drawerElement"
+      class="pixi-stack-panel pixi-drawer"
+      :class="{ closed: !drawerOpen, 'pixi-side-panel': sidePanelVisible }"
     >
-      <header>
-        <div>
-          <span>{{ inspectedZone.player.name }}</span>
-          <strong>{{ knownZoneLabel(inspectedZone.zone.id) }} · {{ inspectedZone.zone.count }}</strong>
-        </div>
-        <button type="button" aria-label="Fermer la zone" @click="closeKnownZone">
-          ×
-        </button>
-      </header>
-      <div class="pixi-zone-inspector-grid">
-        <button
-          v-for="card in inspectedZone.zone.cards"
-          :key="card.id"
-          type="button"
-          :class="{ linked: card.linkedTo }"
-          @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id)"
-          @focus="emitCardHover(card)"
-          @blur="emit('card-leave')"
-          @mouseenter="emitCardHover(card)"
-          @mouseleave="emit('card-leave')"
-        >
-          <img :src="card.imageUrl || magicCardBackUrl" :alt="card.name">
-          <span>{{ card.name }}</span>
-          <small v-if="card.linkedTo">Exil lié</small>
-        </button>
-      </div>
-    </aside>
-
-    <aside
-      v-if="sidePanelVisible || displayStackItems.length"
-      class="pixi-stack-panel"
-      :class="{ 'pixi-side-panel': sidePanelVisible }"
-    >
-      <div class="pixi-panel-title">
-        <strong>{{ labels.stack }}</strong>
-        <span v-if="priorityHolderName">{{ labels.priorityHolder }} : {{ priorityHolderName }}</span>
-      </div>
-      <p v-if="!displayStackItems.length" class="pixi-stack-empty">
-        {{ labels.stackEmpty }}
-      </p>
-      <div v-else class="pixi-stack-card-fan" :style="{ '--stack-count': displayStackItems.length }">
-        <button
-          v-for="(item, index) in displayStackItems"
-          :key="item.id"
-          type="button"
-          class="pixi-stack-item"
-          :class="{
-            top: index === displayStackItems.length - 1,
-            ability: item.type !== 'INSTANT' && item.type !== 'spell',
-            targetable: item.targetable,
-          }"
-          :style="{ '--stack-index': index }"
-          @click="handleStackClick(item)"
-          @mouseenter="emitCardHover(item.card)"
-          @mouseleave="emit('card-leave')"
-        >
-          <strong>{{ item.name }}</strong>
-          <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
-          <img
-            class="pixi-stack-art"
-            :src="item.imageUrl || magicCardBackUrl"
-            :alt="item.name"
-          >
-          <span>{{ item.type === 'TRIGGER' ? 'Triggered ability' : item.type }}</span>
-          <small>{{ item.detail }}</small>
-        </button>
-      </div>
-      <section v-if="sidePanelVisible" class="pixi-game-log" :aria-label="labels.log">
+      <button
+        type="button"
+        class="pixi-drawer-tab"
+        :aria-expanded="drawerOpen ? 'true' : 'false'"
+        @click="toggleDrawer"
+      >
+        {{ labels.drawer }}<b v-if="displayStackItems.length">{{ displayStackItems.length }}</b>
+      </button>
+      <div class="pixi-drawer-inner">
         <div class="pixi-panel-title">
-          <strong>{{ labels.log }}</strong>
+          <strong>{{ labels.stack }}</strong>
+          <span v-if="priorityHolderName">{{ labels.priorityHolder }} : {{ priorityHolderName }}</span>
         </div>
-        <ol ref="logList" aria-live="polite">
-          <li v-for="entry in scene.log" :key="entry.id">
-            <span v-if="entry.turn">{{ labels.turnShort }}{{ entry.turn }}</span>
-            {{ entry.text }}
-          </li>
-          <li v-if="!scene.log.length" class="pixi-game-log-empty">
-            {{ labels.logEmpty }}
-          </li>
-        </ol>
-      </section>
-      <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
+        <p v-if="!displayStackItems.length" class="pixi-stack-empty">
+          {{ labels.stackEmpty }}
+        </p>
+        <div v-else class="pixi-stack-card-fan">
+          <button
+            v-for="(item, index) in stackItemsTopFirst"
+            :key="item.id"
+            type="button"
+            class="pixi-stack-item"
+            :class="{
+              top: index === 0,
+              ability: item.type !== 'INSTANT' && item.type !== 'spell',
+              targetable: item.targetable,
+            }"
+            @click="handleStackClick(item)"
+            @mouseenter="emitCardHover(item.card ?? item)"
+            @mouseleave="leaveCardHover"
+          >
+            <img
+              class="pixi-stack-art"
+              :src="item.imageUrl || magicCardBackUrl"
+              :alt="item.name"
+            >
+            <span class="pixi-stack-text">
+              <strong>{{ item.name }}</strong>
+              <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
+              <span>{{ item.type === 'TRIGGER' ? 'Triggered ability' : item.type }}</span>
+              <small>{{ item.detail }}</small>
+            </span>
+          </button>
+        </div>
+        <section v-if="logVisible" class="pixi-game-log" :aria-label="labels.log">
+          <div class="pixi-panel-title">
+            <strong>{{ labels.log }}</strong>
+          </div>
+          <ol ref="logList" aria-live="polite">
+            <li v-for="entry in activeScene.log" :key="entry.id">
+              <span v-if="entry.turn">{{ labels.turnShort }}{{ entry.turn }}</span>
+              {{ entry.text }}
+            </li>
+            <li v-if="!activeScene.log.length" class="pixi-game-log-empty">
+              {{ labels.logEmpty }}
+            </li>
+          </ol>
+        </section>
+        <div v-if="sidePanelVisible" ref="decisionHost" class="pixi-decision-host" />
+      </div>
     </aside>
 
     <details v-if="counterCards.length" class="pixi-counter-inspector">
@@ -256,101 +345,236 @@
       </div>
     </details>
 
-    <div ref="toolbarElement" class="pixi-game-controls">
+    <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
+      <img :src="previewCard.imageUrl" alt="">
+    </div>
+
+    <div class="pixi-game-controls pixi-actions" :class="{ 'pixi-spectator-controls': layers.spectatorControls }">
       <div ref="extensionControls" class="pixi-extension-controls" />
-      <template v-if="isReplay">
-        <span class="pixi-replay-label">{{ scene.spectator ? 'Live spectator' : 'Official replay' }}</span>
+      <template v-if="layers.spectatorControls">
+        <button
+          v-if="layers.handsVisible"
+          type="button"
+          class="pixi-spectator-toggle pixi-toggle-hands"
+          :class="{ on: handsShown }"
+          :aria-pressed="handsShown ? 'true' : 'false'"
+          @click="toggleSpectatorHands"
+        >
+          {{ labels.spectatorHands }}
+        </button>
+        <button
+          v-if="layers.cinematic"
+          type="button"
+          class="pixi-spectator-toggle pixi-toggle-cinema"
+          :class="{ on: letterboxOn }"
+          :aria-pressed="letterboxOn ? 'true' : 'false'"
+          @click="toggleCinema"
+        >
+          {{ labels.cinemaMode }}
+        </button>
       </template>
-      <template v-else-if="isLiveGame">
-        <!-- Fixed slots, right to left: primary action, auto-pass, then optional buttons. -->
-        <button
-          v-if="scene.controls?.showPassTurn"
-          type="button"
-          class="pixi-control-slot pixi-pass-turn"
-          :class="{ danger: scene.controls.passTurnActive }"
-          :aria-pressed="scene.controls.passTurnActive ? 'true' : 'false'"
-          title="Pass priority until the end of the turn; stops if an opponent casts something or a choice is needed"
-          :disabled="!scene.controls.canPassTurn"
-          @click="emit('toggle-pass-turn')"
-        >
-          {{ scene.controls.passTurnActive ? labels.stopPassTurn : labels.passTurn }}
-        </button>
-        <button
-          v-if="scene.controls?.showPassStack"
-          type="button"
-          class="pixi-control-slot"
-          :class="{ danger: scene.controls.passStackActive }"
-          :disabled="!scene.controls.canPassStack"
-          @click="emit('toggle-pass-stack')"
-        >
-          {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
-        </button>
-        <button
-          v-if="attackAll.declare.length || attackAll.allSelected"
-          type="button"
-          class="pixi-control-slot pixi-attack-all"
-          :disabled="scene.controls?.canAttackAll === false"
-          @click="toggleAttackAll"
-        >
-          {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
-        </button>
-        <button
-          type="button"
-          class="pixi-control-slot pixi-auto-pass"
-          :class="{ active: autoPassShown }"
-          :aria-pressed="autoPassShown ? 'true' : 'false'"
-          title="Pass priority automatically outside your main phases while the stack is empty"
-          @click="toggleAutoPass"
-        >
-          Auto-pass: {{ autoPassShown ? 'ON' : 'OFF' }}
-        </button>
-        <button
-          v-if="scene.controls?.showPassPriority"
-          type="button"
-          class="primary pixi-control-slot pixi-control-primary pixi-pass-priority"
-          :disabled="!scene.controls?.canPassPriority"
-          @click="emit('pass-priority')"
-        >
-          {{ labels.passPriority }}
-        </button>
-        <button
-          v-else-if="scene.controls?.showAdvance !== false"
-          type="button"
-          class="primary pixi-control-slot pixi-control-primary"
-          :title="scene.controls?.advanceLabel || labels.advance"
-          :disabled="!scene.controls?.canAdvance"
-          @click="emit('advance')"
-        >
-          {{ scene.controls?.advanceLabel || labels.advance }}
-        </button>
-        <span v-else class="pixi-control-slot pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
+      <template v-if="!layers.actions" />
+      <template v-else-if="isReplay">
+        <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
-      <template v-else>
-        <button type="button" class="primary" :disabled="animating" @click="animateCombat">
-          {{ animating ? 'Combat…' : 'Animer une attaque' }}
-        </button>
-        <button type="button" @click="drawCard">
-          Piocher
-        </button>
-        <button type="button" @click="createToken">
-          Créer un token
-        </button>
-        <button type="button" @click="toggleStack">
-          Ajouter à la pile
-        </button>
+      <template v-else-if="isPlay">
+        <div class="pixi-actions-secondary">
+          <button
+            v-if="attackAll.declare.length || attackAll.allSelected"
+            type="button"
+            class="pixi-control-slot pixi-attack-all"
+            title="Declare every creature that can attack a player; review, then confirm"
+            :disabled="scene?.controls?.canAttackAll === false"
+            @click="toggleAttackAll"
+          >
+            {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
+          </button>
+          <button
+            v-if="scene?.controls?.showPassStack"
+            type="button"
+            class="pixi-control-slot"
+            :class="{ danger: scene.controls.passStackActive }"
+            :disabled="!scene.controls.canPassStack"
+            @click="emit('toggle-pass-stack')"
+          >
+            {{ scene.controls.passStackActive ? labels.stopPassStack : labels.passStack }}
+          </button>
+          <button
+            v-if="scene?.controls?.showPassTurn"
+            type="button"
+            class="pixi-control-slot pixi-pass-turn"
+            :class="{ danger: scene.controls.passTurnActive }"
+            :aria-pressed="scene.controls.passTurnActive ? 'true' : 'false'"
+            title="Pass priority until the end of the turn; stops if an opponent casts something or a choice is needed"
+            :disabled="!scene.controls.canPassTurn"
+            @click="emit('toggle-pass-turn')"
+          >
+            {{ scene.controls.passTurnActive ? labels.stopPassTurn : labels.passTurn }}
+          </button>
+          <button
+            type="button"
+            class="pixi-settings-toggle"
+            :aria-expanded="settingsOpen ? 'true' : 'false'"
+            :aria-label="labels.settings"
+            :title="labels.settings"
+            @click="settingsOpen = !settingsOpen"
+          >
+            ⚙
+          </button>
+        </div>
+        <div v-show="settingsOpen" class="pixi-settings-menu" role="menu">
+          <button
+            v-if="isLiveGame"
+            type="button"
+            class="pixi-auto-pass"
+            :class="{ active: autoPassShown }"
+            :aria-pressed="autoPassShown ? 'true' : 'false'"
+            title="Pass priority automatically outside your main phases while the stack is empty"
+            @click="toggleAutoPass"
+          >
+            {{ labels.autoPass }}: {{ autoPassShown ? 'ON' : 'OFF' }}
+          </button>
+          <button type="button" class="pixi-return-menu" @click="emit('exit')">
+            {{ labels.exitToMenu }}
+          </button>
+        </div>
+        <template v-if="isLiveGame">
+          <button
+            v-if="scene.controls?.showPassPriority"
+            type="button"
+            class="primary pixi-control-primary pixi-pass-priority"
+            :disabled="!scene.controls?.canPassPriority"
+            @click="emit('pass-priority')"
+          >
+            {{ passPriorityLabel }}
+          </button>
+          <button
+            v-else-if="scene.controls?.showAdvance !== false"
+            type="button"
+            class="primary pixi-control-primary"
+            :title="scene.controls?.advanceLabel || labels.advance"
+            :disabled="!scene.controls?.canAdvance"
+            @click="emit('advance')"
+          >
+            {{ scene.controls?.advanceLabel || labels.advance }}
+          </button>
+          <span v-else class="pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
+        </template>
       </template>
     </div>
 
-    <div v-if="displayStatus || hintDetail" class="pixi-game-hint">
-      <strong v-if="displayStatus">{{ displayStatus }}</strong>
-      <span v-if="hintDetail">{{ hintDetail }}</span>
+    <!-- Spectator cinematic layer: spotlight, lower third, floating numbers. -->
+    <template v-if="layers.cinematic">
+      <div v-if="letterboxOn" class="pixi-letterbox-bar top" aria-hidden="true" />
+      <div v-if="letterboxOn" class="pixi-letterbox-bar bottom" aria-hidden="true" />
+      <div
+        v-if="spotlight"
+        :key="spotlight.key"
+        class="pixi-spotlight"
+        :class="{ 'with-target': spotlight.target }"
+        :style="{ '--glow': sideColor(spotlight.side) }"
+        aria-hidden="true"
+      >
+        <img class="pixi-spotlight-card" :src="pixiScryfallImageVariant(spotlight.imageUrl, 'large') || magicCardBackUrl" alt="">
+        <template v-if="spotlight.target">
+          <span class="pixi-spotlight-arrow">➜</span>
+          <img
+            v-if="spotlight.target.imageUrl"
+            class="pixi-spotlight-target"
+            :src="pixiScryfallImageVariant(spotlight.target.imageUrl, 'large')"
+            alt=""
+          >
+          <span v-else class="pixi-spotlight-target-player">{{ spotlight.target.name }}</span>
+        </template>
+      </div>
+      <div
+        v-if="caption"
+        :key="caption.key"
+        class="pixi-lower-third"
+        :style="{ '--glow': sideColor(caption.side) }"
+        role="status"
+      >
+        <span class="pixi-lower-tag">{{ caption.tag }}</span>
+        <span class="pixi-lower-text">{{ caption.text }}</span>
+      </div>
+      <span
+        v-for="item in floats"
+        :key="item.id"
+        class="pixi-float"
+        :class="`pixi-float-${item.kind}`"
+        :style="{ left: `${Math.round(item.x)}px`, top: `${Math.round(item.y)}px` }"
+        aria-hidden="true"
+      >{{ item.text }}</span>
+    </template>
+    <div v-if="layers.commentator && $slots.commentator" class="pixi-commentator-slot">
+      <slot name="commentator" :scene="activeScene" />
     </div>
 
-    <div class="pixi-zone-label pixi-zone-label-opponent">
-      {{ labels.opponentBattlefield }}
-    </div>
-    <div class="pixi-zone-label pixi-zone-label-local">
-      {{ labels.localBattlefield }}
+    <div
+      v-if="inspectedZone"
+      class="pixi-zone-viewer"
+      @click.self="closeKnownZone"
+    >
+      <div
+        ref="zoneInspectorElement"
+        class="pixi-zone-inspector"
+        :class="inspectedZone.player.local
+          ? 'pixi-zone-inspector-local'
+          : 'pixi-zone-inspector-opponent'"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="zoneTitle(inspectedZone)"
+        tabindex="-1"
+        @keydown.esc.stop="closeKnownZone"
+      >
+        <header>
+          <h3>{{ zoneTitle(inspectedZone) }}</h3>
+          <span class="pixi-zone-count">{{ inspectedZone.zone.count ?? inspectedZone.zone.cards.length }} {{ (inspectedZone.zone.count ?? inspectedZone.zone.cards.length) > 1 ? labels.cards : labels.card }}</span>
+          <button type="button" class="pixi-zone-close" aria-label="Fermer la zone" @click="closeKnownZone">
+            {{ labels.close }}
+          </button>
+        </header>
+        <div v-if="zoneFilters.length" class="pixi-zone-filters">
+          <button
+            v-for="filter in zoneFilters"
+            :key="filter"
+            type="button"
+            :class="{ on: zoneFilter === filter }"
+            :aria-pressed="zoneFilter === filter ? 'true' : 'false'"
+            @click="zoneFilter = filter"
+          >
+            {{ filter === 'all' ? labels.zoneAll : labels.cardTypes[filter] }}
+          </button>
+        </div>
+        <div class="pixi-zone-inspector-grid">
+          <button
+            v-for="card in zoneCardsNewestFirst"
+            :key="card.id"
+            type="button"
+            :class="{
+              linked: card.linkedTo,
+              out: !zoneCardMatches(card),
+              actionable: card.actionable,
+              targetable: card.targetable,
+            }"
+            @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id)"
+            @focus="emitCardHover(card)"
+            @blur="leaveCardHover"
+            @mouseenter="emitCardHover(card)"
+            @mouseleave="leaveCardHover"
+          >
+            <img :src="card.imageUrl || magicCardBackUrl" :alt="card.name">
+            <span>{{ card.name }}</span>
+            <small v-if="card.linkedTo">Exil lié</small>
+          </button>
+          <p v-if="!zoneCardsNewestFirst.length" class="pixi-zone-empty">
+            {{ labels.zoneEmpty }}
+          </p>
+        </div>
+        <p class="pixi-zone-hint">
+          {{ labels.zoneHint }}
+        </p>
+      </div>
     </div>
   </section>
 </template>
@@ -361,6 +585,7 @@ import {
     Application,
     Container,
     Graphics,
+    MIPMAP_MODES,
     Rectangle,
     Sprite,
     Text,
@@ -368,29 +593,55 @@ import {
     Texture,
 } from 'pixi.js';
 import {
+    PIXI_CARD_OUTLINE_COLORS,
     pixiCardOutlineColor,
     pixiCounterEntries,
-    pixiHandFan,
-    pixiHandHoverPose,
     pixiRowSlots,
-    pixiTableBands,
     pixiToggledZoneKey,
 } from '../helpers/PixiGameLayout.mjs';
+import {
+    pixiAttackArrow,
+    pixiBoardProjection,
+    pixiBoardQuad,
+    pixiBoardRows,
+    pixiCardTypeCategory,
+    pixiDashedQuadratic,
+    pixiHandFanB,
+    pixiHandHoverLift,
+    pixiManaIcons,
+    pixiOpponentHandFan,
+    pixiPassLabel,
+    pixiPermanentGroups,
+    pixiPhaseTrackStates,
+    pixiPhaseTrackStep,
+    pixiPileOffset,
+    pixiPlayerAvatarUrl,
+    pixiScryfallImageVariant,
+    pixiTableLayout,
+    pixiZoneFilters,
+} from '../helpers/PixiTableLayout.mjs';
+import {
+    pixiEvaluation,
+    pixiHandZoneCastables,
+    pixiScoreboard,
+    pixiSpectatorEvents,
+    pixiSpectatorHandRow,
+    pixiSpectatorLayout,
+    pixiSpectatorSeats,
+    pixiTableLayers,
+    pixiViewMode,
+} from '../helpers/PixiTableModes.mjs';
+import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
-import {
-    COMBAT_DECLARATION_PHASES,
-    groupBattlefieldCards,
-    groupStackItems,
-} from '../helpers/cardGroups.mjs';
+import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
-import { applyCardGroupDecoration } from '../helpers/CardGroupDecoration.mjs';
 
 const props = defineProps({
     // Arena-like stops: pass priority automatically outside your own main
-    // phases while the stack is empty. The toolbar toggle switches it off.
+    // phases while the stack is empty. The settings menu switches it off.
     autoPassStops: {
         default: true,
         type: Boolean,
@@ -403,6 +654,11 @@ const props = defineProps({
     cardBackUrl: {
         default: 'https://cards.scryfall.io/back.png',
         type: String,
+    },
+    // The large hover preview of any card; hosts with their own preview turn it off.
+    cardPreview: {
+        default: true,
+        type: Boolean,
     },
     brandLogoUrl: {
         default: '',
@@ -451,10 +707,10 @@ const emit = defineEmits([
     'visual-settled',
 ]);
 const extensionControls = ref(null);
-const toolbarElement = ref(null);
-const toolbarHeight = ref(0);
-let toolbarObserver = null;
 const visualSceneLatch = new VisualSceneLatch();
+// Without a host scene the table shows a fixed sample game.
+const demoScene = pixiDemoScene();
+const activeScene = computed(() => props.scene ?? demoScene);
 const counterCards = computed(() => (props.scene?.players ?? []).flatMap(player => {
     return (player.battlefield ?? []).flatMap(card => {
         const entries = pixiCounterEntries(card.counters ?? card.state?.counters ??
@@ -469,87 +725,76 @@ const counterCards = computed(() => (props.scene?.players ?? []).flatMap(player 
 }));
 const canvasHost = ref(null);
 const fps = ref(60);
-const phase = ref('main');
-const opponentLife = ref(37);
-const animating = ref(false);
-const status = ref('Survolez une carte de la main pour la révéler.');
 const compactViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 700);
 const focusedOpponentId = ref('');
 const inspectedZoneKey = ref(null);
 const zoneInspectorElement = ref(null);
+const zoneFilter = ref('all');
 const swipeStartX = ref(null);
-const stackItems = ref([
-    {
-        id: 'stack-1',
-        type: 'TRIGGER',
-        name: 'Firebending Lesson',
-        detail: 'Deal 2 damage to any target',
-    },
-]);
+const drawerOpen = ref(typeof window === 'undefined' || window.innerWidth >= 1280);
+const settingsOpen = ref(false);
+const previewCard = ref(null);
+// Pixel geometry of the table, shared by the canvas and the DOM seats.
+const tableLayout = ref(null);
 
-const demoPlayers = computed(() => [
-    {
-        active: false,
-        handCount: 6,
-        id: 'katara',
-        life: opponentLife.value,
-        local: false,
-        mana: [],
-        name: 'Katara',
-    },
-    {
-        active: true,
-        handCount: handViews.length || handModels.length,
-        id: 'aang',
-        life: 40,
-        local: true,
-        mana: [
-            { amount: 1, symbol: 'W' },
-            { amount: 2, symbol: 'U' },
-            { amount: 1, symbol: 'R' },
-        ],
-        name: 'Avatar Aang',
-        priority: true,
-    },
-]);
+// One table, two view modes (`scene.viewMode`): a mode only switches the
+// overlay layers; the battlefield, cards, arrows, phases, zone viewer and
+// hover preview are shared.
+const viewMode = computed(() => pixiViewMode(activeScene.value));
+const layers = computed(() => pixiTableLayers(viewMode.value, {
+    overrides: activeScene.value.layers,
+    playerCount: (activeScene.value.players ?? []).length,
+}));
+const spectatorHandsChoice = ref(null);
+const cinemaChoice = ref(null);
+const handsShown = computed(() => spectatorHandsChoice.value ?? layers.value.handsVisible);
+const letterboxOn = computed(() => {
+    return layers.value.cinematic && Boolean(cinemaChoice.value ?? layers.value.letterbox);
+});
+const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.value.scoreboard);
+// Cinematic layer state, driven by what changed between two host scenes.
+const spotlight = ref(null);
+const caption = ref(null);
+const cameraSide = ref('');
+const floats = ref([]);
+const lifeHits = ref({});
+
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
-// The host opts into a fixed side column (stack and game log) by sending `scene.log`.
-const wideViewport = ref(typeof window === 'undefined' || window.innerWidth >= 900);
-const sidePanelVisible = computed(() => {
-    return isPlay.value && Array.isArray(props.scene?.log) && wideViewport.value;
-});
+// The host opts into the game log and a decision host by sending `scene.log`.
+const sidePanelVisible = computed(() => isPlay.value && Array.isArray(props.scene?.log));
+const logVisible = computed(() => Array.isArray(activeScene.value.log));
+const drawerVisible = computed(() => Boolean(activeScene.value));
 const logList = ref(null);
-// Hosts render the current decision at the bottom of the side column.
+// Hosts render the current decision at the bottom of the drawer.
 const decisionHost = ref(null);
 watch(decisionHost, element => emit('decision-host-ready', element ?? null), { flush: 'post' });
 const priorityHolderName = computed(() => {
-    return (props.scene?.players ?? []).find(player => player.priority)?.name ?? '';
+    return (activeScene.value.players ?? []).find(player => player.priority)?.name ?? '';
 });
-const phaseTrackVisible = computed(() => Boolean(props.scene) && isPlay.value);
-const activePhaseId = computed(() => {
-    return phaseMarkers.find(marker => marker.phases.includes(displayPhase.value))?.id ?? '';
-});
+const phaseTrackVisible = computed(() => Boolean(activeScene.value));
+const displayPhase = computed(() => activeScene.value.phase ?? '');
+const phaseSteps = computed(() => pixiPhaseTrackStates(displayPhase.value));
 // Keep the newest log line in view, like a chat.
-watch([() => props.scene?.log?.length ?? 0, logList], async () => {
+watch([() => activeScene.value.log?.length ?? 0, logList], async () => {
     await nextTick();
     if (logList.value) {
         logList.value.scrollTop = logList.value.scrollHeight;
     }
 }, { flush: 'post', immediate: true });
 const turnLabel = computed(() => {
-    const turn = props.scene?.turn;
+    const turn = activeScene.value.turn;
     const activeName = turn?.playerName ??
-        (props.scene?.players ?? []).find(player => player.active)?.name ?? '';
+        (activeScene.value.players ?? []).find(player => player.active)?.name ?? '';
     const number = turn?.number ? `${labels.value.turn} ${turn.number}` : '';
     return [number, activeName].filter(Boolean).join(' · ');
 });
-const hintDetail = computed(() => {
-    if (isReplay.value) return labels.value.replayHint;
-    return isLiveGame.value ? labels.value.liveHint : labels.value.prototypeHint;
+const turnNumberLabel = computed(() => {
+    const number = activeScene.value.turn?.number;
+    return number ? `${labels.value.turnShort}${number}` : '';
 });
-const allPlayers = computed(() => props.scene?.players ?? demoPlayers.value);
+const allPlayers = computed(() => activeScene.value.players ?? []);
 const localPlayer = computed(() => {
     return allPlayers.value.find(player => player.local) ?? allPlayers.value[0] ?? null;
 });
@@ -589,6 +834,10 @@ const displayPlayers = computed(() => {
     }
     return [focusedOpponent.value, localPlayer.value].filter(Boolean);
 });
+const displayOpponents = computed(() => {
+    return displayPlayers.value.filter(player => player.id !== localPlayer.value?.id);
+});
+const multiOpponent = computed(() => displayOpponents.value.length >= 2);
 const summarizedPlayers = computed(() => {
     const visibleIds = new Set(displayPlayers.value.map(player => player.id));
     return allPlayers.value.filter(player => !visibleIds.has(player.id));
@@ -605,9 +854,40 @@ const inspectedZone = computed(() => {
     });
     return player && zone ? { player, zone } : null;
 });
-const displayStackItems = computed(() => groupStackItems(props.scene?.stack ?? stackItems.value));
-const displayPhase = computed(() => props.scene?.phase ?? phase.value);
-const displayStatus = computed(() => props.scene?.status ?? status.value);
+const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
+// Zones list their oldest card first; the viewer shows the newest first.
+const zoneCardsNewestFirst = computed(() => [...(inspectedZone.value?.zone.cards ?? [])].reverse());
+const displayStackItems = computed(() => groupStackItems(activeScene.value.stack ?? []));
+const stackItemsTopFirst = computed(() => [...displayStackItems.value].reverse());
+const displayStatus = computed(() => activeScene.value.status ?? '');
+const promptVisible = computed(() => Boolean(displayStatus.value));
+const promptPhaseName = computed(() => {
+    const step = pixiPhaseTrackStep(displayPhase.value);
+    return step ? labels.value.phaseNames[step] : '';
+});
+const attackedPlayerIds = computed(() => new Set((activeScene.value.combat ?? [])
+    .filter(link => link.kind === 'attack' && link.targetPlayerId)
+    .map(link => link.targetPlayerId)));
+const passPriorityLabel = computed(() => {
+    return props.scene?.controls?.passPriorityLabel || pixiPassLabel({
+        labels: labels.value,
+        localActive: Boolean(localPlayer.value?.active),
+        phase: displayPhase.value,
+        stackCount: displayStackItems.value.length,
+    });
+});
+const opponentHandCounts = computed(() => {
+    const layout = tableLayout.value;
+    if (!layout) return [];
+    return displayOpponents.value.flatMap((player, index) => {
+        const hand = layout.opponents[index]?.hand;
+        return hand ? [{
+            count: handCount(player),
+            id: player.id,
+            style: { left: `${Math.round(hand.centerX)}px`, top: `${Math.round(hand.backWidth * 0.5)}px` },
+        }] : [];
+    });
+});
 const outcomeDetail = computed(() => {
     const reason = props.scene?.outcome?.reason;
     const messages = {
@@ -626,67 +906,33 @@ const outcomeDetail = computed(() => {
         : 'Well played. The game is yours.');
 });
 
-const phaseMarkers = [
-    { glyph: '↻', id: 'untap', phases: ['untap', 'upkeep', 'draw'] },
-    { glyph: '✦', id: 'main', main: true, phases: ['main'] },
-    { glyph: '⚔', id: 'combat', phases: ['attack', 'combat', 'damageOrder', 'beginningOfCombat', 'firstStrikeDamage', 'endOfCombat'] },
-    { glyph: '◆', id: 'blockers', phases: ['blockers'] },
-    { glyph: '✦', id: 'main2', main: true, phases: ['main2', 'secondMain'] },
-    { glyph: '☾', id: 'end', phases: ['end', 'discard'] },
-];
-
-const handModels = [
-    { accent: '#4db4ff', art: ['#183b68', '#4a9dd0'], name: 'Multiverse Passage', rules: 'Choose a color as this land enters.', type: 'Land' },
-    { accent: '#ffd45a', art: ['#6e4c18', '#d5a943'], name: 'Firebending Lesson', rules: 'Firebend 2, then deal 2 damage.', type: 'Sorcery' },
-    { accent: '#80e2ca', art: ['#174f4b', '#5ebba5'], name: 'Studious First Year', rules: 'Prowess. Whenever you cast…', stats: '2/2', type: 'Creature' },
-    { accent: '#7ac7ff', art: ['#13375f', '#5ba6d7'], name: 'Counterspell', rules: 'Counter target spell.', type: 'Instant' },
-    { accent: '#eac079', art: ['#49351c', '#ba8c50'], name: 'Talon Gates', rules: '{1}, {T}: Add one mana of any color.', type: 'Land' },
-    { accent: '#e9f1ff', art: ['#33415d', '#9baec8'], name: 'Day of Judgment', rules: 'Destroy all creatures.', type: 'Sorcery' },
-    { accent: '#89d68b', art: ['#254b2b', '#6cae68'], name: 'Forest', rules: '{T}: Add {G}.', type: 'Basic Land' },
-];
-
-const localPermanentModels = [
-    { accent: '#67c7ff', art: ['#17385d', '#518ac0'], counters: 2, name: 'Avatar Aang', rules: 'Flying, vigilance', stats: '6/6', type: 'Legendary Creature' },
-    { accent: '#80e2ca', art: ['#193d3a', '#5f9d91'], name: 'Studious First Year', rules: 'Prowess', stats: '2/2', type: 'Creature' },
-    { accent: '#d7b071', art: ['#3f321f', '#967245'], name: 'Talon Gates', rules: 'Mana ability', type: 'Land' },
-    { accent: '#69b9f0', art: ['#183a55', '#4f92b9'], name: 'Island', rules: '{T}: Add {U}.', type: 'Basic Land' },
-];
-
-const opponentPermanentModels = [
-    { accent: '#b9d8ff', art: ['#263d60', '#688bb6'], name: 'Katara, the Fearless', rules: 'Ward {2}', stats: '4/4', type: 'Legendary Creature' },
-    { accent: '#bcc6d8', art: ['#303742', '#7d8797'], name: 'Smothering Abomination', rules: 'Flying. Sacrifice a creature…', stats: '4/3', type: 'Creature' },
-    { accent: '#98c78f', art: ['#29432b', '#678b5f'], name: 'Exotic Orchard', rules: 'Add a color an opponent could produce.', type: 'Land' },
-];
+// Line icons of the phase track (24×24 viewBox).
+const phaseIcons = {
+    attack: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/>',
+    end: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    main: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+    upkeep: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/>',
+};
 
 let app = null;
 let backgroundLayer = null;
 let combatLayer = null;
 let cardLayer = null;
-let effectLayer = null;
 let handLayer = null;
 let opponentHandLayer = null;
-let localPermanentViews = [];
-let opponentPermanentViews = [];
 let handViews = [];
-let opponentHandViews = [];
-let tokenViews = [];
 let livePlayerViews = [];
 let linkedExileViews = [];
 let livePlayerAnchors = new Map();
-let localHandBand = null;
-let tableBands = null;
-// Band geometry the DOM overlays follow: zone labels and opponent badges.
-const tableGeometry = ref(null);
 const liveCardPositions = new Map();
 let frameCounter = 0;
 let elapsedFpsTime = 0;
-let arrowAlpha = 0;
-let attackArrow = null;
 let mobileFocusTimer = null;
 let disposed = false;
 const imageTextureCache = new CardTextureCache(loadImageTextureWithRetries);
 const cancelImageLoads = new Set();
 const animatedViews = new Set();
+const hoverTweens = new Set();
 const imageDiagnostics = ref({
     expected: 0,
     failed: 0,
@@ -699,6 +945,21 @@ const imageDiagnostics = ref({
 
 const cardWidth = 118;
 const cardHeight = 166;
+const handHoverDurationMs = 180;
+const handHover = pixiHandHoverLift(cardWidth);
+// A hand card answers the pointer from a fixed slot (its card plus a strip
+// above it), never from the moving image; while lifted, the slot also covers
+// the lifted image so the hover holds.
+const handSlotHeight = (20 / 13) * cardWidth;
+const handSlotHitArea = new Rectangle(-cardWidth / 2, cardHeight / 2 - handSlotHeight, cardWidth, handSlotHeight);
+const cardHitArea = new Rectangle(-cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight);
+const handHoverTop = -handHover.lift - (cardHeight / 2) * handHover.scale;
+const handHoverHitArea = new Rectangle(
+    -(cardWidth / 2) * handHover.scale,
+    handHoverTop,
+    cardWidth * handHover.scale,
+    cardHeight / 2 - handHoverTop,
+);
 // Scryfall publishes the canonical card back independently from individual
 // printings. Hosts can override this with a same-origin cached/proxied URL.
 const magicCardBackUrl = props.cardBackUrl || 'https://cards.scryfall.io/back.png';
@@ -722,20 +983,17 @@ function runQueuedImageLoads() {
             });
     }
 }
-
 function enqueueImageLoad(task) {
     return new Promise((resolve, reject) => {
         queuedImageLoads.push({ reject, resolve, task });
         runQueuedImageLoads();
     });
 }
-
 function waitForImageRetry(attempt) {
     return new Promise(resolve => {
         window.setTimeout(resolve, imageLoadRetryDelayMs * (2 ** attempt));
     });
 }
-
 function pixiImageUrl(url) {
     try {
         const parsed = new URL(url, window.location.href);
@@ -747,7 +1005,6 @@ function pixiImageUrl(url) {
     }
     return url;
 }
-
 function loadDecodedImage(url) {
     return new Promise((resolve, reject) => {
         if (disposed) {
@@ -800,7 +1057,6 @@ function loadDecodedImage(url) {
         image.src = pixiImageUrl(url);
     });
 }
-
 async function loadImageTextureWithRetries(url) {
     for (let attempt = 0; attempt < imageLoadMaxAttempts; attempt += 1) {
         if (disposed) return null;
@@ -808,7 +1064,11 @@ async function loadImageTextureWithRetries(url) {
             return await enqueueImageLoad(async () => {
                 const image = await loadDecodedImage(url);
                 if (disposed) return null;
-                const texture = Texture.from(image);
+                const texture = Texture.from(image, {
+                    // Mipmaps keep downscaled card text crisp on far, small cards.
+                    anisotropicLevel: 8,
+                    mipmap: MIPMAP_MODES.ON,
+                });
                 if (!texture || texture.destroyed || texture.baseTexture?.destroyed) {
                     throw new Error(`Pixi rejected card image texture: ${url}`);
                 }
@@ -823,11 +1083,9 @@ async function loadImageTextureWithRetries(url) {
     }
     return null;
 }
-
 function loadImageTexture(url) {
     return imageTextureCache.get(url);
 }
-
 function replaceSpriteTextureWhenReady(
     sprite,
     url,
@@ -854,7 +1112,6 @@ function replaceSpriteTextureWhenReady(
         onReady?.();
     });
 }
-
 function refreshImageDiagnostics() {
     const views = [...livePlayerViews.flatMap(entry => [
         ...entry.permanentViews,
@@ -877,22 +1134,21 @@ function refreshImageDiagnostics() {
         tokenReady: tokens.filter(view => view.cardSprite?.imageLoadState === 'ready').length,
     };
 }
-
 function createFaceUpPlaceholder(model, width, height) {
     const placeholder = new Container();
     const frame = new Graphics();
-    frame.beginFill(0xf8f5ec);
-    frame.lineStyle(2, 0x9b8f78, 0.9);
+    frame.beginFill(0x1b2027);
+    frame.lineStyle(2, 0x5a5546, 0.9);
     frame.drawRoundedRect(-width / 2, -height / 2, width, height, 8);
     frame.endFill();
 
     const art = new Graphics();
-    art.beginFill(0xdde5e8);
+    art.beginFill(0x2a313a);
     art.drawRect(-width / 2 + 7, -height / 2 + 25, width - 14, Math.max(28, height * 0.42));
     art.endFill();
 
     const name = new Text(model.name, new TextStyle({
-        fill: 0x17212b,
+        fill: 0xece6d6,
         fontFamily: 'system-ui',
         fontSize: Math.max(8, Math.min(12, width / 9)),
         fontWeight: '700',
@@ -903,7 +1159,7 @@ function createFaceUpPlaceholder(model, width, height) {
     name.position.set(0, -height / 2 + 7);
 
     const type = new Text(model.type, new TextStyle({
-        fill: 0x475467,
+        fill: 0x9c968a,
         fontFamily: 'system-ui',
         fontSize: Math.max(7, Math.min(10, width / 11)),
         wordWrap: true,
@@ -923,15 +1179,15 @@ function targetView(view, x, y, rotation = view.rotation, scale = 1) {
     view.targetScale = scale;
     animatedViews.add(view);
 }
-
 function createCounterBadges(container, counters, width, height) {
     const entries = pixiCounterEntries(counters);
     const visible = entries.slice(0, 3).map(counter => `${counter.count} ${counter.name}`);
     if (entries.length > 3) visible.push(`+${entries.length - 3} types`);
+    const badges = [];
     visible.forEach((text, index) => {
         const badge = new Container();
         const label = new Text(text, new TextStyle({
-            fill: 0xffe1a2,
+            fill: 0x9fe8a9,
             fontFamily: 'system-ui',
             fontSize: 13,
             fontWeight: '800',
@@ -945,8 +1201,8 @@ function createCounterBadges(container, counters, width, height) {
         }
         label.anchor.set(0, 0.5);
         const background = new Graphics();
-        background.beginFill(0x231b10, 0.96);
-        background.lineStyle(1, 0xe6a63f);
+        background.beginFill(0x13361b, 0.96);
+        background.lineStyle(1, 0x3f7f49);
         background.drawRoundedRect(-4, -10, Math.min(width, label.width + 8), 20, 5);
         background.endFill();
         badge.addChild(background, label);
@@ -954,9 +1210,10 @@ function createCounterBadges(container, counters, width, height) {
         badge.eventMode = 'none';
         badge.label = `counter:${entries[index]?.name ?? 'more'}`;
         container.addChild(badge);
+        badges.push(badge);
     });
+    return badges;
 }
-
 function createSelectionOrderBadge(container, value, width, height) {
     const badge = new Container();
     const shadow = new Graphics();
@@ -983,33 +1240,6 @@ function createSelectionOrderBadge(container, value, width, height) {
     badge.label = 'card-selection-order';
     container.addChild(badge);
 }
-
-function createStatsBadge(container, value) {
-    const badge = new Container();
-    const shadow = new Graphics();
-    shadow.beginFill(0x000000, 0.42);
-    shadow.drawRoundedRect(-21, -11, 42, 24, 10);
-    shadow.endFill();
-    const background = new Graphics();
-    background.beginFill(0x101828, 1);
-    background.lineStyle(2, 0xffffff, 1);
-    background.drawRoundedRect(-20, -12, 40, 24, 10);
-    background.endFill();
-    const label = new Text(String(value), new TextStyle({
-        fill: 0xffffff,
-        fontFamily: 'system-ui',
-        fontSize: 12,
-        fontWeight: '800',
-        stroke: 0x101828,
-        strokeThickness: 2,
-    }));
-    label.anchor.set(0.5);
-    badge.addChild(shadow, background, label);
-    badge.position.set(cardWidth / 2 - 14, cardHeight / 2 - 12);
-    container.addChild(badge);
-    return badge;
-}
-
 function createKnownCardBadge(container, width = cardWidth, height = cardHeight) {
     const badge = new Container();
     const background = new Graphics();
@@ -1030,29 +1260,42 @@ function createKnownCardBadge(container, width = cardWidth, height = cardHeight)
     container.addChild(badge);
     return badge;
 }
-
-function createHoveredStatsBadge(container, value) {
+function badgeBox(container, text, { fill, stroke, color, fontSize = 13 }) {
     const badge = new Container();
-    const shadow = new Graphics();
-    shadow.beginFill(0x000000, 0.48);
-    shadow.drawRoundedRect(-34, -20, 68, 42, 16);
-    shadow.endFill();
-    const background = new Graphics();
-    background.beginFill(0x101828, 1);
-    background.lineStyle(3, 0xffffff, 1);
-    background.drawRoundedRect(-32, -20, 64, 40, 15);
-    background.endFill();
-    const label = new Text(String(value), new TextStyle({
-        fill: 0xffffff,
+    const label = new Text(String(text), new TextStyle({
+        fill: color,
         fontFamily: 'system-ui',
-        fontSize: 21,
-        fontWeight: '900',
-        stroke: 0x101828,
-        strokeThickness: 3,
+        fontSize,
+        fontWeight: '800',
     }));
     label.anchor.set(0.5);
-    badge.addChild(shadow, background, label);
-    badge.position.set(cardWidth / 2 - 18, cardHeight / 2 - 18);
+    const width = Math.max(fontSize * 2.2, label.width + 10);
+    const height = fontSize + 9;
+    const background = new Graphics();
+    background.beginFill(0x000000, 0.45);
+    background.drawRoundedRect(-width / 2 + 1, -height / 2 + 2, width, height, 6);
+    background.endFill();
+    background.beginFill(fill, 0.97);
+    background.lineStyle(1.5, stroke, 1);
+    background.drawRoundedRect(-width / 2, -height / 2, width, height, 6);
+    background.endFill();
+    badge.addChild(background, label);
+    badge.eventMode = 'none';
+    badge.badgeLabel = label;
+    return badge;
+}
+
+function createStatsBadge(container, value) {
+    const badge = badgeBox(container, value, { color: 0xffffff, fill: 0x0d0f12, fontSize: 15, stroke: 0x55524a });
+    badge.position.set(cardWidth / 2 - 16, cardHeight / 2 - 13);
+    badge.label = 'card-stats';
+    container.addChild(badge);
+    return badge;
+}
+
+function createHoveredStatsBadge(container, value) {
+    const badge = badgeBox(container, value, { color: 0xffffff, fill: 0x0d0f12, fontSize: 22, stroke: 0xc9a24a });
+    badge.position.set(cardWidth / 2 - 22, cardHeight / 2 - 18);
     badge.visible = false;
     container.addChild(badge);
     return badge;
@@ -1082,9 +1325,72 @@ function createZoneBadge(container, zoneId, count) {
     container.addChild(label);
     return label;
 }
+// "Cim." / "Exil" on a hand copy of a card castable from that zone.
+function createHandZoneBadge(container, zone) {
+    const color = PIXI_CARD_OUTLINE_COLORS[zone] ?? 0xffffff;
+    const text = zone === 'graveyard' ? labels.value.graveyardShort : labels.value.exileShort;
+    const badge = badgeBox(container, text, { color: 0xffffff, fill: color, fontSize: 14, stroke: 0x0d0f12 });
+    badge.position.set(0, -cardHeight / 2 + 14);
+    badge.label = 'hand-zone-source';
+    container.addChild(badge);
+    return badge;
+}
+
+// "×N" on top of a pile of identical permanents.
+function setGroupBadge(view, count) {
+    if (count <= 1) {
+        if (view.groupBadge) view.groupBadge.visible = false;
+        return;
+    }
+    if (!view.groupBadge || view.groupBadge.count !== count) {
+        view.groupBadge?.destroy({ children: true });
+        const badge = badgeBox(view.visual, `×${count}`, { color: 0xf1d78d, fill: 0x0d0f12, fontSize: 15, stroke: 0x8d7434 });
+        badge.position.set(-cardWidth / 2 + 14, -cardHeight / 2 + 12);
+        badge.label = 'pile-count';
+        badge.count = count;
+        view.visual.addChild(badge);
+        view.groupBadge = badge;
+    }
+    view.groupBadge.visible = true;
+}
+
+// Badges keep a readable size on small, far-away cards.
+function applyBadgeScale(view, scale) {
+    const factor = Math.min(2.4, Math.max(1, 0.9 / Math.max(0.05, scale)));
+    for (const badge of [view.statsBadge, view.groupBadge]) {
+        badge?.scale.set(factor);
+    }
+    (view.counterBadges ?? []).forEach((badge, index) => {
+        badge.scale.set(factor);
+        badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + (view.groupBadge?.visible ? 34 : 13) * factor + index * 22 * factor);
+    });
+}
+
+function showPreview(card) {
+    const url = card && !card.faceDown
+        ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
+        : '';
+    previewCard.value = props.cardPreview && url
+        ? { imageUrl: pixiScryfallImageVariant(url, 'large'), name: card.name ?? '' }
+        : null;
+}
+
+function isLocalHandView(view) {
+    return Boolean(view.inLocalHand);
+}
+
+// Lift (or drop) the card image of a hand slot; the slot itself never moves.
+function tweenHandHover(view, hovered) {
+    view.hoverFrom = { scale: view.visual.scale.x, y: view.visual.y };
+    view.hoverTo = hovered ? { scale: handHover.scale, y: -handHover.lift } : { scale: 1, y: 0 };
+    view.hoverStart = performance.now();
+    view.hitArea = hovered ? handHoverHitArea : handSlotHitArea;
+    hoverTweens.add(view);
+}
 
 function createCardView(model, options = {}) {
     const view = new Container();
+    const visual = new Container();
     const width = options.width ?? cardWidth;
     const height = options.height ?? cardHeight;
     const showsBack = Boolean(options.back);
@@ -1134,9 +1440,9 @@ function createCardView(model, options = {}) {
         });
     }
     if (placeholder) {
-        view.addChild(placeholder);
+        visual.addChild(placeholder);
     }
-    view.addChild(sprite);
+    visual.addChild(sprite);
     const outlineColor = pixiCardOutlineColor({
         ...model,
         sceneZone: model.sceneZone || options.sceneZone,
@@ -1163,9 +1469,11 @@ function createCardView(model, options = {}) {
         );
         outline.eventMode = 'none';
         outline.label = 'card-action-outline';
-        view.addChild(outline);
+        visual.addChild(outline);
         view.cardOutline = outline;
     }
+    view.addChild(visual);
+    view.visual = visual;
     view.model = model;
     view.cardSprite = sprite;
     view.targetX = 0;
@@ -1176,17 +1484,17 @@ function createCardView(model, options = {}) {
     view.cursor = options.interactive ? 'pointer' : 'default';
     view.hitArea = new Rectangle(-cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight);
     if (!showsBack || model.sceneZone === 'battlefield') {
-        createCounterBadges(view, model.counters, width, height);
+        view.counterBadges = createCounterBadges(visual, model.counters, width, height);
     }
     if (Number(model.selectionOrder) > 0) {
-        createSelectionOrderBadge(view, model.selectionOrder, width, height);
+        createSelectionOrderBadge(visual, model.selectionOrder, width, height);
     }
     if (model.knownToViewer) {
-        createKnownCardBadge(view, width, height);
+        createKnownCardBadge(visual, width, height);
     }
     if (options.showStats && model.stats) {
-        createStatsBadge(view, model.stats);
-        view.hoveredStatsBadge = createHoveredStatsBadge(view, model.stats);
+        view.statsBadge = createStatsBadge(visual, model.stats);
+        view.hoveredStatsBadge = createHoveredStatsBadge(visual, model.stats);
     }
     if (options.interactive && options.sceneCard) {
         view.sceneCard = options.sceneCard;
@@ -1202,21 +1510,15 @@ function createCardView(model, options = {}) {
                 view.hoveredStatsBadge.visible = true;
                 view.hoveredStatsBadge.scale.set(1 / Math.max(0.5, view.restScale ?? 1));
             }
-            if (view.sceneZone === 'hand' && view.scenePlayer?.local) {
-                const pose = pixiHandHoverPose({
-                    band: localHandBand,
-                    cardHeight,
-                    cardWidth,
-                    height: app.screen.height,
-                    rest: { scale: view.restScale, x: view.restX, y: view.restY },
-                    width: app.screen.width,
-                });
-                targetView(view, pose.x, pose.y, 0, pose.scale);
-            } else if (view.sceneZone !== 'battlefield') {
-                targetView(view, view.restX, view.restY - 34, 0, 0.86);
+            if (isLocalHandView(view)) {
+                tweenHandHover(view, true);
+            } else if (view.hangsFromTop) {
+                // Opponent hands hang from the top edge: lean down into view.
+                targetView(view, view.restX, view.restY + cardHeight * 0.18 * view.restScale, 0, view.restScale * 1.12);
             } else {
                 targetView(view, view.restX, view.restY, view.restRotation, view.restScale * 1.06);
             }
+            showPreview(view.sceneCard);
             emit('card-hover', {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -1229,21 +1531,15 @@ function createCardView(model, options = {}) {
             if (view.hoveredStatsBadge) {
                 view.hoveredStatsBadge.visible = false;
             }
-            targetView(view, view.restX, view.restY, view.restRotation, view.restScale);
+            if (isLocalHandView(view)) {
+                tweenHandHover(view, false);
+            } else {
+                targetView(view, view.restX, view.restY, view.restRotation, view.restScale);
+            }
+            previewCard.value = null;
             emit('card-leave');
         });
         view.on('pointertap', () => {
-            if (
-                ['graveyard', 'exile'].includes(view.sceneZone) &&
-                Array.isArray(view.zoneCards)
-            ) {
-                openKnownZone(view.scenePlayer, {
-                    cards: view.zoneCards,
-                    count: view.zoneCount,
-                    id: view.sceneZone,
-                });
-                return;
-            }
             const eventPayload = {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -1255,36 +1551,6 @@ function createCardView(model, options = {}) {
                 emit('card-double-click', eventPayload);
             }
             lastClickAt = clickedAt;
-        });
-    } else if (options.interactive) {
-        view.on('pointerover', () => {
-            view.hovered = true;
-            view.parent.sortableChildren = true;
-            view.zIndex = 100;
-            if (options.hoverOnly) {
-                targetView(
-                    view,
-                    view.restX,
-                    view.restY,
-                    view.restRotation,
-                    view.restScale * 1.28,
-                );
-            } else {
-                targetView(view, view.restX, app.screen.height - cardHeight / 2 - 18, 0, 1.13);
-            }
-            status.value = options.hoverLabel || `${model.name} · ${model.type}`;
-        });
-        view.on('pointerout', () => {
-            view.hovered = false;
-            view.zIndex = view.restZIndex ?? view.handIndex ?? 10;
-            targetView(
-                view,
-                view.restX,
-                view.restY,
-                view.restRotation,
-                options.hoverOnly ? view.restScale : 1,
-            );
-            status.value = 'Survolez une carte de la main pour la révéler.';
         });
     }
     return view;
@@ -1324,7 +1590,6 @@ function sceneCardModel(card, sceneZone = '') {
         type: raw.typeLine ?? card.typeLine ?? 'Card',
     };
 }
-
 function indexLiveSceneViews() {
     const indexedViews = new Map();
     for (const entry of livePlayerViews) {
@@ -1357,7 +1622,6 @@ function indexLiveSceneViews() {
     }
     return indexedViews;
 }
-
 function liveViewFingerprint(card, zone, options = {}) {
     const model = sceneCardModel(card, zone);
     return JSON.stringify([
@@ -1379,7 +1643,6 @@ function liveViewFingerprint(card, zone, options = {}) {
         model.type,
     ]);
 }
-
 function reuseLiveView(indexedViews, card, player, zone, fingerprint) {
     const view = indexedViews.get(card.id);
     const sprite = view?.cardSprite;
@@ -1399,7 +1662,6 @@ function reuseLiveView(indexedViews, card, player, zone, fingerprint) {
     view.tapped = Boolean(card.tapped);
     return view;
 }
-
 function destroyStaleLiveViews(indexedViews) {
     for (const view of indexedViews.values()) {
         animatedViews.delete(view);
@@ -1407,18 +1669,12 @@ function destroyStaleLiveViews(indexedViews) {
         view.destroy({ children: true, texture: false, baseTexture: false });
     }
 }
-
 function resetLiveSceneIndexes() {
     handViews = [];
-    opponentHandViews = [];
-    localPermanentViews = [];
-    opponentPermanentViews = [];
-    tokenViews = [];
     livePlayerViews = [];
     linkedExileViews = [];
     livePlayerAnchors = new Map();
 }
-
 function createLiveCardView(card, player, zone, indexedViews) {
     const model = sceneCardModel(card, zone);
     const fingerprint = liveViewFingerprint(card, zone, {
@@ -1437,7 +1693,7 @@ function createLiveCardView(card, player, zone, indexedViews) {
     const sprite = previousSprite?.loadedImageUrl === imageUrl
         ? previousSprite
         : null;
-    if (sprite) previousView.removeChild(sprite);
+    if (sprite) sprite.parent?.removeChild(sprite);
     const view = createCardView(model, {
         back: Boolean(card.faceDown),
         interactive: true,
@@ -1464,98 +1720,27 @@ function createLiveCardView(card, player, zone, indexedViews) {
     }
     return view;
 }
-
-function createLiveZoneView(zone, player, indexedViews) {
-    const topCard = zone.cards?.at(-1) ?? null;
-    if (!topCard) {
-        return null;
-    }
-    const isLibrary = zone.id === 'library';
-    const showsLibraryBack = isLibrary && !topCard.knownToViewer;
-    const model = sceneCardModel(topCard, zone.id);
-    const zoneCount = Number(zone.count ?? zone.cards?.length ?? 0);
-    const fingerprint = liveViewFingerprint(topCard, zone.id, {
-        back: showsLibraryBack,
-        zoneCount,
-    });
-    const existingView = reuseLiveView(
-        indexedViews,
-        topCard,
-        player,
-        zone.id,
-        fingerprint,
-    );
-    if (existingView) {
-        existingView.zoneId = zone.id;
-        existingView.zoneCount = zoneCount;
-        existingView.zoneCards = zone.cards ?? [];
-        return existingView;
-    }
-    const view = createCardView(model, {
-        back: showsLibraryBack,
-        hoverLabel: isLibrary
-            ? `Library · ${Number(zone.count ?? 0)} cards`
-            : '',
-        hoverOnly: isLibrary,
-        interactive: true,
-        sceneCard: showsLibraryBack ? null : topCard,
-        scenePlayer: player,
-        sceneZone: zone.id,
-    });
-    view.cardId = topCard.id;
-    view.liveFingerprint = fingerprint;
-    view.cardKind = 'zone';
-    view.tapped = false;
-    view.zoneId = zone.id;
-    view.zoneCount = zoneCount;
-    view.zoneCards = zone.cards ?? [];
-    const zoneBadge = createZoneBadge(view, zone.id, view.zoneCount);
-    if (isLibrary) {
-        zoneBadge.visible = false;
-        view.on('pointerover', () => {
-            zoneBadge.visible = true;
-        });
-        view.on('pointerout', () => {
-            zoneBadge.visible = false;
-        });
-    }
-    const previousPosition = liveCardPositions.get(view.cardId);
-    if (previousPosition) {
-        view.position.set(previousPosition.x, previousPosition.y);
-        view.rotation = previousPosition.rotation;
-        view.scale.set(previousPosition.scale);
-    } else if (app) {
-        view.position.set(app.screen.width / 2, app.screen.height / 2);
-        view.scale.set(0.36);
-    }
-    return view;
-}
-
 function renderLiveScene() {
-    if (!app || !props.scene) {
+    const scene = activeScene.value;
+    if (!app || !scene) {
         return;
     }
     const indexedViews = indexLiveSceneViews();
     resetLiveSceneIndexes();
     for (const player of displayPlayers.value) {
-        // Identical permanents share one view (top card + "×N"), see cardGroups.mjs.
-        const permanentViews = groupBattlefieldCards(player.battlefield ?? [], {
-            combat: props.scene.combat,
-            expandCreatures: COMBAT_DECLARATION_PHASES.includes(displayPhase.value),
-        }).map(group => {
-            const view = createLiveCardView(group.top, player, 'battlefield', indexedViews);
-            view.groupedCardIds = group.cards.map(card => card.id);
-            applyCardGroupDecoration(view, group.count, { height: cardHeight, width: cardWidth });
+        const permanentViews = (player.battlefield ?? []).map(card => {
+            const view = createLiveCardView(card, player, 'battlefield', indexedViews);
             cardLayer.addChild(view);
             return view;
         });
-        const zoneViews = (player.zones ?? []).map(zone => {
-            const view = createLiveZoneView(zone, player, indexedViews);
-            if (view) {
-                cardLayer.addChild(view);
-            }
+        // The command zone stays on the table, at the start of the back row;
+        // library, graveyard and exile are chips on the player's seat.
+        const commandCards = (player.zones ?? []).find(zone => zone.id === 'commandZone')?.cards ?? [];
+        const zoneViews = commandCards.map(card => {
+            const view = createLiveCardView(card, player, 'commandZone', indexedViews);
+            cardLayer.addChild(view);
             return view;
-        }).filter(Boolean);
+        });
         const playerHandViews = (player.hand ?? []).map(card => {
             const view = createLiveCardView(card, player, 'hand', indexedViews);
             if (player.local) {
@@ -1565,12 +1750,25 @@ function renderLiveScene() {
             }
             return view;
         });
+        if (player.local && layers.value.handCastables) {
+            // Cards the engine lets you cast or play from a graveyard or an
+            // exile zone join the end of the fan as linked copies; clicking
+            // one sends the real card and its real zone.
+            for (const { card, player: owner, zone } of pixiHandZoneCastables(allPlayers.value)) {
+                const copy = { ...card, id: `${card.id}:hand-${zone}`, raw: card.raw ?? card };
+                const view = createLiveCardView(copy, owner, zone, indexedViews);
+                view.handZoneSource = zone;
+                if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, zone);
+                handLayer.addChild(view);
+                playerHandViews.push(view);
+            }
+        }
+        for (const view of playerHandViews) {
+            view.inLocalHand = Boolean(player.local) && layers.value.handFan;
+            view.hangsFromTop = !player.local && !spectatorDuel.value;
+        }
         if (player.local) {
             handViews = playerHandViews;
-            localPermanentViews = permanentViews;
-        } else {
-            opponentHandViews.push(...playerHandViews);
-            opponentPermanentViews.push(...permanentViews);
         }
         livePlayerViews.push({
             handViews: playerHandViews,
@@ -1595,7 +1793,7 @@ function renderLiveScene() {
             view.linkedCardId = card.id;
             view.linkedTo = card.linkedTo;
             if (!view.linkedExileBadge) {
-                view.linkedExileBadge = createZoneBadge(view, 'linkedExile', 1);
+                view.linkedExileBadge = createZoneBadge(view.visual, 'linkedExile', 1);
             }
             cardLayer.addChild(view);
             return view;
@@ -1612,245 +1810,175 @@ function renderLiveScene() {
     layoutScene();
     // Complete the displayed scene on the actual animation ticker, not a guessed delay.
     // A superseding scene replaces this marker: cancelled transitions never emit audio.
-    visualSceneLatch.queue(props.scene);
+    if (props.scene) visualSceneLatch.queue(props.scene);
 }
 
 function buildScene() {
     backgroundLayer = new Graphics();
     combatLayer = new Graphics();
     cardLayer = new Container();
-    effectLayer = new Container();
     handLayer = new Container();
     opponentHandLayer = new Container();
     app.stage.sortableChildren = true;
     cardLayer.sortableChildren = true;
     handLayer.sortableChildren = true;
+    opponentHandLayer.sortableChildren = true;
     backgroundLayer.restZIndex = 0;
-    opponentHandLayer.restZIndex = 10;
     cardLayer.restZIndex = 20;
+    opponentHandLayer.restZIndex = 25;
     combatLayer.restZIndex = 30;
-    effectLayer.restZIndex = 40;
     handLayer.restZIndex = 50;
     for (const layer of [
         backgroundLayer,
-        opponentHandLayer,
         cardLayer,
+        opponentHandLayer,
         combatLayer,
-        effectLayer,
         handLayer,
     ]) {
         layer.zIndex = layer.restZIndex;
     }
     app.stage.addChild(
         backgroundLayer,
-        opponentHandLayer,
         cardLayer,
+        opponentHandLayer,
         combatLayer,
-        effectLayer,
         handLayer,
     );
-
-    if (props.scene) {
-        renderLiveScene();
-        return;
-    }
-
-    localPermanentViews = localPermanentModels.map((model, index) => {
-        const view = createCardView(model);
-        view.zIndex = index + 10;
-        cardLayer.addChild(view);
-        return view;
-    });
-    opponentPermanentViews = opponentPermanentModels.map((model, index) => {
-        const view = createCardView(model);
-        view.zIndex = index + 10;
-        cardLayer.addChild(view);
-        return view;
-    });
-    handViews = handModels.map((model, index) => {
-        const view = createCardView(model, { interactive: true });
-        view.handIndex = index;
-        view.zIndex = index;
-        handLayer.addChild(view);
-        return view;
-    });
-    opponentHandViews = Array.from({ length: 6 }, (_, index) => {
-        const view = createCardView({}, {
-            back: true,
-            height: cardHeight * 0.76,
-            width: cardWidth * 0.76,
-        });
-        view.rotation = (index - 2.5) * 0.035;
-        opponentHandLayer.addChild(view);
-        return view;
-    });
-    createEquipmentView();
-    layoutScene();
+    renderLiveScene();
 }
 
-function createEquipmentView() {
-    const equipment = createCardView({
-        accent: '#d4a556',
-        art: ['#3b2b1b', '#9f7441'],
-        name: 'Swiftfoot Boots',
-        rules: 'Equipped creature has hexproof and haste.',
-        type: 'Artifact — Equipment',
-    });
-    equipment.scale.set(0.82);
-    equipment.zIndex = 8;
-    equipment.isEquipment = true;
-    localPermanentViews.splice(1, 0, equipment);
-    cardLayer.addChild(equipment);
-}
-
-// The live table: one tinted panel per battlefield and the middle line.
-function drawTableBands(width, height, bands) {
+// Felt mats under each tilted board, and the column dividers of a 4-player table.
+function drawTable(layout, height) {
     backgroundLayer.clear();
-    backgroundLayer.beginFill(0xf5f6f8);
-    backgroundLayer.drawRect(0, 0, width, height);
-    backgroundLayer.endFill();
-    const fields = [...bands.opponents.map(opponent => opponent.field), bands.local.field];
-    for (const field of fields) {
-        backgroundLayer.lineStyle(1.5, 0x98a2b3, 0.28);
-        backgroundLayer.beginFill(0xffffff, 0.78);
-        backgroundLayer.drawRoundedRect(field.x0, field.y0, field.x1 - field.x0, field.y1 - field.y0, 18);
+    const boards = [layout.local.board, ...layout.opponents.map(opponent => opponent.board)];
+    for (const board of boards) {
+        const quad = pixiBoardQuad(board);
+        backgroundLayer.lineStyle(1, 0xc9a24a, 0.13);
+        backgroundLayer.beginFill(0xffffff, 0.022);
+        backgroundLayer.drawPolygon(quad.flatMap(point => [point.x, point.y]));
         backgroundLayer.endFill();
     }
-    backgroundLayer.lineStyle(1, 0x667085, 0.22);
-    backgroundLayer.moveTo(24, bands.middleY);
-    backgroundLayer.lineTo(width - 24, bands.middleY);
-}
-
-function drawBackground(width, height) {
-    backgroundLayer.clear();
-    backgroundLayer.beginFill(0xf5f6f8);
-    backgroundLayer.drawRect(0, 0, width, height);
-    backgroundLayer.endFill();
-
-    const centerY = height * 0.5;
-    backgroundLayer.lineStyle(1, 0x667085, 0.18);
-    backgroundLayer.moveTo(24, centerY);
-    backgroundLayer.lineTo(width - 24, centerY);
-    backgroundLayer.lineStyle(1, 0x98a2b3, 0.12);
-    for (let offset = 1; offset <= 5; offset += 1) {
-        backgroundLayer.drawCircle(width / 2, centerY, offset * 58);
-    }
-    backgroundLayer.beginFill(0xffffff, 0.78);
-    backgroundLayer.drawRoundedRect(18, 70, width - 36, Math.max(180, height - 150), 28);
-    backgroundLayer.endFill();
-    backgroundLayer.lineStyle(1.5, 0x98a2b3, 0.28);
-    backgroundLayer.drawRoundedRect(18, 70, width - 36, Math.max(180, height - 150), 28);
-
-    backgroundLayer.beginFill(0xe9edf2, 0.92);
-    backgroundLayer.drawRoundedRect(width / 2 - 86, centerY - 22, 172, 44, 22);
-    backgroundLayer.endFill();
-}
-
-function layoutRow(views, centerX, centerY, maxWidth, scale = 0.78) {
-    const visibleViews = views.filter(view => !view.isEquipment);
-    const spacing = Math.min(cardWidth * scale * 0.86, maxWidth / Math.max(1, visibleViews.length));
-    const startX = centerX - ((visibleViews.length - 1) * spacing) / 2;
-    let visibleIndex = 0;
-    for (const view of views) {
-        if (view.isEquipment) {
-            const creature = views[0];
-            targetView(view, creature.targetX + 12, creature.targetY + 16, -0.04, scale * 0.82);
-            continue;
-        }
-        targetView(view, startX + visibleIndex * spacing, centerY, 0, scale);
-        visibleIndex += 1;
+    for (const x of layout.dividers) {
+        backgroundLayer.lineStyle(1, 0xc9a24a, 0.22);
+        backgroundLayer.moveTo(x, height * 0.08);
+        backgroundLayer.lineTo(x, height * 0.44);
     }
 }
 
-function layoutHand(width, height) {
-    const count = handViews.length;
-    const fan = pixiHandFan({ band: localHandBand, cardCount: count, width, height, cardWidth, cardHeight });
-    handViews.forEach((view, index) => {
-        const { x, y, rotation, scale } = fan[index];
-        view.handIndex = index;
-        view.restX = x;
-        view.restY = y;
-        view.restRotation = rotation;
-        view.restScale = scale;
-        if (!view.hovered) {
-            targetView(view, view.restX, view.restY, rotation, scale);
-        }
-    });
-}
-
-function layoutOpponentHand(width) {
-    const spacing = 30;
-    const startX = width / 2 - ((opponentHandViews.length - 1) * spacing) / 2;
-    opponentHandViews.forEach((view, index) => {
-        view.position.set(startX + index * spacing, 54 - Math.abs(index - 2.5) * 2);
-    });
+// Even pixel widths keep card edges on whole pixels.
+function crispScale(scale) {
+    return Math.max(2, Math.round((cardWidth * scale) / 2) * 2) / cardWidth;
 }
 
 function placeLiveView(view, x, y, rotation, scale, zIndex) {
-    view.restX = x;
-    view.restY = y;
+    const crisp = crispScale(scale);
+    view.restX = Math.round(x);
+    view.restY = Math.round(y);
     view.restRotation = rotation;
-    view.restScale = scale;
+    view.restScale = crisp;
     view.restZIndex = zIndex;
-    view.zIndex = zIndex;
-    // Keep the "×N" group badge readable on small (mobile, crowded) boards.
-    view.groupBadge?.scale.set(Math.max(1, 0.55 / Math.max(scale, 0.01)));
-    targetView(view, x, y, rotation, scale);
-}
-
-function placeRow(views, slots, baseZIndex, rotationForView) {
-    views.forEach((view, index) => {
-        const slot = slots[index];
-        placeLiveView(view, slot.x, slot.y, rotationForView(view), slot.scale, baseZIndex + index);
-    });
+    view.zIndex = view.hovered ? 1000 : zIndex;
+    if (!view.hovered || isLocalHandView(view)) {
+        targetView(view, view.restX, view.restY, rotation, crisp);
+    }
 }
 
 const tappedRotation = view => view.tapped ? Math.PI / 2 : 0;
-const zoneRotation = view => view.zoneId === 'exile' ? Math.PI / 2 : 0;
 
-function layoutCardRow(views, band, baseZIndex, options = {}) {
-    const rotationForView = options.rotationForView ?? tappedRotation;
+function combatCardIds() {
+    return new Set((activeScene.value.combat ?? []).flatMap(link => {
+        return [link.sourceCardId, link.targetCardId].filter(Boolean);
+    }));
+}
+
+function attackingCardIds() {
+    return new Set((activeScene.value.combat ?? [])
+        .filter(link => link.kind === 'attack')
+        .map(link => link.sourceCardId));
+}
+
+function viewGroupCard(view) {
+    return {
+        actionable: view.model.actionable,
+        attachedTo: view.attachedTo,
+        counters: view.model.counters,
+        faceDown: Boolean(view.sceneCard?.faceDown),
+        id: view.cardId,
+        imageUrl: view.model.imageUrl,
+        kind: view.cardKind,
+        name: view.model.name,
+        raw: view.sceneCard?.raw ?? view.sceneCard,
+        selectionOrder: view.model.selectionOrder,
+        stats: view.model.stats,
+        tapped: view.tapped,
+        targetable: view.model.targetable,
+    };
+}
+
+// One row of a tilted board: piles laid out flat, then projected.
+function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attacking }) {
+    if (!groups.length) return;
+    const center = (row.y0 + row.y1) / 2;
+    const bandHeight = row.cardHeight / 0.88;
     const slots = pixiRowSlots({
-        band,
+        band: { x0: row.x0, x1: row.x1, y0: center - bandHeight / 2, y1: center + bandHeight / 2 },
         cardHeight,
         cardWidth,
-        cards: views.map(view => ({ sideways: rotationForView(view) !== 0 })),
-        ...options,
+        cards: groups.map(group => ({ sideways: group.views[0].tapped })),
+        gap,
+        maxScale: row.cardHeight / cardHeight,
+        minScale: 0.16,
     });
-    placeRow(views, slots, baseZIndex, rotationForView);
-}
-
-function layoutLiveHand(views, player, band, width, height) {
-    if (player.local) {
-        handViews = views;
-        localHandBand = band;
-        layoutHand(width, height);
-        views.forEach((view, index) => {
-            view.restZIndex = index;
+    groups.forEach((group, index) => {
+        const slot = slots[index];
+        const point = project(slot.x, slot.y);
+        const scale = slot.scale * point.scale;
+        const unit = Math.max(2, cardWidth * scale * 0.045);
+        group.views.forEach((view, depth) => {
+            const offset = pixiPileOffset(depth, unit);
+            const shift = attacking.has(view.cardId) ? forward * cardHeight * scale * 0.12 : 0;
+            placeLiveView(
+                view,
+                point.x + offset.x,
+                point.y + offset.y + shift,
+                tappedRotation(view),
+                scale,
+                baseZIndex + index * 4 + (3 - Math.min(depth, 3)),
+            );
+            view.visible = offset.visible;
+            setGroupBadge(view, depth === 0 ? group.views.length : 0);
+            applyBadgeScale(view, view.restScale);
         });
-        return;
-    }
-    layoutCardRow(views, band, 120, {
-        gap: 4,
-        maxScale: 0.62,
-        minScale: 0.2,
-        rotationForView: () => 0,
     });
 }
 
-function layoutLivePlayerBoard(entry, bands) {
-    const unattached = entry.permanentViews.filter(view => !view.attachedTo);
-    const lands = unattached.filter(view => view.cardKind === 'land');
-    // Creatures first, then other permanents, in one row toward the middle.
-    const nonlands = [
-        ...unattached.filter(view => view.cardKind === 'creature'),
-        ...unattached.filter(view => !['creature', 'land'].includes(view.cardKind)),
+function layoutBoard(entry, board, width) {
+    const rows = pixiBoardRows(board);
+    const project = pixiBoardProjection(board.projection);
+    const viewsById = new Map(entry.permanentViews.map(view => [view.cardId, view]));
+    const groups = pixiPermanentGroups(entry.permanentViews.map(viewGroupCard), {
+        excludeIds: combatCardIds(),
+    })
+        .filter(group => !group.cards[0].attachedTo)
+        .map(group => ({ ...group, views: group.cards.map(card => viewsById.get(card.id)) }));
+    const commandGroups = (entry.zoneViews ?? []).map(view => ({ count: 1, views: [view] }));
+    const creatures = groups.filter(group => group.cards[0].kind === 'creature');
+    const back = [
+        ...commandGroups,
+        ...groups.filter(group => group.cards[0].kind === 'land'),
+        ...groups.filter(group => !['creature', 'land'].includes(group.cards[0].kind)),
     ];
-    layoutCardRow(lands, bands.lands, 20);
-    layoutCardRow(nonlands, bands.nonlands, 40);
+    const options = {
+        attacking: attackingCardIds(),
+        forward: entry.player.local ? -1 : 1,
+        gap: (board.creatureHeight < 90 ? 0.005 : 0.01) * width,
+    };
+    layoutGroupsRow(back, rows.lands, project, 20, options);
+    layoutGroupsRow(creatures, rows.creatures, project, 200, options);
     const verticalDirection = entry.player.local ? 1 : -1;
     for (const attachment of entry.permanentViews.filter(view => view.attachedTo)) {
-        const host = entry.permanentViews.find(view => view.cardId === attachment.attachedTo);
+        const host = viewsById.get(attachment.attachedTo);
+        attachment.visible = true;
         if (host) {
             placeLiveView(
                 attachment,
@@ -1861,87 +1989,104 @@ function layoutLivePlayerBoard(entry, bands) {
                 Math.max(1, host.restZIndex - 1),
             );
         } else {
-            placeLiveView(attachment, bands.centerX, (bands.nonlands.y0 + bands.nonlands.y1) / 2, 0, 0.5, 10);
+            const point = project((board.x0 + board.x1) / 2, (rows.creatures.y0 + rows.creatures.y1) / 2);
+            placeLiveView(attachment, point.x, point.y, 0, 0.5, 10);
         }
+        applyBadgeScale(attachment, attachment.restScale);
     }
-    layoutCardRow(entry.zoneViews, bands.zones, 150, {
-        align: 'start',
-        maxScale: 0.66,
-        rotationForView: zoneRotation,
+}
+
+function layoutLocalHand(views, hand, width, height) {
+    handViews = views;
+    const fan = pixiHandFanB({
+        bottom: height,
+        cardWidth: hand.cardWidth,
+        centerX: hand.centerX,
+        count: views.length,
+        maxWidth: width * 0.5,
+        spacing: hand.spacing,
+    });
+    const scale = hand.cardWidth / cardWidth;
+    views.forEach((view, index) => {
+        const slot = fan[index];
+        view.handIndex = index;
+        view.visible = handsVisible();
+        placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+        if (!view.hovered) view.hitArea = view.inLocalHand ? handSlotHitArea : cardHitArea;
     });
 }
 
-// How far an opponent badge reaches each side of its centre, name included.
-function opponentHudExtent() {
-    const hud = canvasHost.value?.parentElement
-        ?.querySelector('.pixi-player-hud:not(.pixi-player-hud-local)');
-    if (!hud) {
-        return { left: 85, right: 85 };
-    }
-    const box = hud.getBoundingClientRect();
-    const centerX = (box.left + box.right) / 2;
-    let left = box.left;
-    let right = box.right;
-    for (const element of hud.querySelectorAll('*')) {
-        const part = element.getBoundingClientRect();
-        if (part.width) {
-            left = Math.min(left, part.left);
-            right = Math.max(right, part.right);
-        }
-    }
-    return { left: centerX - left, right: right - centerX };
+// A spectator sees hands face up (when known), as small overlapping rows.
+function layoutSpectatorHand(views, hand) {
+    const row = pixiSpectatorHandRow({ ...hand, count: views.length });
+    const scale = hand.cardWidth / cardWidth;
+    views.forEach((view, index) => {
+        const slot = row[index];
+        view.handIndex = index;
+        view.visible = handsVisible();
+        view.hitArea = cardHitArea;
+        placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+    });
 }
 
-function tableReserves(height) {
-    const topbar = canvasHost.value?.parentElement?.querySelector('.pixi-game-topbar');
-    const stackPanel = canvasHost.value?.parentElement?.querySelector('.pixi-stack-panel');
-    // Before Vue has drawn the panel, reserve the width its CSS will give it.
-    const expectedWidth = sidePanelVisible.value
-        ? Math.min(256, Math.max(208, window.innerWidth * 0.17))
-        : displayStackItems.value.length ? 216 : 0;
-    const stackWidth = stackPanel?.getBoundingClientRect().width || expectedWidth;
-    return {
-        bottomReserve: Math.min(62, height * 0.08),
-        hudExtent: opponentHudExtent(),
-        rightReserve: stackWidth ? stackWidth + 12 : 0,
-        top: (topbar?.getBoundingClientRect().height || 48) + 8,
-    };
+function handsVisible() {
+    return viewMode.value === 'player' || handsShown.value;
 }
 
-function layoutLiveScene(width, height) {
+function layoutOpponentHand(views, hand) {
+    const fan = pixiOpponentHandFan({ backWidth: hand.backWidth, centerX: hand.centerX, count: views.length });
+    const scale = hand.backWidth / cardWidth;
+    views.forEach((view, index) => {
+        const slot = fan[index];
+        view.visible = handsVisible();
+        placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+    });
+}
+
+function drawerCoverWidth(width) {
+    return drawerVisible.value && drawerOpen.value ? Math.min(width * 0.22, 340) : 0;
+}
+
+function layoutScene() {
+    if (!app) {
+        return;
+    }
+    const { width, height } = app.screen;
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
-    const bands = pixiTableBands({
-        height,
-        opponentCount: opponents.length,
-        width,
-        ...tableReserves(height),
-    });
-    tableBands = bands;
+    const duel = spectatorDuel.value && opponents.length === 1;
+    const layout = duel
+        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, letterbox: letterboxOn.value, width })
+        : pixiTableLayout({
+            drawerWidth: drawerCoverWidth(width),
+            height,
+            opponentCount: opponents.length,
+            width,
+        });
+    tableLayout.value = layout;
+    livePlayerAnchors = new Map();
     if (localEntry) {
-        livePlayerAnchors.set(localEntry.player.id, {
-            x: bands.local.centerX,
-            y: (bands.local.field.y0 + bands.local.field.y1) / 2,
-        });
-        layoutLivePlayerBoard(localEntry, bands.local);
-        layoutLiveHand(localEntry.handViews, localEntry.player, bands.local.hand, width, height);
+        livePlayerAnchors.set(localEntry.player.id, layout.local.avatar);
+        layoutBoard(localEntry, layout.local.board, width);
+        if (duel) {
+            layoutSpectatorHand(localEntry.handViews, layout.local.hand);
+        } else {
+            layoutLocalHand(localEntry.handViews, layout.local.hand, width, height);
+        }
     }
-    opponents.forEach((entry, opponentIndex) => {
-        const opponentBands = bands.opponents[opponentIndex];
-        livePlayerAnchors.set(entry.player.id, {
-            x: opponentBands.centerX,
-            y: (opponentBands.field.y0 + opponentBands.field.y1) / 2,
-        });
-        layoutLivePlayerBoard(entry, opponentBands);
-        layoutLiveHand(entry.handViews, entry.player, opponentBands.hand, width, height);
+    opponents.forEach((entry, index) => {
+        const seat = layout.opponents[index];
+        livePlayerAnchors.set(entry.player.id, seat.avatar);
+        layoutBoard(entry, seat.board, width);
+        if (duel) {
+            layoutSpectatorHand(entry.handViews, seat.hand);
+        } else {
+            layoutOpponentHand(entry.handViews, seat.hand);
+        }
     });
-    tableGeometry.value = {
-        middleY: bands.middleY,
-        opponentCenters: Object.fromEntries(opponents.map((entry, index) => [
-            entry.player.id, bands.opponents[index].centerX,
-        ])),
-    };
     layoutLinkedExileViews();
+    drawTable(layout, height);
+    drawCombat();
 }
 
 function layoutLinkedExileViews() {
@@ -1971,91 +2116,82 @@ function layoutLinkedExileViews() {
         );
     }
 }
-
-function layoutScene() {
-    if (!app) {
-        return;
-    }
-    const { width, height } = app.screen;
-    if (props.scene) {
-        layoutLiveScene(width, height);
-        drawTableBands(width, height, tableBands);
-        drawCombatArrow();
-        return;
-    }
-    drawBackground(width, height);
-    const rowWidth = Math.max(360, width - 310);
-    layoutRow(opponentPermanentViews, width / 2, height * 0.33, rowWidth, width < 900 ? 0.62 : 0.72);
-    layoutRow(localPermanentViews, width / 2, height * 0.66, rowWidth, width < 900 ? 0.66 : 0.78);
-    layoutHand(width, height);
-    layoutOpponentHand(width);
-    drawCombatArrow();
+// A red (attack) or blue (block) glow around a card at its resting pose.
+function drawCardGlow(view, color) {
+    const halfWidth = (cardWidth * view.targetScale) / 2 + 3;
+    const halfHeight = (cardHeight * view.targetScale) / 2 + 3;
+    const cos = Math.cos(view.targetRotation);
+    const sin = Math.sin(view.targetRotation);
+    const corners = [[-halfWidth, -halfHeight], [halfWidth, -halfHeight], [halfWidth, halfHeight], [-halfWidth, halfHeight]]
+        .flatMap(([x, y]) => [view.targetX + x * cos - y * sin, view.targetY + x * sin + y * cos]);
+    combatLayer.lineStyle(12, color, 0.16);
+    combatLayer.drawPolygon(corners);
+    combatLayer.lineStyle(3, color, 0.95);
+    combatLayer.drawPolygon(corners);
 }
 
-function drawCombatArrow() {
+function viewHalfExtent(view) {
+    return ((view.tapped ? cardWidth : cardHeight) * view.targetScale) / 2;
+}
+
+function drawCombat() {
     combatLayer.clear();
-    if (props.scene?.combat?.length) {
-        const cardViews = new Map(
-            livePlayerViews.flatMap(entry => entry.permanentViews.map(view => [view.cardId, view])),
-        );
-        for (const link of props.scene.combat) {
-            const source = cardViews.get(link.sourceCardId);
-            const target = cardViews.get(link.targetCardId) ??
-                livePlayerAnchors.get(link.targetPlayerId);
-            if (!source || !target) {
-                continue;
-            }
-            const targetX = target.targetX ?? target.x;
-            const targetY = target.targetY ?? target.y;
-            const color = link.kind === 'block' ? 0x2563eb : 0xdc2626;
-            combatLayer.lineStyle(5, color, 0.82);
-            combatLayer.moveTo(source.targetX, source.targetY);
-            combatLayer.bezierCurveTo(
-                source.targetX,
-                (source.targetY + targetY) / 2,
-                targetX,
-                (source.targetY + targetY) / 2,
-                targetX,
-                targetY,
-            );
-            combatLayer.beginFill(color, 0.9);
-            combatLayer.drawCircle(targetX, targetY, 7);
-            combatLayer.endFill();
-        }
+    const combat = activeScene.value.combat ?? [];
+    if (!combat.length) {
         return;
     }
-    if (!attackArrow) {
-        return;
-    }
-    const source = attackArrow.source;
-    const targetX = app.screen.width / 2;
-    const targetY = 105;
-    const alpha = 0.65 + arrowAlpha * 0.35;
-    combatLayer.lineStyle(5, 0xffc857, alpha);
-    combatLayer.moveTo(source.x, source.y - cardHeight * 0.33);
-    combatLayer.bezierCurveTo(
-        source.x + 30,
-        source.y - 100,
-        targetX - 45,
-        targetY + 70,
-        targetX,
-        targetY,
+    const cardViews = new Map(
+        livePlayerViews.flatMap(entry => entry.permanentViews.map(view => [view.cardId, view])),
     );
-    combatLayer.beginFill(0xffc857, alpha);
-    combatLayer.drawPolygon([
-        targetX,
-        targetY,
-        targetX - 12,
-        targetY + 22,
-        targetX + 13,
-        targetY + 18,
-    ]);
-    combatLayer.endFill();
+    for (const link of combat) {
+        const source = cardViews.get(link.sourceCardId);
+        if (!source) {
+            continue;
+        }
+        const color = link.kind === 'block' ? 0x4aa8ff : 0xe0543c;
+        drawCardGlow(source, color);
+        const targetCard = cardViews.get(link.targetCardId);
+        const anchor = livePlayerAnchors.get(link.targetPlayerId);
+        const to = targetCard ? { x: targetCard.targetX, y: targetCard.targetY } : anchor;
+        if (!to) {
+            continue;
+        }
+        const radius = targetCard ? viewHalfExtent(targetCard) / 1.64 : anchor.radius;
+        const upward = to.y < source.targetY;
+        const arrow = pixiAttackArrow({
+            bend: { x: 40, y: upward ? 20 : -20 },
+            from: { x: source.targetX, y: source.targetY + (upward ? -1 : 1) * viewHalfExtent(source) },
+            targetRadius: radius,
+            to,
+        });
+        combatLayer.lineStyle(4, color, 0.85);
+        for (const dash of pixiDashedQuadratic(arrow)) {
+            combatLayer.moveTo(dash[0].x, dash[0].y);
+            for (const point of dash.slice(1)) combatLayer.lineTo(point.x, point.y);
+        }
+        const size = 16;
+        const { angle, end } = arrow;
+        combatLayer.lineStyle(0);
+        combatLayer.beginFill(color, 0.92);
+        combatLayer.drawPolygon([
+            end.x + Math.cos(angle) * size * 0.6,
+            end.y + Math.sin(angle) * size * 0.6,
+            end.x + Math.cos(angle + 2.5) * size * 0.6,
+            end.y + Math.sin(angle + 2.5) * size * 0.6,
+            end.x + Math.cos(angle - 2.5) * size * 0.6,
+            end.y + Math.sin(angle - 2.5) * size * 0.6,
+        ]);
+        combatLayer.endFill();
+    }
 }
 
 function updateAnimations() {
     const easing = Math.min(1, 0.17 * app.ticker.deltaTime);
     for (const view of animatedViews) {
+        if (view.destroyed) {
+            animatedViews.delete(view);
+            continue;
+        }
         view.x += (view.targetX - view.x) * easing;
         view.y += (view.targetY - view.y) * easing;
         view.rotation += (view.targetRotation - view.rotation) * easing;
@@ -2072,12 +2208,23 @@ function updateAnimations() {
             animatedViews.delete(view);
         }
     }
+    // Hand hover: a fixed 180 ms ease-out on the card image only.
+    const now = performance.now();
+    for (const view of hoverTweens) {
+        if (view.destroyed || !view.visual || view.visual.destroyed) {
+            hoverTweens.delete(view);
+            continue;
+        }
+        const progress = Math.min(1, (now - view.hoverStart) / handHoverDurationMs);
+        const eased = 1 - (1 - progress) ** 3;
+        view.visual.y = view.hoverFrom.y + (view.hoverTo.y - view.hoverFrom.y) * eased;
+        view.visual.scale.set(view.hoverFrom.scale + (view.hoverTo.scale - view.hoverFrom.scale) * eased);
+        if (progress >= 1) {
+            hoverTweens.delete(view);
+        }
+    }
     const settled = visualSceneLatch.settle(animatedViews.size > 0);
     if (settled) emit('visual-settled', settled);
-    arrowAlpha = (Math.sin(performance.now() / 130) + 1) / 2;
-    if (attackArrow) {
-        drawCombatArrow();
-    }
     frameCounter += 1;
     elapsedFpsTime += app.ticker.deltaMS;
     if (elapsedFpsTime >= 500) {
@@ -2087,177 +2234,122 @@ function updateAnimations() {
     }
 }
 
-function delay(milliseconds) {
-    return new Promise(resolve => window.setTimeout(resolve, milliseconds));
+function seatCompact(player) {
+    return !player.local && multiOpponent.value;
 }
 
-function showDamage(amount) {
-    const damage = new Text(`-${amount}`, new TextStyle({
-        dropShadow: true,
-        dropShadowBlur: 8,
-        dropShadowColor: 0x000000,
-        fill: 0xffd166,
-        fontFamily: 'system-ui',
-        fontSize: 44,
-        fontWeight: '800',
-        stroke: 0x4a190b,
-        strokeThickness: 5,
-    }));
-    damage.anchor.set(0.5);
-    damage.position.set(app.screen.width / 2, 124);
-    effectLayer.addChild(damage);
-    let life = 0;
-    const animate = () => {
-        life += app.ticker.deltaMS;
-        damage.y -= app.ticker.deltaMS * 0.045;
-        damage.alpha = Math.max(0, 1 - life / 900);
-        damage.scale.set(1 + life / 1800);
-        if (life >= 900) {
-            app.ticker.remove(animate);
-            damage.destroy();
-        }
-    };
-    app.ticker.add(animate);
-}
-
-async function animateCombat() {
-    if (animating.value || !localPermanentViews[0]) {
-        return;
-    }
-    animating.value = true;
-    phase.value = 'combat';
-    status.value = 'Avatar Aang attaque Katara.';
-    const attacker = localPermanentViews[0];
-    const original = {
-        rotation: attacker.targetRotation,
-        scale: attacker.targetScale,
-        x: attacker.targetX,
-        y: attacker.targetY,
-    };
-    attacker.zIndex = 80;
-    targetView(attacker, original.x, original.y - 70, -0.03, original.scale * 1.08);
-    await delay(280);
-    attackArrow = { source: attacker };
-    await delay(620);
-    opponentLife.value = Math.max(0, opponentLife.value - 6);
-    showDamage(6);
-    status.value = '6 dégâts de commandant infligés.';
-    await delay(720);
-    attackArrow = null;
-    drawCombatArrow();
-    attacker.zIndex = 10;
-    targetView(attacker, original.x, original.y, original.rotation, original.scale);
-    await delay(320);
-    animating.value = false;
-}
-
-function drawCard() {
-    const model = {
-        accent: '#cba9ff',
-        art: ['#382559', '#8a63b8'],
-        name: `Oracle Insight ${handViews.length - 6}`,
-        rules: 'Scry 2, then draw a card.',
-        type: 'Instant',
-    };
-    const view = createCardView(model, { interactive: true });
-    view.handIndex = handViews.length;
-    view.position.set(app.screen.width - 90, app.screen.height / 2);
-    view.scale.set(0.5);
-    handLayer.addChild(view);
-    handViews.push(view);
-    layoutHand(app.screen.width, app.screen.height);
-    status.value = 'Carte piochée; la main se recompresse sans élargir le viewport.';
-}
-
-function createToken() {
-    const model = {
-        accent: '#ffb253',
-        art: ['#5c2d13', '#d37a29'],
-        name: `Warrior Token ${tokenViews.length + 1}`,
-        rules: 'Haste. Sacrifice at the next end step.',
-        stats: '1/1',
-        type: 'Token Creature — Warrior',
-    };
-    const view = createCardView(model);
-    view.scale.set(0.3);
-    view.position.set(app.screen.width / 2, app.screen.height / 2);
-    cardLayer.addChild(view);
-    tokenViews.push(view);
-    localPermanentViews.push(view);
-    layoutScene();
-    status.value = 'Token ajouté; les permanents se condensent dans la zone.';
-}
-
-function toggleStack() {
-    if (stackItems.value.length >= 3) {
-        stackItems.value = [];
-        status.value = 'Tous les éléments de la pile ont été passés.';
-        return;
-    }
-    stackItems.value = [
-        ...stackItems.value,
-        {
-            detail: 'Counter target spell',
-            id: `stack-${Date.now()}`,
-            name: 'Counterspell',
-            type: 'INSTANT',
-        },
-    ];
-    status.value = 'Une réponse a été ajoutée à la pile.';
-}
-
-function hudClasses(player, playerIndex) {
-    if (player.local) {
-        return {
-            'pixi-player-hud-local': true,
-            'pixi-player-hud-targetable': player.targetable,
-        };
-    }
-    const opponents = displayPlayers.value.filter(candidate => !candidate.local);
-    const opponentIndex = opponents.findIndex(candidate => candidate.id === player.id);
-    let position = 'top';
-    if (opponents.length === 2) {
-        position = opponentIndex === 0 ? 'top-left' : 'top-right';
-    } else if (opponents.length >= 3) {
-        position = ['left', 'top', 'right'][opponentIndex] ?? 'top';
-    }
+function seatClasses(player) {
     return {
-        [`pixi-player-hud-${position}`]: true,
-        'pixi-player-hud-opponent': opponents.length === 1,
-        'pixi-player-hud-targetable': player.targetable,
-        [`pixi-player-hud-seat-${playerIndex + 1}`]: true,
+        'pixi-player-hud-local': Boolean(player.local),
+        'pixi-player-hud-opponent': !player.local,
+        'pixi-player-hud-targetable': Boolean(player.targetable),
+        'pixi-seat-compact': seatCompact(player),
     };
 }
 
-function playerHudStyle(player, playerIndex) {
-    const centerX = tableGeometry.value?.opponentCenters?.[player.id];
-    // Live tables centre each opponent badge over that opponent's column.
+function seatAvatar(player) {
+    const layout = tableLayout.value;
+    if (!layout) return null;
+    if (player.id === localPlayer.value?.id) return layout.local.avatar;
+    const index = displayOpponents.value.findIndex(candidate => candidate.id === player.id);
+    return layout.opponents[index]?.avatar ?? null;
+}
+
+function seatStyle(player) {
+    const avatar = seatAvatar(player);
+    const index = allPlayers.value.indexOf(player);
     return {
-        '--pixi-player-accent': playerAccent(player, playerIndex),
-        ...(player.local || centerX === undefined ? {} : {
-            left: `${centerX}px`,
-            right: 'auto',
-            transform: 'translateX(-50%)',
-        }),
+        '--pixi-player-accent': playerAccent(player, index),
+        ...(avatar ? {
+            '--av': `${Math.round(avatar.radius * 2)}px`,
+            left: `${Math.round(avatar.x - avatar.radius)}px`,
+            top: `${Math.round(avatar.y - avatar.radius)}px`,
+        } : {}),
     };
 }
 
+function playerAvatarUrl(player) {
+    return pixiPlayerAvatarUrl(player);
+}
+
+function avatarStyle(player) {
+    const url = playerAvatarUrl(player);
+    return url ? { backgroundImage: `url("${url}")` } : {};
+}
+
+function playerInitial(player) {
+    return String(player?.name ?? '?').trim().charAt(0).toUpperCase() || '?';
+}
+
+function manaIcons(player) {
+    return pixiManaIcons(player?.mana ?? []);
+}
+
+function handCount(player) {
+    return Number(player?.handCount ?? player?.hand?.length ?? 0);
+}
+
+// Library, graveyard, exile (and a command zone holding cards) as seat chips.
+function zoneChips(player) {
+    const zones = player?.zones ?? [];
+    const order = seatCompact(player)
+        ? ['graveyard', 'exile', 'commandZone']
+        : ['library', 'graveyard', 'exile', 'commandZone'];
+    const shortLabels = {
+        commandZone: labels.value.commandShort,
+        exile: labels.value.exileShort,
+        graveyard: labels.value.graveyardShort,
+        library: labels.value.libraryShort,
+    };
+    return order.flatMap(id => {
+        const zone = zones.find(candidate => candidate.id === id);
+        if (!zone && id !== 'library') return [];
+        const cards = zone?.cards ?? [];
+        const count = Number(zone?.count ?? cards.length);
+        if (id === 'commandZone' && !count) return [];
+        const known = cards.some(card => !card.faceDown && (card.knownToViewer || card.actionable || card.targetable));
+        return [{
+            actionable: cards.some(card => card.actionable || card.targetable),
+            count,
+            id,
+            label: shortLabels[id],
+            openable: id === 'library' ? known : true,
+            zone: zone ?? { cards: [], count: 0, id },
+        }];
+    });
+}
+
+function playerById(id) {
+    return allPlayers.value.find(player => player.id === id) ?? null;
+}
+
+function zoneChipOpenable(chip) {
+    return chip.openable;
+}
+
+function isZoneOpen(player, zoneId) {
+    return inspectedZoneKey.value?.playerId === String(player.id) && inspectedZoneKey.value?.zoneId === zoneId;
+}
+
+function zoneTitle({ player, zone }) {
+    const name = labels.value.zoneNames[zone.id] ?? zone.id;
+    return player.local ? name : `${name} ${labels.value.zoneOf} ${player.name}`;
+}
+
+function zoneCardMatches(card) {
+    return zoneFilter.value === 'all' ||
+        pixiCardTypeCategory(card?.typeLine ?? card?.raw?.typeLine) === zoneFilter.value;
+}
 
 function playerAccent(player, playerIndex) {
     const colors = ['#2563eb', '#dc2626', '#16a34a', '#9333ea'];
     return player?.accent ?? colors[Math.max(0, playerIndex) % colors.length];
 }
-
-function knownZoneLabel(zoneId) {
-    return zoneId === 'graveyard' ? 'Cimetière' : zoneId === 'exile' ? 'Exil' : zoneId;
-}
-
 function permanentCount(player) {
     return Number(player?.battlefield?.length ?? 0);
 }
-
 async function openKnownZone(player, zone) {
-    if (!player || !zone || !['graveyard', 'exile'].includes(zone.id)) {
+    if (!player || !zone || !['graveyard', 'exile', 'library', 'commandZone'].includes(zone.id)) {
         return;
     }
     inspectedZoneKey.value = pixiToggledZoneKey(
@@ -2265,8 +2357,9 @@ async function openKnownZone(player, zone) {
         player.id,
         zone.id,
     );
+    zoneFilter.value = 'all';
     if (!inspectedZoneKey.value) {
-        emit('card-leave');
+        leaveCardHover();
         return;
     }
     await nextTick();
@@ -2274,8 +2367,9 @@ async function openKnownZone(player, zone) {
 }
 
 function closeKnownZone() {
+    if (!inspectedZoneKey.value) return;
     inspectedZoneKey.value = null;
-    emit('card-leave');
+    leaveCardHover();
 }
 
 function handleKnownZoneCardClick(card, player, zone) {
@@ -2285,7 +2379,6 @@ function handleKnownZoneCardClick(card, player, zone) {
         zone,
     });
 }
-
 function focusOpponent(playerId) {
     if (!opponentPlayers.value.some(player => player.id === playerId)) {
         return;
@@ -2300,7 +2393,6 @@ function focusOpponent(playerId) {
         }
     }, 8_000);
 }
-
 function focusAdjacentOpponent(direction) {
     const opponents = opponentPlayers.value;
     if (opponents.length === 0) {
@@ -2313,13 +2405,11 @@ function focusAdjacentOpponent(direction) {
     const nextIndex = (currentIndex + direction + opponents.length) % opponents.length;
     focusOpponent(opponents[nextIndex].id);
 }
-
 function beginMobilePlayerSwipe(event) {
     swipeStartX.value = mobileFocusEnabled.value
         ? event.changedTouches?.[0]?.clientX ?? null
         : null;
 }
-
 function endMobilePlayerSwipe(event) {
     if (swipeStartX.value === null || !mobileFocusEnabled.value) {
         return;
@@ -2331,28 +2421,43 @@ function endMobilePlayerSwipe(event) {
         focusAdjacentOpponent(deltaX < 0 ? 1 : -1);
     }
 }
-
 function updateCompactViewport() {
     compactViewport.value = window.innerWidth <= 700;
-    wideViewport.value = window.innerWidth >= 900;
 }
 
+function handleWindowKeydown(event) {
+    if (event.key === 'Escape') {
+        closeKnownZone();
+        settingsOpen.value = false;
+    }
+}
+
+function toggleDrawer() {
+    drawerOpen.value = !drawerOpen.value;
+}
+
+const matchWinsNeeded = computed(() => {
+    const needed = Number(props.scene?.match?.winsNeeded ?? 0);
+    return Number.isInteger(needed) && needed >= 2 ? needed : 0;
+});
+
+function matchWins(player) {
+    return Math.min(Math.max(Number(player?.matchWins) || 0, 0), matchWinsNeeded.value);
+}
+function matchScoreLabel(player) {
+    return `${labels.value.matchScore} : ${matchWins(player)}/${matchWinsNeeded.value}`;
+}
 function commanderDamageEntries(player) {
     return Array.isArray(player?.commanderDamage)
         ? player.commanderDamage.filter(damage => Number(damage?.amount) > 0)
         : [];
 }
-
 function commanderDamageStyle(damage) {
-    const ownerIndex = displayPlayers.value.findIndex(player => player.id === damage?.ownerId);
-    const owner = ownerIndex >= 0 ? displayPlayers.value[ownerIndex] : null;
+    const ownerIndex = allPlayers.value.findIndex(player => player.id === damage?.ownerId);
+    const owner = ownerIndex >= 0 ? allPlayers.value[ownerIndex] : null;
     return {
         color: playerAccent(owner, ownerIndex),
     };
-}
-
-function isPhaseMarkerActive(player, marker) {
-    return Boolean(player.active && marker.phases.includes(displayPhase.value));
 }
 
 function handlePlayerClick(player) {
@@ -2360,28 +2465,155 @@ function handlePlayerClick(player) {
         emit('player-click', player.raw ?? player);
     }
 }
-
 function handleStackClick(item) {
     if (!isLiveGame.value || item.targetable) {
         emit('stack-click', item.raw ?? item);
     }
 }
-
 function emitCardHover(card) {
     if (card) {
+        showPreview(card);
         emit('card-hover', { card: card.raw ?? card, player: null });
     }
 }
 
+function leaveCardHover() {
+    previewCard.value = null;
+    emit('card-leave');
+}
+
 watch(
-    () => [props.scene, focusedOpponentId.value, compactViewport.value],
+    () => [activeScene.value, focusedOpponentId.value, compactViewport.value],
     () => {
+        playCinematics(activeScene.value);
         if (app) {
             renderLiveScene();
         }
     },
     { deep: true, flush: 'post' },
 );
+
+watch([drawerOpen, letterboxOn, handsShown], () => layoutScene(), { flush: 'post' });
+
+// --- Spectator layers -----------------------------------------------------
+const px = value => `${Math.round(value)}px`;
+const scoreboard = computed(() => (spectatorDuel.value
+    ? pixiScoreboard(activeScene.value, { avatarUrl: pixiPlayerAvatarUrl, winsNeeded: matchWinsNeeded.value })
+    : null));
+const evaluation = computed(() => pixiEvaluation(activeScene.value, layers.value));
+const scoreboardStyle = computed(() => {
+    const geometry = tableLayout.value?.scoreboard;
+    return geometry ? {
+        '--sb-mid': px(geometry.midWidth),
+        '--sb-pad': px(geometry.pad),
+        '--sb-portrait': px(geometry.portrait * 2),
+        '--sb-side': px(geometry.sideWidth),
+        height: px(geometry.height),
+        left: px(geometry.x - geometry.midWidth / 2 - geometry.sideWidth),
+        top: px(geometry.top),
+    } : {};
+});
+const evaluationStyle = computed(() => {
+    const geometry = tableLayout.value?.evaluation;
+    return geometry ? { left: px(geometry.x - geometry.width / 2), top: px(geometry.top), width: px(geometry.width) } : {};
+});
+const spectatorHandLabels = computed(() => {
+    const layout = tableLayout.value;
+    if (!spectatorDuel.value || !handsShown.value || !layout?.scoreboard) return [];
+    const { a, b } = pixiSpectatorSeats(allPlayers.value);
+    return [[a, layout.local.hand], [b, layout.opponents[0]?.hand]].flatMap(([player, hand]) => {
+        if (!player || !hand || !(player.hand ?? []).length) return [];
+        const cardHeightPx = hand.cardWidth * (88 / 63);
+        return [{
+            id: player.id,
+            style: { left: px(hand.x), top: px(hand.bottom - cardHeightPx - 18) },
+            text: `${labels.value.handOf} ${player.name}`,
+        }];
+    });
+});
+function sideColor(side) {
+    return side === 'a' ? 'var(--seat-a)' : side === 'b' ? 'var(--seat-b)' : 'var(--gold)';
+}
+function toggleSpectatorHands() {
+    spectatorHandsChoice.value = !handsShown.value;
+}
+function toggleCinema() {
+    cinemaChoice.value = !letterboxOn.value;
+}
+
+let previousEventScene = activeScene.value;
+let cinematicSerial = 0;
+let cameraKey = 0;
+const cinematicTimers = new Set();
+function cinematicLater(callback, delay) {
+    const timer = window.setTimeout(() => {
+        cinematicTimers.delete(timer);
+        callback();
+    }, delay);
+    cinematicTimers.add(timer);
+}
+function permanentRestPosition(cardId) {
+    for (const entry of livePlayerViews) {
+        const view = entry.permanentViews.find(candidate => candidate.cardId === cardId);
+        if (view && view.restX !== undefined) return { x: view.restX, y: view.restY };
+    }
+    return null;
+}
+function addFloat(cardId, text, kind) {
+    const position = permanentRestPosition(cardId);
+    if (!position) return;
+    const item = { id: (cinematicSerial += 1), kind, text, x: position.x, y: position.y };
+    floats.value = [...floats.value, item];
+    cinematicLater(() => {
+        floats.value = floats.value.filter(entry => entry.id !== item.id);
+    }, 1500);
+}
+const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+
+// Spotlight, lower third, camera emphasis and floating numbers, all read
+// from what the engine's projection changed between two displayed scenes.
+function playCinematics(scene) {
+    const previous = previousEventScene;
+    previousEventScene = scene;
+    if (!layers.value.cinematic || previous === scene) return;
+    const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
+    const key = (cinematicSerial += 1);
+    if (events.spotlight) {
+        spotlight.value = { ...events.spotlight, key };
+        cinematicLater(() => {
+            if (spotlight.value?.key === key) spotlight.value = null;
+        }, 1900);
+    }
+    if (events.caption) {
+        caption.value = { ...events.caption, key };
+        cinematicLater(() => {
+            if (caption.value?.key === key) caption.value = null;
+        }, 2800);
+    }
+    const side = events.spotlight?.side ?? events.attack?.side ?? '';
+    if (side) {
+        cameraSide.value = side;
+        cameraKey = key;
+        cinematicLater(() => {
+            if (cameraKey === key) cameraSide.value = '';
+        }, 2600);
+    }
+    for (const delta of events.lifeDeltas) {
+        lifeHits.value = { ...lifeHits.value, [delta.side]: { delta: delta.delta, key } };
+        cinematicLater(() => {
+            if (lifeHits.value[delta.side]?.key === key) {
+                const { [delta.side]: _, ...rest } = lifeHits.value;
+                lifeHits.value = rest;
+            }
+        }, 1400);
+    }
+    for (const delta of events.statDeltas) {
+        addFloat(delta.cardId, `${signed(delta.power)}/${signed(delta.toughness)}`, delta.power + delta.toughness >= 0 ? 'buff' : 'damage');
+    }
+    for (const exiled of events.exiled) {
+        addFloat(exiled.cardId, labels.value.zoneNames.exile, 'exile');
+    }
+}
 
 watch(
     () => opponentPlayers.value.find(player => player.active)?.id ?? '',
@@ -2407,11 +2639,9 @@ function toggleAutoPass() {
     arenaAutoPass.value = !arenaAutoPass.value;
     emit('toggle-priority', { arenaAutoPass: arenaAutoPass.value });
 }
-
 function autoPassOptions() {
     return { enabled: isLiveGame.value && arenaAutoPass.value, stops: props.priorityStops };
 }
-
 // Send one pass per priority window; wait a beat so a stale scene that the
 // host replaces right away is not passed.
 watch(
@@ -2441,17 +2671,8 @@ watch(
 onMounted(async () => {
     await nextTick();
     emit('controls-ready', extensionControls.value);
-    if (typeof ResizeObserver !== 'undefined') {
-        toolbarObserver = new ResizeObserver(() => {
-            const height = extensionControls.value?.childElementCount
-                ? Math.ceil(toolbarElement.value?.getBoundingClientRect().height ?? 0) : 0;
-            if (toolbarHeight.value === height) return;
-            toolbarHeight.value = height;
-            void nextTick(() => app?.resize());
-        });
-        toolbarObserver.observe(toolbarElement.value);
-    }
     window.addEventListener('resize', updateCompactViewport);
+    window.addEventListener('keydown', handleWindowKeydown);
     updateCompactViewport();
     if (import.meta.env.MODE === 'test') {
         return;
@@ -2474,11 +2695,13 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     window.clearTimeout(autoPassTimer);
-    toolbarObserver?.disconnect();
+    for (const timer of cinematicTimers) window.clearTimeout(timer);
+    cinematicTimers.clear();
     visualSceneLatch.cancel();
     emit('controls-ready', null);
     emit('decision-host-ready', null);
     window.removeEventListener('resize', updateCompactViewport);
+    window.removeEventListener('keydown', handleWindowKeydown);
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;
     disposed = true;
@@ -2496,1249 +2719,1298 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.pixi-counter-inspector {
-    position: absolute;
-    right: 0.75rem;
-    bottom: 4.5rem;
-    z-index: 25;
-    max-width: min(20rem, calc(100% - 1.5rem));
-    color: #ffe1a2;
-    background: rgb(35 27 16 / 97%);
-    border: 1px solid #c99748;
-    border-radius: 0.65rem;
-    box-shadow: 0 4px 20px #0005;
-    font: 600 0.8rem system-ui;
-}
-.pixi-counter-inspector summary { cursor: pointer; padding: 0.55rem 0.8rem; }
-.pixi-counter-inspector summary:focus-visible { outline: 2px solid #ffe1a2; outline-offset: 2px; }
-.pixi-counter-list { max-height: min(45vh, 22rem); overflow-y: auto; padding: 0 0.8rem 0.65rem; }
-.pixi-counter-list section + section { border-top: 1px solid #c9974866; padding-top: 0.55rem; }
-.pixi-counter-list strong, .pixi-counter-list small { display: block; overflow-wrap: anywhere; }
-.pixi-counter-list small { opacity: 0.8; font-weight: 400; }
-.pixi-counter-list dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 0.75rem; }
-.pixi-counter-list dt { overflow-wrap: anywhere; }
-.pixi-counter-list dd { margin: 0; font-variant-numeric: tabular-nums; }
-@media (max-width: 700px) {
-    .pixi-counter-inspector { bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
-}
-
+/* Direction B table (docs/design/table-b-mockup.html). Sizes follow the
+   table, not the window: the table is a size container, so 1cqh is 1% of
+   its height wherever a host mounts it. */
 .pixi-game-prototype {
-    background: #04100d;
-    border: 1px solid #1f5546;
-    border-radius: 0.8rem;
-    box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 35%);
-    color: #e9fff7;
-    height: calc(100vh - 7.2rem);
-    min-height: 650px;
-    overflow: hidden;
+    --gold: #c9a24a;
+    --gold-soft: #8d7434;
+    --ink: #ece6d6;
+    --muted: #9c968a;
+    --panel: rgb(16 19 24 / 88%);
+    --line: rgb(255 255 255 / 9%);
+    --prio: #4aa8ff;
+    --attack: #e0543c;
+    --seat-a: #e0703c;
+    --seat-b: #4aa8ff;
     position: relative;
+    container-type: size;
+    width: 100%;
+    height: 100%;
+    min-height: 32rem;
+    overflow: hidden;
+    color: var(--ink);
+    background: radial-gradient(ellipse 70% 60% at 50% 55%, #24303a 0%, #161d24 55%, #0b0e12 100%);
+    font: 14px/1.3 system-ui, "Segoe UI", sans-serif;
+    user-select: none;
 }
 
-.pixi-game-canvas,
-.pixi-game-canvas :deep(canvas) {
-    height: 100%;
-    inset: 0;
+.pixi-game-prototype::before {
+    content: "";
     position: absolute;
-    width: 100%;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse 85% 75% at 50% 50%, transparent 60%, rgb(0 0 0 / 55%) 100%);
+}
+
+.pixi-game-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
 }
 
 .pixi-game-canvas :deep(canvas) {
     display: block;
+    width: 100%;
+    height: 100%;
     touch-action: none;
 }
 
-.pixi-game-topbar {
-    align-items: center;
-    backdrop-filter: blur(16px);
-    background: linear-gradient(180deg, rgb(4 16 13 / 96%), rgb(4 16 13 / 62%));
-    border-bottom: 1px solid rgb(125 225 190 / 18%);
-    display: grid;
-    gap: 1rem;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    left: 0;
-    padding: 0.55rem 0.8rem;
+button {
+    font: inherit;
+}
+
+/* Brand and diagnostics: a quiet corner, top right. */
+.pixi-game-corner {
     position: absolute;
-    right: 0;
-    top: 0;
-    z-index: 20;
+    z-index: 4;
+    top: 1cqh;
+    right: 1cqw;
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    max-width: 40cqw;
+    color: var(--muted);
+    font-size: max(10px, 1.25cqh);
+    pointer-events: none;
 }
 
 .pixi-game-brand {
-    align-items: center;
-    color: #a9f5d9;
     display: flex;
-    font-size: 0.65rem;
-    font-weight: 800;
-    gap: 0.45rem;
-    letter-spacing: 0.12em;
+    align-items: center;
+    gap: .6cqh;
+    min-width: 0;
+}
+
+.pixi-game-brand-name {
+    color: var(--ink);
+    font-weight: 700;
+    letter-spacing: .04em;
+    white-space: nowrap;
 }
 
 .pixi-game-brand-logo {
-    display: block;
-    height: 2.2rem;
-    object-fit: contain;
-    width: auto;
+    height: 2.2cqh;
+    max-height: 22px;
 }
 
 .pixi-game-live-dot {
-    background: #62f6b9;
+    width: .8cqh;
+    height: .8cqh;
     border-radius: 50%;
-    box-shadow: 0 0 0.8rem #62f6b9;
-    height: 0.48rem;
-    width: 0.48rem;
+    background: #3fbf6f;
+    box-shadow: 0 0 .8cqh #3fbf6f;
 }
 
-.pixi-phase-track {
-    display: flex;
-    gap: 0.2rem;
-    justify-content: center;
-    min-width: 0;
-}
-
-.pixi-phase-track button {
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    color: #7fa99b;
-    cursor: pointer;
-    font-size: 0.6rem;
-    padding: 0.28rem 0.5rem;
-    transition: 140ms ease;
-    white-space: nowrap;
-}
-
-.pixi-phase-track button span {
-    margin-right: 0.2rem;
-}
-
-.pixi-phase-track button:hover,
-.pixi-phase-track button.active {
-    background: rgb(104 230 186 / 13%);
-    border-color: rgb(104 230 186 / 42%);
-    color: #c7ffec;
-}
-
-.pixi-phase-track button.active {
-    box-shadow: inset 0 0 1rem rgb(88 225 177 / 12%), 0 0 1rem rgb(88 225 177 / 10%);
-}
-
-.pixi-game-frame-rate {
-    color: #8bc8b4;
-    font-family: ui-monospace, monospace;
-    font-size: 0.62rem;
-}
-
-.pixi-player-hud {
-    align-items: center;
-    backdrop-filter: blur(12px);
-    background: rgb(7 24 20 / 86%);
-    border: 1px solid rgb(128 226 192 / 22%);
-    border-radius: 999px;
-    box-shadow: 0 0.7rem 2rem rgb(0 0 0 / 22%);
-    display: flex;
-    gap: 0.55rem;
-    padding: 0.35rem 0.42rem;
-    position: absolute;
-    z-index: 15;
-}
-
-.pixi-player-hud-opponent {
-    left: 1.2rem;
-    top: 4.4rem;
-}
-
-.pixi-player-hud-local {
-    bottom: 1rem;
-    left: 1rem;
-}
-
-.pixi-player-avatar,
-.pixi-life-orb {
-    align-items: center;
-    background: linear-gradient(135deg, #226a59, #102c26);
-    border: 1px solid #63cbae;
-    border-radius: 50%;
-    display: flex;
-    font-weight: 800;
-    height: 2.2rem;
-    justify-content: center;
-    width: 2.2rem;
-}
-
-.pixi-life-orb {
-    background: radial-gradient(circle at 35% 30%, #ffdf74, #8f3d1c 72%);
-    border-color: #ffd474;
-    box-shadow: 0 0 1rem rgb(255 177 77 / 25%);
-    margin-left: 0.2rem;
-}
-
-.pixi-life-orb.local {
-    background: radial-gradient(circle at 35% 30%, #baffdf, #166a55 72%);
-    border-color: #84edca;
-}
-
-.pixi-player-hud strong,
-.pixi-player-hud span {
-    display: block;
-}
-
-.pixi-player-hud strong {
-    font-size: 0.74rem;
-}
-
-.pixi-player-hud div > span {
-    color: #8cb5a7;
-    font-size: 0.58rem;
-}
-
-.pixi-mana-pool {
-    display: flex;
-    gap: 0.22rem;
-    margin-left: 0.5rem;
-}
-
-.pixi-mana-pool span {
-    border-radius: 999px;
-    color: #122018;
-    font-size: 0.58rem;
-    font-weight: 800;
-    padding: 0.18rem 0.32rem;
-}
-
-.mana-w { background: #fff2c9; }
-.mana-u { background: #8ed5ff; }
-.mana-r { background: #ff9f75; }
-
-.pixi-stack-panel {
-    backdrop-filter: blur(14px);
-    background: rgb(4 15 13 / 82%);
-    border: 1px solid rgb(133 225 194 / 20%);
-    border-radius: 0.65rem;
-    box-shadow: 0 0.8rem 2.2rem rgb(0 0 0 / 28%);
-    /* Explicit: a host's global `aside` rules must not reflow the stack. */
-    display: block;
-    max-height: 48%;
+.pixi-game-subtitle {
     overflow: hidden;
-    padding: 0.45rem;
-    position: absolute;
-    right: 0.8rem;
-    top: 4.3rem;
-    width: min(14rem, 22vw);
-    z-index: 14;
-}
-
-.pixi-panel-title {
-    color: #89cbb5;
-    display: flex;
-    font-size: 0.58rem;
-    font-weight: 800;
-    justify-content: space-between;
-    letter-spacing: 0.1em;
-    padding: 0.1rem 0.2rem 0.4rem;
-}
-
-.pixi-stack-item {
-    background: linear-gradient(135deg, rgb(25 58 49 / 96%), rgb(11 31 27 / 94%));
-    border: 1px solid rgb(137 221 193 / 19%);
-    border-left: 3px solid #e8b65f;
-    border-radius: 0.38rem;
-    display: grid;
-    gap: 0.08rem;
-    margin-top: 0.3rem;
-    padding: 0.38rem 0.45rem;
-    transform: translateX(calc(var(--stack-index) * -0.18rem));
-}
-
-.pixi-stack-type {
-    color: #eac376;
-    font-size: 0.48rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-}
-
-.pixi-stack-item strong { font-size: 0.65rem; }
-.pixi-stack-item small { color: #88ad9f; font-size: 0.53rem; }
-.pixi-stack-empty { color: #789b90; font-size: 0.6rem; padding: 0.55rem 0.2rem; }
-
-.pixi-game-controls {
-    align-items: center;
-    bottom: 1rem;
-    display: flex;
-    gap: 0.3rem;
-    justify-content: flex-end;
-    position: absolute;
-    right: 0.8rem;
-    z-index: 25;
-}
-
-.pixi-game-controls button {
-    backdrop-filter: blur(12px);
-    background: rgb(12 35 29 / 90%);
-    border: 1px solid rgb(119 222 187 / 28%);
-    border-radius: 999px;
-    color: #c9f8e8;
-    cursor: pointer;
-    font-size: 0.61rem;
-    font-weight: 700;
-    padding: 0.42rem 0.62rem;
-}
-
-.pixi-game-controls button:hover,
-.pixi-game-controls button.primary {
-    background: linear-gradient(135deg, #2b8c70, #155744);
-    border-color: #7de1bf;
-}
-
-.pixi-game-controls button:disabled { cursor: wait; opacity: 0.65; }
-
-/* Fixed-size slots: labels and optional buttons never move the primary action. */
-.pixi-game-controls .pixi-control-slot {
-    box-sizing: border-box;
-    flex: 0 0 auto;
-    overflow: hidden;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    width: 7.6rem;
-}
-
-.pixi-game-controls .pixi-control-primary { width: 10.5rem; }
-.pixi-game-controls .pixi-control-placeholder { display: block; visibility: hidden; }
-
-.pixi-replay-label {
-    color: #f4eadb;
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.pixi-game-hint {
-    background: rgb(3 13 11 / 76%);
-    border: 1px solid rgb(120 222 188 / 12%);
-    border-radius: 0.45rem;
-    bottom: 4.1rem;
-    display: grid;
-    gap: 0.12rem;
-    left: 1rem;
-    max-width: min(27rem, 45vw);
-    padding: 0.38rem 0.5rem;
-    position: absolute;
-    z-index: 12;
-}
-
-.pixi-game-hint strong { color: #d8fff1; font-size: 0.62rem; }
-.pixi-game-hint span { color: #739c8e; font-size: 0.53rem; }
-
-.pixi-zone-label {
-    color: rgb(151 220 197 / 42%);
-    font-size: 0.48rem;
-    font-weight: 800;
-    left: 50%;
-    letter-spacing: 0.18em;
-    pointer-events: none;
-    position: absolute;
-    transform: translateX(-50%);
-    z-index: 4;
-}
-
-.pixi-zone-label-opponent { top: 17%; }
-.pixi-zone-label-local { bottom: 27%; }
-
-/* Live tables put both labels in the gutter on the middle line. */
-.pixi-table-bands .pixi-zone-label {
-    bottom: auto;
-    left: 2rem;
-    transform: none;
-}
-.pixi-table-bands .pixi-zone-label-opponent { top: calc(var(--pixi-middle-y) - 13px); }
-.pixi-table-bands .pixi-zone-label-local { top: calc(var(--pixi-middle-y) + 2px); }
-
-@media (max-width: 900px) {
-    .pixi-game-prototype { min-height: 590px; }
-    .pixi-game-brand-logo { height: 1.7rem; }
-    .pixi-game-topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
-    .pixi-phase-track { justify-content: flex-start; overflow-x: auto; }
-    .pixi-phase-track button { font-size: 0; padding: 0.32rem 0.45rem; }
-    .pixi-phase-track button span { font-size: 0.7rem; margin: 0; }
-    .pixi-stack-panel { width: 10rem; }
-    .pixi-game-controls { flex-wrap: wrap; justify-content: flex-end; max-width: 14rem; }
-    .pixi-game-hint { display: none; }
-    .pixi-mana-pool { display: none; }
-}
-
-/* Full-viewport proposal: existing light UI language around the Pixi card scene. */
-.pixi-game-prototype {
-    background:
-        radial-gradient(circle at 12% 10%, rgb(125 47 54 / 7%), transparent 28rem),
-        radial-gradient(circle at 88% 8%, rgb(52 75 96 / 8%), transparent 30rem),
-        #f4f0ec;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    color: #101828;
-    height: 100dvh;
-    inset: 0;
-    min-height: 36rem;
-    position: fixed;
-    width: 100vw;
-    z-index: 5000;
-}
-
-.pixi-game-prototype.pixi-game-live {
-    z-index: 2000;
-}
-
-.pixi-game-topbar {
-    background:
-        linear-gradient(90deg, rgb(125 47 54 / 9%), transparent 32%),
-        rgb(255 253 251 / 96%);
-    border-bottom: 1px solid #d8cbc3;
-    box-shadow: 0 0.25rem 1rem rgb(16 24 40 / 8%);
-    grid-template-columns: auto 1fr auto;
-    min-height: 3rem;
-}
-
-.pixi-game-brand {
-    color: #202f3d;
-}
-
-.pixi-game-live-dot {
-    background: #7d2f36;
-    box-shadow: 0 0 0 0.22rem rgb(125 47 54 / 16%);
-}
-
-.pixi-game-mode {
-    color: #526575;
-    font-size: 0.66rem;
-    font-weight: 700;
-    justify-self: center;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.pixi-game-menu-actions {
-    align-items: center;
-    display: flex;
-    gap: 0.65rem;
-    /* Stay in the last column when the diagnostics column is hidden. */
-    grid-column: -2;
-    justify-self: end;
-}
-
-.pixi-game-frame-rate {
-    color: #667085;
-}
-
-.pixi-game-outcome {
-    animation: pixi-outcome-enter 240ms ease-out both;
-    background: rgb(255 253 251 / 96%);
-    border: 1px solid #9a8378;
-    border-radius: 6px;
-    box-shadow: 0 1rem 3rem rgb(16 24 40 / 22%);
-    display: grid;
-    gap: 0.35rem;
-    left: 50%;
-    max-width: min(22rem, calc(100vw - 2rem));
-    padding: 1.1rem 1.4rem;
-    position: absolute;
-    text-align: center;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: 100%;
-    z-index: 40;
-}
-
-.pixi-game-outcome span {
-    color: #7d2f36;
-    font-size: 0.62rem;
-    font-weight: 850;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.pixi-game-outcome strong {
-    color: #101828;
-    font: 500 1.7rem/1.1 Georgia, serif;
-}
-
-.pixi-game-outcome small {
-    color: #667085;
-    font-size: 0.72rem;
-}
-
-@keyframes pixi-outcome-enter {
-    from { opacity: 0; transform: translate(-50%, calc(-50% + 0.75rem)); }
-    to { opacity: 1; transform: translate(-50%, -50%); }
-}
-
-.pixi-return-menu {
-    background: #fffdfb;
-    border: 1px solid #9a8378;
-    border-radius: 0.38rem;
-    color: #344054;
-    cursor: pointer;
-    font-size: 0.68rem;
-    font-weight: 800;
-    padding: 0.38rem 0.62rem;
-}
-
-.pixi-return-menu:hover {
-    background: #f3e5e3;
-    border-color: #7d2f36;
-    color: #552027;
-}
-
-.pixi-player-hud {
-    align-items: center;
-    backdrop-filter: none;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    color: #101828;
-    gap: 0.6rem;
-    padding: 0;
-    text-align: left;
-}
-
-.pixi-player-hud:disabled {
-    cursor: default;
-    opacity: 1;
-}
-
-.pixi-player-hud-targetable {
-    cursor: crosshair;
-}
-
-.pixi-player-hud-targetable .pixi-life-orb {
-    box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgb(220 38 38 / 46%);
-}
-
-.pixi-player-hud-opponent {
-    left: 1.1rem;
-    top: 3.7rem;
-}
-
-.pixi-player-hud-top {
-    left: 50%;
-    top: 3.7rem;
-    transform: translateX(-50%);
-}
-
-.pixi-player-hud-top-left {
-    left: 30%;
-    top: 3.7rem;
-    transform: translateX(-50%);
-}
-
-.pixi-player-hud-top-right {
-    right: 30%;
-    top: 3.7rem;
-    transform: translateX(50%);
-}
-
-.pixi-player-hud-left {
-    left: 27%;
-    top: 3.7rem;
-    transform: translateX(-50%);
-}
-
-.pixi-player-hud-right {
-    left: 73%;
-    right: auto;
-    top: 3.7rem;
-    transform: translateX(-50%);
-}
-
-.pixi-player-hud-local {
-    bottom: 0.75rem;
-    left: 1rem;
-    transform: none;
-}
-
-.pixi-player-identity {
-    background: rgb(255 255 255 / 94%);
-    border: 1px solid color-mix(in srgb, var(--pixi-player-accent) 52%, #d0d5dd);
-    border-radius: 0.45rem;
-    box-shadow: 0 0.35rem 1rem rgb(16 24 40 / 12%);
-    min-width: 7.5rem;
-    padding: 0.35rem 0.5rem;
-}
-
-.pixi-player-identity strong,
-.pixi-player-identity > span {
-    display: block;
-}
-
-.pixi-player-identity > .pixi-commander-damage {
-    font-size: 0.62rem;
-    font-weight: 800;
-}
-
-.pixi-player-hud strong {
-    color: #101828;
-}
-
-.pixi-player-hud div > span {
-    color: #667085;
-}
-
-.pixi-turn-hud {
-    height: 3rem;
-    position: relative;
-    width: 8.5rem;
-}
-
-.pixi-phase-orbit {
-    inset: 0;
-    position: absolute;
-}
-
-.pixi-phase-orbit::before {
-    border-color: color-mix(in srgb, var(--pixi-player-accent) 34%, transparent);
-    content: "";
-    height: 1.9rem;
-    left: 0.7rem;
-    position: absolute;
-    width: 7.1rem;
-}
-
-.pixi-turn-hud-bottom .pixi-phase-orbit::before {
-    border-radius: 50% 50% 0 0;
-    border-top-style: solid;
-    border-top-width: 1px;
-    bottom: 0.18rem;
-}
-
-.pixi-turn-hud-top .pixi-phase-orbit::before {
-    border-bottom-style: solid;
-    border-bottom-width: 1px;
-    border-radius: 0 0 50% 50%;
-    top: 0.18rem;
-}
-
-.pixi-phase-marker {
-    align-items: center;
-    background: #fff;
-    border: 1px solid color-mix(in srgb, var(--pixi-player-accent) 52%, #d0d5dd);
-    border-radius: 999px;
-    color: var(--pixi-player-accent);
-    cursor: pointer;
-    display: inline-flex;
-    height: 1.05rem;
-    justify-content: center;
-    padding: 0;
-    position: absolute;
-    width: 1.05rem;
-    z-index: 1;
-}
-
-.pixi-phase-marker.active {
-    background: var(--pixi-player-accent);
-    border-color: var(--pixi-player-accent);
-    box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in srgb, var(--pixi-player-accent) 34%, transparent);
-    color: #fff;
-    z-index: 3;
-}
-
-.pixi-phase-marker[data-phase-key="main"],
-.pixi-phase-marker[data-phase-key="main2"] {
-    height: 1.35rem;
-    width: 1.35rem;
-}
-
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="untap"] { bottom: 0; left: 0.12rem; }
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="main"] { bottom: 0.52rem; left: 1.28rem; }
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="combat"] { bottom: 1.78rem; left: 2.72rem; }
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="blockers"] { bottom: 1.78rem; right: 2.72rem; }
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="main2"] { bottom: 0.52rem; right: 1.28rem; }
-.pixi-turn-hud-bottom .pixi-phase-marker[data-phase-key="end"] { bottom: 0; right: 0.12rem; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="untap"] { left: 0.12rem; top: 0; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="main"] { left: 1.28rem; top: 0.52rem; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="combat"] { left: 2.72rem; top: 1.78rem; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="blockers"] { right: 2.72rem; top: 1.78rem; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="main2"] { right: 1.28rem; top: 0.52rem; }
-.pixi-turn-hud-top .pixi-phase-marker[data-phase-key="end"] { right: 0.12rem; top: 0; }
-
-.pixi-life-orb,
-.pixi-life-orb.local {
-    background: #101828;
-    border: 2px solid var(--pixi-player-accent);
-    box-shadow: 0 0 0 2px #fff;
-    color: #fff;
-    font-size: 0.78rem;
-    height: 1.7rem;
-    left: 50%;
-    margin: 0;
-    min-width: 1.7rem;
-    position: absolute;
-    transform: translateX(-50%);
-    width: auto;
-    z-index: 4;
-}
-
-.pixi-player-hud {
-    height: 3rem;
-    justify-content: center;
-    width: 8.5rem;
-}
-
-.pixi-player-hud .pixi-player-identity {
-    position: absolute;
-    right: calc(100% + 0.45rem);
-    top: 50%;
-    transform: translateY(-50%);
-}
-
-.pixi-player-hud-local .pixi-player-identity {
-    left: calc(100% + 0.45rem);
-    right: auto;
-}
-
-.pixi-turn-hud-bottom .pixi-life-orb { bottom: 0; }
-.pixi-turn-hud-top .pixi-life-orb { top: 0; }
-
-.pixi-mana-pool {
-    align-items: center;
-    background: rgb(15 23 42 / 90%);
-    border: 1px solid rgb(255 255 255 / 40%);
-    border-radius: 999px;
-    box-shadow: 0 2px 7px rgb(15 23 42 / 28%);
-    display: flex;
-    gap: 0.26rem;
-    left: 50%;
-    margin: 0;
-    padding: 0.18rem 0.3rem;
-    position: absolute;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 5;
-}
-
-.pixi-mana-pool span {
-    align-items: center;
-    color: #fff;
-    display: inline-flex;
-    font-size: 0.66rem;
-    font-weight: 800;
-    gap: 0.1rem;
-    padding: 0;
-}
-
-.pixi-mana-pool .ms {
-    font-size: 0.88rem;
-}
-
-.pixi-stack-panel {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    max-height: 92vh;
-    overflow: visible;
-    padding: 0;
-    right: 0.55rem;
-    top: 50%;
-    transform: translateY(-50%);
-    width: clamp(10.5rem, 14vw, 13.5rem);
-}
-
-.pixi-panel-title {
-    align-items: flex-end;
-    background: rgb(255 255 255 / 96%);
-    border: 1px solid #98a2b3;
-    border-radius: 0.3rem;
-    box-shadow: 0 0.35rem 1rem rgb(16 24 40 / 16%);
-    color: #101828;
-    flex-direction: column;
-    letter-spacing: normal;
-    padding: 0.28rem 0.38rem;
-}
-
-.pixi-panel-title strong {
-    align-self: flex-start;
-    font-size: 0.75rem;
-}
-
-.pixi-panel-title span {
-    color: #667085;
-    font-size: 0.58rem;
-}
-
-.pixi-stack-card-fan {
-    height: calc(18rem + (var(--stack-count) - 1) * 2rem);
-    margin-top: 0.35rem;
-    position: relative;
-}
-
-.pixi-stack-item {
-    background: #fff;
-    border: 2px solid #667085;
-    border-left-width: 2px;
-    border-radius: 0.48rem;
-    box-shadow: 0 0.55rem 1.25rem rgb(16 24 40 / 22%);
-    display: block;
-    height: 18rem;
-    left: 0;
-    margin: 0;
-    overflow: hidden;
-    padding: 0;
-    position: absolute;
-    top: calc(var(--stack-index) * 2rem);
-    transform: none;
-    width: 100%;
-    text-align: left;
-}
-
-.pixi-stack-item.ability { border-color: #0e7490; }
-.pixi-stack-item.top { box-shadow: 0 0.8rem 1.6rem rgb(16 24 40 / 28%); }
-
-.pixi-stack-count {
-    position: absolute;
-    top: 0.3rem;
-    right: 0.3rem;
-    z-index: 1;
-    min-width: 1.8rem;
-    padding: 0.1rem 0.45rem;
-    border: 2px solid #facc15;
-    border-radius: 999px;
-    background: #101828;
-    color: #fff;
-    font-size: 0.85rem;
-    font-style: normal;
-    font-weight: 900;
-    text-align: center;
-}
-
-.pixi-stack-item > strong {
-    border-bottom: 1px solid #d0d5dd;
-    display: block;
-    font-size: 0.72rem;
-    height: 2rem;
-    overflow: hidden;
-    padding: 0.42rem 0.46rem;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.pixi-stack-art {
-    background:
-        radial-gradient(circle at 65% 35%, rgb(255 255 255 / 42%), transparent 28%),
-        linear-gradient(145deg, #173f72, #6ab0d8 58%, #d9b66a);
-    height: 10.4rem;
-    object-fit: cover;
-    width: 100%;
+.pixi-game-mode,
+.pixi-game-frame-rate {
+    white-space: nowrap;
+    opacity: .7;
 }
 
-.pixi-stack-item > span {
-    background: #ecfeff;
-    border: 1px solid #67e8f9;
-    border-radius: 0.22rem;
-    color: #155e75;
-    display: inline-block;
-    font-size: 0.55rem;
-    font-weight: 800;
-    margin: 0.38rem;
-    padding: 0.14rem 0.24rem;
-}
-
-.pixi-stack-item small {
-    color: #475467;
-    display: block;
-    font-size: 0.55rem;
-    line-height: 1.35;
-    padding: 0 0.38rem;
-}
-
-.pixi-game-controls button {
-    background: rgb(255 255 255 / 96%);
-    border-color: #98a2b3;
-    color: #344054;
-}
-
-.pixi-game-controls button:hover,
-.pixi-game-controls button.primary {
-    background: linear-gradient(145deg, #7d2f36, #552027);
-    border-color: #552027;
-    color: #fff;
-}
-
-.pixi-game-controls button.danger {
-    border-color: #b42318;
-    color: #b42318;
-}
-
-.pixi-game-controls button.pixi-auto-pass.active {
-    background: #ecfdf3;
-    border-color: #12b76a;
-    color: #027a48;
-}
-
-.pixi-game-hint {
-    background: rgb(255 255 255 / 94%);
-    border-color: #d0d5dd;
-    box-shadow: 0 0.35rem 1rem rgb(16 24 40 / 10%);
-    max-width: 17rem;
-}
-
-.pixi-game-hint strong { color: #101828; }
-.pixi-game-hint span { color: #667085; }
-.pixi-zone-label { color: rgb(71 84 103 / 46%); }
-
-@media (max-width: 900px) {
-    .pixi-game-prototype { min-height: 36rem; }
-    .pixi-game-mode { display: none; }
-    .pixi-game-topbar { grid-template-columns: 1fr auto; }
-    .pixi-player-identity { display: none; }
-    .pixi-stack-panel { width: clamp(8rem, 20vw, 10rem); }
-    .pixi-stack-card-fan { height: calc(14rem + (var(--stack-count) - 1) * 1.5rem); }
-    .pixi-stack-art { height: 7.6rem; }
-    .pixi-stack-item { height: 14rem; top: calc(var(--stack-index) * 1.5rem); }
-    .pixi-game-frame-rate { display: none; }
-    .pixi-game-controls { max-width: 10rem; }
-}
-
-.pixi-zone-inspector {
-    background: rgb(255 253 251 / 98%);
-    border: 1px solid #9a8378;
-    border-radius: 0.6rem;
-    box-shadow: 0 1.2rem 3.5rem rgb(16 24 40 / 28%);
-    color: #101828;
-    left: 50%;
-    max-height: min(42vh, 26rem);
-    max-width: min(52rem, calc(100vw - 2rem));
-    overflow: hidden;
-    position: absolute;
-    transform: translateX(-50%);
-    width: 100%;
-    z-index: 35;
-}
-
-.pixi-zone-inspector-local { top: 4rem; }
-.pixi-zone-inspector-opponent { bottom: 4.5rem; }
-
-.pixi-zone-inspector > header {
-    align-items: center;
-    border-bottom: 1px solid #d0d5dd;
-    display: flex;
-    justify-content: space-between;
-    padding: 0.65rem 0.75rem;
-}
-
-.pixi-zone-inspector > header div { display: grid; gap: 0.08rem; }
-.pixi-zone-inspector > header span { color: #667085; font-size: 0.62rem; }
-.pixi-zone-inspector > header strong { font-size: 0.85rem; }
-.pixi-zone-inspector > header button {
-    background: #fff;
-    border: 1px solid #98a2b3;
-    border-radius: 999px;
-    cursor: pointer;
-    font-size: 1.05rem;
-    height: 2rem;
-    width: 2rem;
-}
-
-.pixi-zone-inspector-grid {
-    display: grid;
-    gap: 0.65rem;
-    grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr));
-    max-height: calc(min(42vh, 26rem) - 4rem);
-    overflow: auto;
-    padding: 0.75rem;
-}
-
-.pixi-zone-inspector-grid > button {
-    background: #fff;
-    border: 2px solid #d0d5dd;
-    border-radius: 0.45rem;
-    color: #101828;
-    cursor: pointer;
-    display: grid;
-    gap: 0.25rem;
-    min-width: 0;
-    padding: 0.25rem;
-    text-align: left;
-}
-
-.pixi-zone-inspector-grid > button.linked { border-color: #0e7490; }
-.pixi-zone-inspector-grid img { aspect-ratio: 63 / 88; object-fit: cover; width: 100%; }
-.pixi-zone-inspector-grid span { font-size: 0.63rem; font-weight: 750; }
-.pixi-zone-inspector-grid small { color: #0e7490; font-size: 0.55rem; font-weight: 800; }
-
-.pixi-mobile-player-navigator { display: none; }
-
-@media (max-width: 700px) {
-    .pixi-game-mobile-focus .pixi-player-hud-top,
-    .pixi-game-mobile-focus .pixi-player-hud-opponent {
-        left: 50%;
-        right: auto;
-        top: 6.4rem;
-        transform: translateX(-50%);
-    }
-
-    .pixi-game-mobile-focus .pixi-player-identity {
-        display: block;
-        left: 50%;
-        min-width: 5.4rem;
-        padding: 0.24rem 0.35rem;
-        right: auto;
-        top: -0.8rem;
-        transform: translate(-50%, -100%);
-    }
-
-    .pixi-game-mobile-focus .pixi-player-hud-local .pixi-player-identity {
-        left: calc(100% + 0.25rem);
-        top: 50%;
-        transform: translateY(-50%);
-    }
-
-    .pixi-mobile-player-navigator {
-        align-items: center;
-        display: grid;
-        gap: 0.28rem;
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        left: 0.35rem;
-        position: absolute;
-        right: 0.35rem;
-        top: 3.35rem;
-        z-index: 24;
-    }
-
-    .pixi-mobile-player-navigator > button {
-        background: rgb(255 253 251 / 96%);
-        border: 1px solid #98a2b3;
-        border-radius: 999px;
-        color: #344054;
-        font-size: 1rem;
-        height: 1.85rem;
-        width: 1.85rem;
-    }
-
-    .pixi-mobile-player-summaries {
-        display: flex;
-        gap: 0.28rem;
-        justify-content: center;
-        min-width: 0;
-    }
-
-    .pixi-mobile-player-summaries button {
-        background: rgb(255 253 251 / 96%);
-        border: 1px solid var(--pixi-player-accent);
-        border-radius: 999px;
-        color: #344054;
-        display: grid;
-        max-width: 8rem;
-        min-width: 0;
-        padding: 0.22rem 0.5rem;
-        text-align: center;
-    }
-
-    .pixi-mobile-player-summaries span,
-    .pixi-mobile-player-summaries strong {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .pixi-mobile-player-summaries span { font-size: 0.48rem; }
-    .pixi-mobile-player-summaries strong { font-size: 0.55rem; }
-
-    .pixi-zone-inspector { max-height: min(44vh, 24rem); max-width: calc(100vw - 1rem); }
-    .pixi-zone-inspector-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        max-height: calc(min(44vh, 24rem) - 4rem);
-    }
-}
-/* Host applications can mount accessible controls in the existing bottom toolbar. */
-.pixi-game-canvas { height: calc(100% - var(--pixi-toolbar-height, 0px)); bottom: var(--pixi-toolbar-height, 0px); }
-.pixi-player-hud-local { bottom: calc(.55rem + var(--pixi-toolbar-height, 0px)); left:50%; transform:translateX(-50%); }
-.pixi-life-orb, .pixi-life-orb.local { width:2.35rem;min-width:2.35rem;height:2.35rem;font-size:1.02rem; }
-.pixi-player-hud-local .pixi-player-identity { max-width:min(28vw,14rem);min-width:0; }
-.pixi-player-hud-local .pixi-player-identity > span { font-size:.65rem; }
-.pixi-game-controls:has(.pixi-extension-controls:not(:empty)) .pixi-replay-label { display: none; }
-.pixi-extension-controls { display: flex; align-items: center; gap: .65rem; min-width: 0; flex-wrap: wrap; }
-.pixi-game-controls:has(.pixi-extension-controls:not(:empty)) {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    max-width: none;
-    min-height: 3.25rem;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    padding: .4rem .7rem;
-    box-sizing: border-box;
-    border-top: 1px solid #d0d5dd;
-    background: rgb(255 253 251 / 96%);
-}
-.pixi-extension-controls:not(:empty) { margin-right: auto; }
-/* Bottom-anchored overlays sit above the toolbar's measured (possibly wrapped) height. */
-.pixi-game-hint { bottom: max(4.1rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
-.pixi-counter-inspector,
-.pixi-zone-inspector-opponent { bottom: max(4.5rem, calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
-@media (max-width: 700px) {
-    .pixi-counter-inspector { bottom: max(calc(6rem + env(safe-area-inset-bottom, 0px)), calc(var(--pixi-toolbar-height, 0px) + .6rem)); }
-}
-@media (max-width: 600px) {
-    .pixi-game-controls:has(.pixi-extension-controls:not(:empty)) { gap: .35rem; padding: .35rem; }
-    .pixi-extension-controls:not(:empty) { flex: 1 1 100%; }
-}
-
-/* Turn and phase, in words, in the middle of the top bar. */
-.pixi-game-center {
-    align-items: center;
-    display: flex;
-    gap: 1rem;
-    justify-content: center;
-    min-width: 0;
-}
-
+/* Arena-like phase track: five icons on the left edge. */
 .pixi-turn-track {
-    align-items: center;
+    position: absolute;
+    z-index: 3;
+    left: 1.6cqw;
+    top: 50%;
     display: flex;
-    gap: 0.75rem;
-    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: .5cqh;
+    padding: 1cqh .6cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.2cqh;
+    background: var(--panel);
+    transform: translateY(-50%);
 }
 
 .pixi-turn-track > strong {
-    color: #101828;
-    font-size: 0.8rem;
-    white-space: nowrap;
+    margin-bottom: .4cqh;
+    color: var(--gold);
+    font-size: max(10px, 1.25cqh);
+    font-weight: 800;
 }
 
 .pixi-turn-track ol {
     display: flex;
-    gap: 0.25rem;
-    list-style: none;
+    flex-direction: column;
+    gap: .5cqh;
     margin: 0;
     padding: 0;
+    list-style: none;
 }
 
-.pixi-turn-track li {
+.pixi-phase-step {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 4.4cqh;
+    height: 4.4cqh;
+    border-radius: .9cqh;
+    color: #8a857a;
+    cursor: default;
+}
+
+.pixi-phase-step svg {
+    width: 2.6cqh;
+    height: 2.6cqh;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+}
+
+.pixi-phase-step.done { color: #4c4942; }
+
+.pixi-phase-step.now {
+    color: #241a06;
+    background: var(--gold);
+    box-shadow: 0 0 1.4cqh rgb(201 162 74 / 60%);
+}
+
+.pixi-phase-tip {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 1cqh);
+    padding: .3cqh .8cqh;
+    border: 1px solid var(--line);
+    border-radius: .6cqh;
+    background: #0d0f12;
+    color: var(--ink);
+    font-size: max(11px, 1.4cqh);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-.5cqh, -50%);
+    transition: opacity .12s, transform .12s;
+}
+
+.pixi-phase-step:hover .pixi-phase-tip,
+.pixi-phase-step.now .pixi-phase-tip {
+    opacity: 1;
+    transform: translate(0, -50%);
+}
+
+.pixi-phase-step.now .pixi-phase-tip { border-color: var(--gold-soft); }
+
+/* Player seats: round portrait, gold life medallion, name plate. */
+.pixi-player-hud {
+    --av: 9.5cqh;
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 1cqw;
+}
+
+.pixi-player-hud-local { left: 1.6cqw; bottom: 2.2cqh; z-index: 7; }
+.pixi-player-hud-opponent { left: 1.6cqw; top: 2.2cqh; }
+.pixi-seat-compact { --av: 6.4cqh; gap: .7cqw; }
+
+.pixi-avatar {
+    position: relative;
+    flex: none;
+    width: var(--av);
+    height: var(--av);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--pixi-player-accent, #445) 70%, white), var(--pixi-player-accent, #334) 70%);
+    background-position: center;
+    background-size: cover;
+    box-shadow: 0 0 0 .3cqh var(--gold-soft), 0 .8cqh 2cqh rgb(0 0 0 / 60%);
+    color: var(--ink);
+    cursor: default;
+}
+
+.pixi-avatar:not(:disabled) { cursor: pointer; }
+.pixi-avatar.turn { box-shadow: 0 0 0 .35cqh var(--gold), 0 0 3cqh rgb(201 162 74 / 60%); }
+
+.pixi-avatar.targetable {
+    box-shadow: 0 0 0 .4cqh #ff6b5a, 0 0 2.6cqh rgb(255 107 90 / 80%);
+    animation: pixi-target 1.2s ease-in-out infinite;
+}
+
+.pixi-avatar.attacked { box-shadow: 0 0 0 .35cqh var(--attack), 0 0 2.6cqh rgb(224 84 60 / 70%); }
+
+.pixi-avatar.attacked::before {
+    content: "";
+    position: absolute;
+    inset: -1.2cqh;
+    border: 2px dashed rgb(224 84 60 / 75%);
+    border-radius: 50%;
+    animation: pixi-spin 8s linear infinite;
+    pointer-events: none;
+}
+
+.pixi-avatar-initial {
+    font-size: calc(var(--av) * .42);
+    font-weight: 800;
+    text-shadow: 0 .2cqh .6cqh rgb(0 0 0 / 60%);
+}
+
+.pixi-life-orb {
+    position: absolute;
+    right: calc(var(--av) * -.14);
+    bottom: calc(var(--av) * -.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(var(--av) * .56);
+    height: calc(var(--av) * .56);
+    padding: 0 .4cqh;
+    border: .3cqh solid var(--gold);
     border-radius: 999px;
-    color: #667085;
-    font-size: 0.72rem;
-    padding: 0.28rem 0.6rem;
+    background: #0f1215;
+    color: var(--ink);
+    font-size: calc(var(--av) * .27);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+}
+
+.pixi-player-identity {
+    display: flex;
+    flex-direction: column;
+    gap: .5cqh;
+    min-width: 0;
+}
+
+.pixi-plate {
+    display: inline-flex;
+    align-items: center;
+    gap: 1cqh;
+    width: max-content;
+    max-width: 30cqw;
+    padding: .35cqh 1.2cqh;
+    border: 1px solid var(--line);
+    border-radius: 2cqh;
+    background: rgb(0 0 0 / 35%);
+    font-size: max(12px, 1.8cqh);
+    font-weight: 600;
+}
+
+.pixi-seat-compact .pixi-plate { font-size: max(11px, 1.5cqh); max-width: 14cqw; }
+
+.pixi-plate-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.pixi-turn-track li.active {
-    background: #7d2f36;
-    color: #fff;
+.pixi-plate.turn {
+    border-color: var(--gold);
+    background: linear-gradient(90deg, rgb(201 162 74 / 28%), rgb(201 162 74 / 6%));
+    box-shadow: 0 0 1.6cqh rgb(201 162 74 / 45%);
+}
+
+.pixi-plate.prio {
+    border-color: var(--prio);
+    box-shadow: 0 0 1.6cqh rgb(74 168 255 / 55%);
+    animation: pixi-pulse 1.6s ease-in-out infinite;
+}
+
+.pixi-tag {
+    padding: .1cqh .6cqh;
+    border-radius: .6cqh;
+    font-size: max(9px, 1.2cqh);
+    font-weight: 700;
+    letter-spacing: .06em;
+    white-space: nowrap;
+}
+
+.pixi-tag-turn { background: var(--gold); color: #241a06; }
+.pixi-tag-priority { background: var(--prio); color: #06223f; }
+
+.pixi-match-pips {
+    display: inline-flex;
+    gap: .5cqh;
+}
+
+.pixi-match-pips i {
+    width: 1.3cqh;
+    height: 1.3cqh;
+    border: .2cqh solid var(--gold);
+    border-radius: 50%;
+}
+
+.pixi-match-pips i.won { background: var(--gold); }
+
+.pixi-commander-damages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5cqh;
+    font-size: max(10px, 1.3cqh);
     font-weight: 700;
 }
 
-@media (max-width: 1100px) {
-    .pixi-turn-track li:not(.active) { display: none; }
+.pixi-commander-damage {
+    padding: .1cqh .6cqh;
+    border: 1px solid var(--line);
+    border-radius: .6cqh;
+    background: rgb(0 0 0 / 35%);
 }
 
-/* Never wrap the top bar: the opponent badges sit right under it. */
-.pixi-game-topbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+.pixi-mana-pool {
+    display: flex;
+    align-items: center;
+    gap: .5cqh;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
 }
 
-.pixi-game-center { overflow: hidden; }
+.pixi-mana-pool img {
+    width: 2.4cqh;
+    height: 2.4cqh;
+    filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%));
+}
 
-/* The host's subtitle (the matchup) shares the brand cell and gives way first. */
-.pixi-game-brand { min-width: 0; }
+.pixi-zone-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1cqh;
+    color: var(--muted);
+    font-size: max(10px, 1.45cqh);
+}
 
-.pixi-game-subtitle {
-    color: #475467;
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0;
-    max-width: clamp(8rem, 22vw, 24rem);
+.pixi-seat-compact .pixi-zone-chips { gap: .6cqh; font-size: max(10px, 1.3cqh); }
+
+.pixi-zone-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .4cqh;
+    padding: .15cqh .6cqh;
+    border: 1px solid var(--line);
+    border-radius: .6cqh;
+    background: rgb(0 0 0 / 35%);
+    color: inherit;
+    font-size: inherit;
+}
+
+.pixi-zone-chip b { color: var(--ink); }
+.pixi-zone-chip.z { cursor: pointer; transition: border-color .12s, color .12s; }
+.pixi-zone-chip.z:hover,
+.pixi-zone-chip.z:focus-visible,
+.pixi-zone-chip.open { border-color: var(--gold-soft); color: var(--ink); outline: none; }
+.pixi-zone-chip.actionable { border-color: #59b3ff; box-shadow: 0 0 .8cqh rgb(89 179 255 / 45%); }
+
+.pixi-hand-count {
+    position: absolute;
+    z-index: 3;
+    padding: 0 .7cqh;
+    border: 1px solid var(--line);
+    border-radius: 1cqh;
+    background: #0d0f12;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
+}
+
+/* The prompt pill between the two halves. */
+.pixi-prompt {
+    position: absolute;
+    z-index: 5;
+    top: 48.5%;
+    left: 50%;
+    max-width: 56cqw;
+    overflow: hidden;
+    padding: .6cqh 2cqh;
+    border: 1px solid var(--line);
+    border-radius: 2cqh;
+    background: var(--panel);
+    font-size: max(12px, 1.55cqh);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+
+.pixi-prompt strong { font-weight: 500; }
+.pixi-prompt-phase { color: var(--gold); font-weight: 700; }
+
+.pixi-game-outcome {
+    position: absolute;
+    z-index: 30;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    justify-items: center;
+    gap: .6cqh;
+    min-width: min(30rem, 80cqw);
+    padding: 3cqh 4cqw;
+    border: 1px solid var(--gold-soft);
+    border-radius: 2cqh;
+    background: rgb(12 14 18 / 92%);
+    box-shadow: 0 3cqh 6cqh rgb(0 0 0 / 70%), 0 0 4cqh rgb(201 162 74 / 25%);
+    text-align: center;
+    transform: translate(-50%, -50%);
+}
+
+.pixi-game-outcome span { color: var(--gold); font-size: max(11px, 1.4cqh); font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.pixi-game-outcome strong { font-size: max(22px, 4cqh); }
+.pixi-game-outcome small { color: var(--muted); font-size: max(12px, 1.5cqh); }
+
+/* Right drawer: stack and log, collapsible to its tab. */
+.pixi-drawer {
+    position: absolute;
+    z-index: 6;
+    top: 12cqh;
+    right: 0;
+    display: flex;
+    width: min(22cqw, 340px);
+    max-height: 62cqh;
+    border: 1px solid var(--line);
+    border-right: 0;
+    border-radius: 1.2cqh 0 0 1.2cqh;
+    background: var(--panel);
+    transition: transform .2s;
+}
+
+.pixi-drawer.closed { transform: translateX(calc(100% - 3.2cqh)); }
+
+.pixi-drawer-tab {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: .6cqh;
+    width: 3.2cqh;
+    padding: 1cqh 0;
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: max(10px, 1.3cqh);
+    writing-mode: vertical-rl;
+}
+
+.pixi-drawer-tab:hover { color: var(--ink); }
+
+.pixi-drawer-tab b {
+    padding: .3cqh 0;
+    border-radius: 1cqh;
+    background: var(--gold);
+    color: #241a06;
+    writing-mode: horizontal-tb;
+    min-width: 1.8cqh;
+    text-align: center;
+}
+
+.pixi-drawer-inner {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .6cqh;
+    min-width: 0;
+    padding: 1.2cqh 1cqw;
+    overflow: auto;
+}
+
+.pixi-panel-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .6cqh;
+    margin: .2cqh 0 .4cqh;
+}
+
+.pixi-panel-title strong {
+    color: var(--gold);
+    font-size: max(10px, 1.4cqh);
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.pixi-panel-title span { color: var(--muted); font-size: max(10px, 1.25cqh); }
+.pixi-stack-empty { margin: 0; color: var(--muted); font-size: max(11px, 1.35cqh); }
+
+.pixi-stack-card-fan {
+    display: flex;
+    flex-direction: column;
+    gap: .6cqh;
+}
+
+.pixi-stack-item {
+    display: flex;
+    align-items: center;
+    gap: 1cqh;
+    padding: .6cqh;
+    border: 1px solid transparent;
+    border-radius: .8cqh;
+    background: rgb(255 255 255 / 4%);
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+}
+
+.pixi-stack-item:hover { border-color: var(--gold-soft); }
+.pixi-stack-item.top { background: rgb(201 162 74 / 10%); }
+.pixi-stack-item.targetable { border-color: #ff6b5a; box-shadow: 0 0 1.2cqh rgb(255 107 90 / 50%); }
+
+.pixi-stack-art {
+    flex: none;
+    width: 4.2cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: .4cqh;
+    object-fit: cover;
+    box-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 55%);
+}
+
+.pixi-stack-text {
+    display: grid;
+    min-width: 0;
+    font-size: max(11px, 1.4cqh);
+}
+
+.pixi-stack-text strong,
+.pixi-stack-text span,
+.pixi-stack-text small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-@media (max-width: 700px) {
-    .pixi-game-subtitle { display: none; }
-}
-
-@media (max-width: 700px) {
-    .pixi-turn-track > strong { display: none; }
-}
-
-/* Fixed right column: the stack on top, the game log below. */
-.pixi-stack-panel.pixi-side-panel {
-    bottom: calc(var(--pixi-toolbar-height, 3.25rem) + 0.6rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    max-height: none;
-    overflow: hidden;
-    right: 0.55rem;
-    top: 3.6rem;
-    transform: none;
-    width: clamp(13rem, 17vw, 16rem);
-}
-
-.pixi-side-panel .pixi-stack-card-fan {
-    flex: 0 1 auto;
-    max-height: 55%;
-    overflow-x: hidden;
-    overflow-y: auto;
-}
-
-.pixi-side-panel .pixi-stack-empty {
-    color: #667085;
-    font-size: 0.72rem;
-    margin: 0;
-    padding: 0.2rem 0.4rem;
-}
-
-.pixi-game-log {
-    background: rgb(255 255 255 / 96%);
-    border: 1px solid #d0d5dd;
-    border-radius: 0.4rem;
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.pixi-game-log .pixi-panel-title {
-    border: 0;
-    border-bottom: 1px solid #eaecf0;
-    border-radius: 0.4rem 0.4rem 0 0;
-    box-shadow: none;
-}
+.pixi-stack-text span,
+.pixi-stack-text small { color: var(--muted); font-size: .88em; }
 
 .pixi-game-log ol {
-    color: #1d2433;
-    flex: 1 1 auto;
-    min-height: 0;
     display: flex;
     flex-direction: column;
-    font-size: 0.72rem;
-    gap: 0.35rem;
-    line-height: 1.4;
-    list-style: none;
+    gap: .5cqh;
+    max-height: 24cqh;
     margin: 0;
-    overflow-y: auto;
-    padding: 0.5rem 0.6rem;
+    padding: 0;
+    overflow: auto;
+    color: var(--muted);
+    font-size: max(11px, 1.35cqh);
+    list-style: none;
 }
 
-.pixi-game-log li span {
-    color: #8a8f99;
-    margin-right: 0.35rem;
-}
-
-.pixi-game-log-empty { color: #667085; }
-
-.pixi-decision-host {
-    flex: 0 0 auto;
-    max-height: 55%;
-    overflow-y: auto;
-}
-
+.pixi-game-log li span { margin-right: .4cqh; color: var(--gold-soft); font-weight: 700; }
 .pixi-decision-host:empty { display: none; }
 
-/* With the side column open, the counter inspector sits just left of it. */
-.pixi-game-prototype:has(.pixi-side-panel) .pixi-counter-inspector {
-    right: calc(clamp(13rem, 17vw, 16rem) + 1.1rem);
+/* Large hover preview of any card, left of the drawer. */
+.pixi-card-preview {
+    position: absolute;
+    z-index: 50;
+    top: 12cqh;
+    right: 2cqw;
+    width: min(32cqh, 24cqw);
+    pointer-events: none;
+    animation: pixi-fade-in .12s ease-out;
+}
+
+.pixi-drawer-open .pixi-card-preview { right: calc(min(22cqw, 340px) + 1.5cqw); }
+
+.pixi-card-preview img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    border-radius: 4.75% / 3.4%;
+    box-shadow: 0 2cqh 5cqh rgb(0 0 0 / 80%);
+    object-fit: cover;
+}
+
+/* Bottom right: the big contextual button, with small toggles above it. */
+.pixi-actions {
+    position: absolute;
+    z-index: 8;
+    right: 2cqw;
+    bottom: 4cqh;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1.2cqh;
+    max-width: 34cqw;
+}
+
+.pixi-extension-controls:empty { display: none; }
+
+.pixi-extension-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .8cqh;
+    padding: .6cqh 1cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.2cqh;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.35cqh);
+}
+
+.pixi-actions-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .8cqh;
+}
+
+.pixi-actions-secondary button,
+.pixi-settings-menu button {
+    padding: .9cqh 1.6cqh;
+    border: 1px solid var(--line);
+    border-radius: 2.2cqh;
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: max(11px, 1.5cqh);
+    white-space: nowrap;
+}
+
+.pixi-actions-secondary button:hover:not(:disabled),
+.pixi-settings-menu button:hover { border-color: var(--gold-soft); }
+.pixi-actions-secondary button.danger { border-color: var(--attack); color: #ffb3a8; }
+.pixi-actions-secondary button:disabled { cursor: not-allowed; opacity: .45; }
+
+.pixi-settings-menu {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .6cqh;
+    padding: .8cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.2cqh;
+    background: rgb(12 14 18 / 95%);
+}
+
+.pixi-settings-menu .pixi-auto-pass.active { border-color: var(--gold-soft); color: #f1d78d; }
+
+.pixi-control-primary {
+    min-width: 12rem;
+    padding: 1.6cqh 3.2cqh;
+    border: 0;
+    border-radius: 4cqh;
+    background: linear-gradient(#e7c66e, #b8892f);
+    box-shadow: 0 .8cqh 2cqh rgb(0 0 0 / 55%), inset 0 .2cqh 0 rgb(255 255 255 / 40%);
+    color: #2a1d05;
+    cursor: pointer;
+    font-size: max(14px, 2cqh);
+    font-weight: 800;
+}
+
+.pixi-control-primary:hover:not(:disabled) { filter: brightness(1.08); }
+.pixi-control-primary:disabled { cursor: not-allowed; filter: grayscale(.7) brightness(.7); }
+.pixi-control-placeholder { visibility: hidden; }
+
+.pixi-replay-label {
+    padding: .5cqh 1.2cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.6cqh;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: max(11px, 1.35cqh);
+}
+
+/* Graveyard / exile viewer. */
+.pixi-zone-viewer {
+    position: absolute;
+    z-index: 40;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(5 7 9 / 62%);
+    backdrop-filter: blur(2px);
+}
+
+.pixi-zone-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4cqh;
+    width: min(78cqw, 1100px);
+    max-height: 78cqh;
+    padding: 2cqh 2.2cqw;
+    border: 1px solid var(--line);
+    border-radius: 1.6cqh;
+    background: #12161b;
+    box-shadow: 0 3cqh 6cqh rgb(0 0 0 / 70%);
+    outline: none;
+}
+
+.pixi-zone-inspector > header {
+    display: flex;
+    align-items: center;
+    gap: 1.2cqw;
+}
+
+.pixi-zone-inspector h3 { margin: 0; font-size: max(15px, 2.2cqh); font-weight: 700; }
+.pixi-zone-count { color: var(--muted); font-size: max(12px, 1.6cqh); }
+
+.pixi-zone-close {
+    margin-left: auto;
+    padding: .5cqh 1.2cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.4cqh;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    font-size: max(12px, 1.5cqh);
+}
+
+.pixi-zone-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6cqh;
+}
+
+.pixi-zone-filters button {
+    padding: .35cqh 1cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.4cqh;
+    background: rgb(255 255 255 / 3%);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: max(11px, 1.4cqh);
+}
+
+.pixi-zone-filters button.on { border-color: var(--gold-soft); color: var(--ink); }
+
+.pixi-zone-inspector-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15cqh, 1fr));
+    gap: 1.4cqh;
+    padding: .6cqh;
+    overflow: auto;
+}
+
+.pixi-zone-inspector-grid > button {
+    position: relative;
+    display: grid;
+    gap: .4cqh;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    text-align: center;
+    transition: transform .12s, opacity .12s;
+}
+
+.pixi-zone-inspector-grid > button:hover { transform: translateY(-.6cqh); }
+.pixi-zone-inspector-grid > button.out { opacity: .25; }
+
+.pixi-zone-inspector-grid img {
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    border-radius: .55cqh;
+    box-shadow: 0 .6cqh 1.4cqh rgb(0 0 0 / 55%), 0 0 0 1px rgb(0 0 0 / 60%);
+    object-fit: cover;
+}
+
+.pixi-zone-inspector-grid > button.actionable img { box-shadow: 0 0 0 2px #59b3ff, 0 .6cqh 1.4cqh rgb(0 0 0 / 55%); }
+.pixi-zone-inspector-grid > button.targetable img { box-shadow: 0 0 0 3px #ff6b5a, 0 0 1.6cqh rgb(255 107 90 / 60%); }
+.pixi-zone-inspector-grid > button.linked img { box-shadow: 0 0 0 2px #0e7490; }
+.pixi-zone-inspector-grid span { overflow: hidden; font-size: max(10px, 1.3cqh); text-overflow: ellipsis; white-space: nowrap; }
+.pixi-zone-inspector-grid small { color: #5fc9dc; font-size: max(10px, 1.2cqh); font-weight: 800; }
+.pixi-zone-empty { grid-column: 1 / -1; padding: 3cqh 0; color: var(--muted); text-align: center; }
+.pixi-zone-hint { margin: 0; color: #6e6a62; font-size: max(10px, 1.3cqh); }
+
+/* Typed counters, readable with a keyboard or a touch. */
+.pixi-counter-inspector {
+    position: absolute;
+    z-index: 6;
+    top: 4cqh;
+    right: 1cqw;
+    max-width: min(18rem, 30cqw);
+    border: 1px solid var(--line);
+    border-radius: 1cqh;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.3cqh);
+}
+
+.pixi-drawer-open .pixi-counter-inspector { top: 76cqh; }
+.pixi-counter-inspector summary { padding: .55rem .8rem; cursor: pointer; }
+.pixi-counter-inspector summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pixi-counter-list { max-height: min(45cqh, 22rem); overflow-y: auto; padding: 0 .8rem .65rem; }
+.pixi-counter-list section + section { padding-top: .55rem; border-top: 1px solid var(--line); }
+.pixi-counter-list strong,
+.pixi-counter-list small { display: block; overflow-wrap: anywhere; }
+.pixi-counter-list small { color: var(--muted); }
+.pixi-counter-list dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; }
+.pixi-counter-list dt { overflow-wrap: anywhere; }
+.pixi-counter-list dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* "×N" on a stack row that groups identical objects. */
+.pixi-stack-count {
+    align-self: flex-start;
+    padding: 0 .5em;
+    border: 1px solid var(--gold);
+    border-radius: 999px;
+    color: var(--gold);
+    font-size: max(10px, 1.2cqh);
+    font-style: normal;
+    font-weight: 900;
+}
+
+.pixi-mobile-player-navigator { display: none; }
+
+@keyframes pixi-pulse { 50% { box-shadow: 0 0 .6cqh rgb(74 168 255 / 25%); } }
+@keyframes pixi-spin { to { transform: rotate(360deg); } }
+@keyframes pixi-target { 50% { box-shadow: 0 0 0 .4cqh #ff6b5a, 0 0 .8cqh rgb(255 107 90 / 40%); } }
+@keyframes pixi-fade-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .pixi-plate.prio,
+    .pixi-avatar.attacked::before,
+    .pixi-avatar.targetable { animation: none; }
+    .pixi-drawer { transition: none; }
+}
+
+/* Phones: one opponent at a time, smaller seats, the drawer as a tab. */
+@media (max-width: 700px) {
+    .pixi-game-corner { display: none; }
+    .pixi-plate { max-width: 44cqw; }
+    .pixi-player-hud-local .pixi-zone-chips { display: none; }
+    .pixi-actions { right: 2cqw; bottom: 2cqh; max-width: 60cqw; }
+    .pixi-control-primary { min-width: 0; padding: 1.2cqh 2.4cqh; }
+    .pixi-drawer { width: min(70cqw, 300px); }
+    .pixi-card-preview { width: 40cqw; right: 2cqw !important; }
+
+    .pixi-mobile-player-navigator {
+        position: absolute;
+        z-index: 7;
+        top: 46cqh;
+        left: 50%;
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        transform: translate(-50%, -50%);
+    }
+
+    .pixi-mobile-player-navigator > button,
+    .pixi-mobile-player-summaries button {
+        min-height: 2.25rem;
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        background: var(--panel);
+        color: var(--ink);
+    }
+
+    .pixi-mobile-player-summaries { display: flex; gap: .3rem; }
+    .pixi-mobile-player-summaries button { display: grid; padding: .2rem .6rem; font-size: .62rem; }
+    .pixi-game-mobile-focus .pixi-prompt { top: 52cqh; }
+}
+/* ---- Spectator view (docs/design/spectator-mockup.html) ---------------- */
+.pixi-view-spectator .pixi-game-canvas {
+    transition: transform .8s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Camera emphasis: lean gently toward the side that acts. */
+.pixi-game-canvas.pixi-camera-a {
+    transform: scale(1.035);
+    transform-origin: 50% 78%;
+}
+
+.pixi-game-canvas.pixi-camera-b {
+    transform: scale(1.035);
+    transform-origin: 50% 22%;
+}
+
+.pixi-scoreboard {
+    position: absolute;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: var(--sb-side) var(--sb-mid) var(--sb-side);
+    filter: drop-shadow(0 1cqh 2cqh rgb(0 0 0 / 60%));
+    transition: top .6s;
+}
+
+.pixi-sb-side {
+    display: flex;
+    align-items: center;
+    gap: 1cqw;
+    min-width: 0;
+    padding: 0 var(--sb-pad);
+    border: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.pixi-sb-a {
+    grid-row: 1;
+    grid-column: 1;
+    border-right: 0;
+    border-radius: 1.4cqh 0 0 1.4cqh;
+}
+
+.pixi-sb-b {
+    grid-row: 1;
+    grid-column: 3;
+    flex-direction: row-reverse;
+    border-left: 0;
+    border-radius: 0 1.4cqh 1.4cqh 0;
+    text-align: right;
+}
+
+.pixi-sb-a.active { box-shadow: inset .4cqh 0 0 var(--seat-a); }
+.pixi-sb-b.active { box-shadow: inset -.4cqh 0 0 var(--seat-b); }
+
+.pixi-sb-portrait {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--sb-portrait);
+    height: var(--sb-portrait);
+    border-radius: 50%;
+    background: #1b2027 center / cover;
+    font-weight: 800;
+}
+
+.pixi-sb-a .pixi-sb-portrait { box-shadow: 0 0 0 .3cqh var(--seat-a); }
+.pixi-sb-b .pixi-sb-portrait { box-shadow: 0 0 0 .3cqh var(--seat-b); }
+
+.pixi-sb-who {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .4cqh;
+    min-width: 0;
+}
+
+.pixi-sb-name {
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    overflow: hidden;
+    font-size: max(12px, 1.9cqh);
+    font-weight: 800;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+
+.pixi-sb-b .pixi-sb-name,
+.pixi-sb-b .pixi-sb-sub { flex-direction: row-reverse; }
+
+.pixi-sb-zone {
+    flex: none;
+    border: 1px solid var(--line);
+    border-radius: .8cqh;
+    padding: 0 .7cqh;
+    background: rgb(255 255 255 / 5%);
+    color: var(--muted);
+    font-size: inherit;
+    cursor: pointer;
+}
+
+.pixi-sb-zone b { color: var(--ink); }
+.pixi-sb-zone:hover,
+.pixi-sb-zone.open { border-color: var(--gold-soft); color: var(--gold); }
+
+.pixi-sb-sub {
+    display: flex;
+    gap: .8cqh;
+    align-items: center;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-sb-lifebar {
+    height: .8cqh;
+    overflow: hidden;
+    border-radius: .4cqh;
+    background: rgb(255 255 255 / 8%);
+}
+
+.pixi-sb-lifebar i {
+    display: block;
+    height: 100%;
+    transition: width .6s;
+}
+
+.pixi-sb-a .pixi-sb-lifebar i { background: linear-gradient(90deg, #9c3d1c, var(--seat-a)); }
+.pixi-sb-b .pixi-sb-lifebar i { margin-left: auto; background: linear-gradient(270deg, #1b4f86, var(--seat-b)); }
+
+.pixi-sb-life {
+    position: relative;
+    min-width: 6cqh;
+    font-size: max(20px, 4.2cqh);
+    font-weight: 900;
+    text-align: center;
+    transition: color .3s;
+}
+
+.pixi-sb-life.hit { color: #ff6b55; }
+.pixi-sb-life.heal { color: #8fe39a; }
+
+.pixi-sb-float {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    color: #ff6b55;
+    font-size: .8em;
+    font-style: normal;
+    text-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 80%);
+    animation: pixi-float-up 1.4s ease-out forwards;
+}
+
+.pixi-sb-life.heal .pixi-sb-float { color: #8fe39a; }
+
+.pixi-sb-mid {
+    grid-row: 1;
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: #0b0d10;
+    text-align: center;
+}
+
+.pixi-sb-turn {
+    color: var(--gold);
+    font-size: max(10px, 1.3cqh);
+    font-weight: 800;
+    letter-spacing: .1em;
+}
+
+.pixi-sb-phase {
+    margin-top: .3cqh;
+    font-size: max(11px, 1.6cqh);
+    font-weight: 700;
+}
+
+.pixi-evaluation {
+    position: absolute;
+    z-index: 20;
+    transition: top .6s;
+}
+
+.pixi-evaluation-bar {
+    display: flex;
+    height: 1cqh;
+    overflow: hidden;
+    border-radius: .5cqh;
+    background: var(--seat-b);
+}
+
+.pixi-evaluation-bar i {
+    display: block;
+    background: var(--seat-a);
+    transition: width 1s;
+}
+
+.pixi-evaluation-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: .4cqh;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
+}
+
+.pixi-evaluation-labels b { color: var(--ink); }
+
+.pixi-spectator-hand-label {
+    position: absolute;
+    z-index: 8;
+    color: var(--muted);
+    font-size: max(10px, 1.25cqh);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.pixi-spectator-duel .pixi-actions.pixi-spectator-controls {
+    right: auto;
+    bottom: 1.6cqh;
+    left: 50%;
+    z-index: 31;
+    flex-direction: row;
+    align-items: center;
+    max-width: 70cqw;
+    transform: translateX(-50%);
+}
+
+.pixi-actions.pixi-spectator-controls { flex-direction: row; align-items: center; }
+
+.pixi-spectator-toggle {
+    border: 1px solid var(--line);
+    border-radius: 2cqh;
+    padding: .7cqh 1.4cqh;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.45cqh);
+    cursor: pointer;
+}
+
+.pixi-spectator-toggle.on {
+    border-color: var(--gold-soft);
+    color: var(--gold);
+}
+
+.pixi-letterbox-bar {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 30;
+    height: 5.5cqh;
+    background: #000;
+    animation: pixi-fade-in .6s ease-out;
+    pointer-events: none;
+}
+
+.pixi-letterbox-bar.top { top: 0; }
+.pixi-letterbox-bar.bottom { bottom: 0; }
+
+.pixi-spotlight {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4cqw;
+    background: radial-gradient(circle at 50% 48%, rgb(0 0 0 / 15%) 0, rgb(0 0 0 / 78%) 55%);
+    animation: pixi-fade-in .35s ease-out;
+    pointer-events: none;
+}
+
+.pixi-spotlight-card {
+    width: 34cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: 1.6cqh;
+    box-shadow: 0 0 0 .3cqh var(--glow), 0 0 6cqh var(--glow), 0 3cqh 6cqh rgb(0 0 0 / 80%);
+    animation: pixi-spotlight-in .45s cubic-bezier(.2, 1.3, .4, 1);
+}
+
+.pixi-spotlight-arrow {
+    color: var(--glow);
+    font-size: 6cqh;
+    opacity: .9;
+}
+
+.pixi-spotlight-target {
+    width: 22cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: 1.2cqh;
+    box-shadow: 0 0 0 .3cqh #ff6b55, 0 2cqh 4cqh rgb(0 0 0 / 80%);
+    filter: saturate(.8);
+}
+
+.pixi-spotlight-target-player {
+    padding: 1.2cqh 2cqh;
+    border: .3cqh solid #ff6b55;
+    border-radius: 2cqh;
+    background: var(--panel);
+    font-size: 2.4cqh;
+    font-weight: 800;
+}
+
+.pixi-lower-third {
+    position: absolute;
+    bottom: 9cqh;
+    left: 50%;
+    z-index: 26;
+    display: flex;
+    align-items: stretch;
+    transform: translateX(-50%);
+    animation: pixi-lower-in .4s ease-out;
+}
+
+.pixi-letterbox .pixi-lower-third { bottom: 11cqh; }
+
+.pixi-lower-tag {
+    display: flex;
+    align-items: center;
+    padding: .9cqh 1.2cqw;
+    border-radius: 1cqh 0 0 1cqh;
+    background: var(--glow);
+    color: #1a1206;
+    font-size: max(11px, 1.5cqh);
+    font-weight: 900;
+    letter-spacing: .1em;
+}
+
+.pixi-lower-text {
+    padding: .9cqh 1.6cqw;
+    border: 1px solid var(--line);
+    border-left: 0;
+    border-radius: 0 1cqh 1cqh 0;
+    background: var(--panel);
+    font-size: max(13px, 2cqh);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pixi-float {
+    position: absolute;
+    z-index: 27;
+    color: #ff6b55;
+    font-size: max(18px, 4cqh);
+    font-weight: 900;
+    text-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 80%);
+    transform: translate(-50%, -50%);
+    animation: pixi-float-up 1.4s ease-out forwards;
+    pointer-events: none;
+}
+
+.pixi-float-buff { color: #8fe39a; }
+
+.pixi-float-exile {
+    padding: 1cqh 2cqh;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(255 255 255 / 85%) 0, rgb(255 255 255 / 0%) 70%);
+    color: #fff;
+    font-size: max(14px, 2.4cqh);
+}
+
+.pixi-commentator-slot {
+    position: absolute;
+    top: 22cqh;
+    left: 1.5cqw;
+    z-index: 22;
+    width: 21cqw;
+    max-width: 330px;
+}
+
+@keyframes pixi-float-up {
+    0% { opacity: 0; translate: 0 1cqh; scale: .6; }
+    20% { opacity: 1; translate: 0 -1cqh; scale: 1.15; }
+    100% { opacity: 0; translate: 0 -8cqh; scale: 1; }
+}
+
+@keyframes pixi-spotlight-in {
+    from { transform: scale(.7) translateY(4cqh); }
+}
+
+@keyframes pixi-lower-in {
+    from { opacity: 0; transform: translate(-50%, 3cqh); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pixi-game-canvas.pixi-camera-a,
+    .pixi-game-canvas.pixi-camera-b { transform: none; }
+    .pixi-spotlight-card,
+    .pixi-lower-third,
+    .pixi-float,
+    .pixi-sb-float { animation: none; }
 }
 </style>

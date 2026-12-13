@@ -149,6 +149,33 @@ test('spectator null sideboard slots keep their count without exposing cards or 
     expect(JSON.stringify(projection)).not.toContain('private.jpg');
 });
 
+test('projects the engine best-of-three score and hides it for a single game', () => {
+    const view = sessionView({
+        matchState: {
+            gameNumber: 2,
+            gamesToWin: 2,
+            phase: 'game',
+            winsByPlayerId: {'player-1': 1, 'player-2': 0},
+        },
+    });
+    const projection = projectGameSessionView(view);
+    expect(projection.match).toEqual({
+        gameNumber: 2,
+        phase: 'game',
+        winnerPlayerKey: null,
+        winsByPlayerKey: {'player-1': 1, 'player-2': 0},
+        winsNeeded: 2,
+    });
+    expect(projection.players[0].matchWins).toBe(1);
+
+    const single = projectGameSessionView(sessionView({
+        matchState: {gameNumber: 1, gamesToWin: 1, phase: 'game', winsByPlayerId: {'player-1': 0}},
+    }));
+    expect(single.match).toBeNull();
+    expect(single.players[0].matchWins).toBe(0);
+    expect(projectGameSessionView(sessionView()).match).toBeNull();
+});
+
 test('a hidden final zone slot does not present an earlier visible card as its top', () => {
     const view = sessionView({decision: null});
     view.state.players[0].sideboard = [view.state.players[0].hand[0], null];
@@ -2060,7 +2087,7 @@ describe('GameSessionClient', () => {
         expect(projected.players[0].zones.battlefield.lands[0].imageUrl).toBe('meadow-back.jpg');
     });
 
-    test('Feature: An animated land stays one permanent and exposes its current power/toughness.', () => {
+    test('Feature: An animated land stays one permanent and exposes the engine-sent power/toughness from the game state.', () => {
         const base = sessionView();
         const hall = {
             controller: 'player-1',
@@ -2083,6 +2110,9 @@ describe('GameSessionClient', () => {
         const projected = projectGameSessionView(sessionView({
             state: {
                 ...base.state,
+                calculatedStats: {
+                    'player-1:great-hall': { currentPower: 4, currentToughness: 5 },
+                },
                 players: [{
                     ...base.state.players[0],
                     battlefield: [hall],
@@ -2267,10 +2297,10 @@ describe('GameSessionClient', () => {
     });
 
     test.each([
-        [{ '+1/+1': 3 }, null, 7],
-        [{ '+1/+1': 3, '-1/-1': 2, charge: 8 }, null, 5],
+        [{ '+1/+1': 3 }, null, null],
+        [{ '+1/+1': 3, '-1/-1': 2, charge: 8 }, null, null],
         [{ '-1/-1': 3 }, { currentPower: 9, currentToughness: 9 }, 9],
-    ])('Feature: typed counters remain available without double-applying calculated stats (%j).', (counters, effectiveStats, expectedStat) => {
+    ])('Feature: counters are displayed as sent and never turned into power/toughness by the UI (%j).', (counters, effectiveStats, expectedStat) => {
         const base = sessionView();
         const alexios = {
             controller: 'player-2',
