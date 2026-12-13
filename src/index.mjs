@@ -6,6 +6,7 @@ export * from './helpers/PixiGameLayout.mjs';
 export * from './helpers/PixiLabels.mjs';
 export * from './helpers/PixiPriorityStops.mjs';
 export * from './helpers/PixiTableLayout.mjs';
+export * from './helpers/PixiTableModes.mjs';
 export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/ReplayDelta.mjs';
 export * from './shared/PixiReplayV2Element.mjs';

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette vue spectateur — diffusion</title>
+<style>
+:root{--gold:#c9a24a;--gold-soft:#8d7434;--ink:#ece6d6;--muted:#9c968a;--panel:rgba(14,17,22,.86);--line:rgba(255,255,255,.09);--a:#e0703c;--b:#4aa8ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#07090b;color:var(--ink);font:14px/1.3 system-ui,"Segoe UI",sans-serif}
+.stage{position:fixed;inset:0;background:radial-gradient(ellipse 75% 65% at 50% 52%,#25313b 0%,#141b22 55%,#090c10 100%);transition:filter .5s}
+.stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 80% 70% at 50% 50%,transparent 55%,rgba(0,0,0,.65) 100%)}
+.letter{position:absolute;left:0;right:0;height:5.5vh;background:#000;z-index:30;transition:transform .6s}
+.letter.top{top:0;transform:translateY(-100%)}.letter.bot{bottom:0;transform:translateY(100%)}
+.cine .letter{transform:none}
+
+.card{position:relative;flex:none;width:round(var(--w,10vh),2px);aspect-ratio:63/88;border-radius:.6vh;background:#222 center/cover no-repeat;box-shadow:0 .6vh 1.4vh rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.6);transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s,filter .35s,opacity .35s}
+.card.tapped{transform:rotate(90deg);margin:0 2vh}
+.card.attacking{transform:translateY(var(--lift,-2.4vh));box-shadow:0 0 0 2px var(--a),0 0 3vh rgba(224,112,60,.7)}
+.card.pulse{animation:pulse 1s ease-out 2}
+@keyframes pulse{40%{transform:scale(1.12);box-shadow:0 0 0 3px #8fe39a,0 0 4vh rgba(143,227,154,.8)}}
+.card.gone{opacity:0;transform:scale(.6) rotate(-8deg);filter:brightness(2)}
+.badge{position:absolute;background:#0d0f12;border:1px solid #444;border-radius:.6vh;padding:.05vh .5vh;font-weight:700;font-size:max(11px,calc(var(--w,10vh)*.13));z-index:2}
+.pt{right:-.5vh;bottom:-.5vh;min-width:30%;text-align:center}.pt.up{color:#8fe39a;border-color:#3f7f49}
+.n{left:-.4vh;top:-.4vh;border-color:var(--gold-soft)}
+.pile{position:relative;flex:none}.pile .card:nth-child(n+2){position:absolute;left:0;top:0}.pile .card:nth-child(2){transform:translate(4px,-4px)}
+
+.board{position:absolute;left:16%;right:16%;display:flex;flex-direction:column;align-items:center;gap:1.2vh;backface-visibility:hidden;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+.row{display:flex;gap:1.1vw;justify-content:center;align-items:flex-end}
+.creatures{--w:13vh}.lands{--w:8.5vh}
+.bTop{top:11vh;height:36vh;justify-content:flex-end;transform:perspective(1400px) rotateX(14deg);transform-origin:50% 100%}
+.bBot{top:52vh;transform:perspective(1400px) rotateX(10deg);transform-origin:50% 0}
+.focusTop .bTop{transform:perspective(1400px) rotateX(10deg) scale(1.08)}
+.focusBot .bBot{transform:perspective(1400px) rotateX(6deg) scale(1.06)}
+
+/* broadcast scoreboard */
+.score{position:absolute;top:1.6vh;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;z-index:20;filter:drop-shadow(0 1vh 2vh rgba(0,0,0,.6))}
+.side{display:flex;align-items:center;gap:1vw;padding:.8vh 1.4vw;background:var(--panel);border:1px solid var(--line);min-width:30vw}
+.side.l{border-radius:1.4vh 0 0 1.4vh;border-right:0}.side.r{border-radius:0 1.4vh 1.4vh 0;border-left:0;flex-direction:row-reverse;text-align:right}
+.side.active.l{box-shadow:inset .4vh 0 0 var(--a)}.side.active.r{box-shadow:inset -.4vh 0 0 var(--b)}
+.av{width:6vh;height:6vh;border-radius:50%;background:center/cover;flex:none}
+.l .av{box-shadow:0 0 0 .3vh var(--a)}.r .av{box-shadow:0 0 0 .3vh var(--b)}
+.who{display:flex;flex-direction:column;gap:.4vh;flex:1}
+.nm{font-size:1.9vh;font-weight:800;letter-spacing:.02em}
+.sub{font-size:1.3vh;color:var(--muted)}
+.lifebar{height:.8vh;border-radius:.4vh;background:rgba(255,255,255,.08);overflow:hidden}
+.lifebar i{display:block;height:100%;transition:width .6s}
+.l .lifebar i{background:linear-gradient(90deg,#9c3d1c,var(--a))}.r .lifebar i{background:linear-gradient(270deg,#1b4f86,var(--b));margin-left:auto}
+.life{font-size:4.2vh;font-weight:900;min-width:6vh;text-align:center;transition:color .3s}
+.life.hit{color:#ff6b55}
+.pips{display:inline-flex;gap:.5vh}.pip{width:1.2vh;height:1.2vh;border-radius:50%;border:.2vh solid var(--gold)}.pip.won{background:var(--gold)}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 1.4vw;background:#0b0d10;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.mid .t{font-size:1.3vh;color:var(--gold);font-weight:800;letter-spacing:.1em}
+.mid .ph{font-size:1.6vh;font-weight:700;margin-top:.3vh}
+.cine .score{top:6.8vh}.cine .win{top:16.4vh}.cine .caster{top:26vh}.score,.win,.caster{transition:top .6s}
+.win{position:absolute;top:11.2vh;left:50%;transform:translateX(-50%);width:44vw;z-index:20}
+.winbar{height:1vh;border-radius:.5vh;overflow:hidden;display:flex;background:#111}
+.winbar .wa{background:var(--a);transition:width 1s}.winbar .wb{background:var(--b);flex:1}
+.winlbl{display:flex;justify-content:space-between;font-size:1.3vh;color:var(--muted);margin-top:.4vh}
+.winlbl b{color:var(--ink)}
+
+/* spectator hands, face up, both sides */
+.hand{position:absolute;display:flex;z-index:8}
+.hand .card{--w:6.4vh;margin-left:-2vh}
+.hand.l{left:1.5vw;bottom:3vh}.hand.r{right:1.5vw;top:14vh}
+.hand .lbl{position:absolute;top:-2.4vh;font-size:1.25vh;color:var(--muted);white-space:nowrap}
+.hand.l .lbl{left:2vh}.hand.r .lbl{right:0}
+
+/* spotlight */
+.spot{position:absolute;inset:0;z-index:25;display:flex;align-items:center;justify-content:center;gap:4vw;pointer-events:none;opacity:0;transition:opacity .35s;background:radial-gradient(circle at 50% 48%,rgba(0,0,0,.15) 0,rgba(0,0,0,.78) 55%)}
+.spot.on{opacity:1}
+.spot .big{width:34vh;aspect-ratio:63/88;border-radius:1.6vh;background:center/cover;transform:scale(.7) translateY(4vh);transition:transform .45s cubic-bezier(.2,1.3,.4,1);box-shadow:0 0 0 .3vh var(--glow,var(--gold)),0 0 6vh var(--glow,var(--gold)),0 3vh 6vh rgba(0,0,0,.8)}
+.spot.on .big{transform:none}
+.spot .arrow{font-size:6vh;color:var(--glow,var(--gold));opacity:.9}
+.spot .target{width:22vh;aspect-ratio:63/88;border-radius:1.2vh;background:center/cover;filter:saturate(.8);box-shadow:0 0 0 .3vh #ff6b55,0 2vh 4vh rgba(0,0,0,.8);display:none}
+.spot.withTarget .target,.spot.withTarget .arrow{display:block}
+.spot .arrow{display:none}
+
+/* lower third caption */
+.lower{position:absolute;left:50%;bottom:9vh;transform:translate(-50%,3vh);opacity:0;z-index:26;transition:.4s;display:flex;align-items:stretch}
+.lower.on{opacity:1;transform:translate(-50%,0)}
+.lower .tagc{background:var(--glow,var(--gold));color:#1a1206;font-weight:900;font-size:1.5vh;letter-spacing:.1em;padding:.9vh 1.2vw;display:flex;align-items:center;border-radius:1vh 0 0 1vh}
+.lower .txt{background:var(--panel);border:1px solid var(--line);border-left:0;padding:.9vh 1.6vw;font-size:2vh;font-weight:700;border-radius:0 1vh 1vh 0;white-space:nowrap}
+
+.float{position:absolute;z-index:27;font-size:5vh;font-weight:900;color:#ff6b55;text-shadow:0 .4vh 1vh rgba(0,0,0,.8);animation:up 1.4s ease-out forwards;pointer-events:none}
+.float.g{color:#8fe39a}
+@keyframes up{0%{opacity:0;transform:translateY(1vh) scale(.6)}20%{opacity:1;transform:translateY(-1vh) scale(1.15)}100%{opacity:0;transform:translateY(-8vh) scale(1)}}
+svg.arrows{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9}
+
+/* commentator */
+.caster{position:absolute;left:1.5vw;top:22vh;width:21vw;max-width:330px;z-index:22;display:flex;gap:1vw;align-items:flex-start}
+.mic{width:6vh;height:6vh;border-radius:50%;flex:none;background:#1b2027;border:.25vh solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:2.6vh;position:relative}
+.mic.talk::after{content:"";position:absolute;inset:-.8vh;border-radius:50%;border:.25vh solid rgba(201,162,74,.6);animation:ring 1s ease-out infinite}
+@keyframes ring{to{transform:scale(1.35);opacity:0}}
+.bubble{background:var(--panel);border:1px solid var(--line);border-radius:0 1.4vh 1.4vh 1.4vh;padding:1vh 1vw;font-size:1.65vh;line-height:1.4;min-height:6vh}
+.bubble .who{font-size:1.2vh;color:var(--gold);font-weight:800;letter-spacing:.08em;margin-bottom:.4vh;display:block}
+.feed{position:absolute;right:1.5vw;bottom:12vh;width:19vw;max-width:300px;z-index:20;display:flex;flex-direction:column;gap:.6vh}
+.feed div{background:rgba(10,12,15,.7);border-left:.35vh solid var(--c,var(--gold));padding:.5vh .8vw;font-size:1.35vh;color:var(--muted);animation:in .35s ease-out}
+.feed b{color:var(--ink)}
+@keyframes in{from{opacity:0;transform:translateX(2vw)}}
+.ctrl{position:absolute;left:50%;bottom:1.6vh;transform:translateX(-50%);display:flex;gap:.6vh;z-index:31}
+.ctrl button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:2vh;padding:.7vh 1.4vh;font-size:1.45vh;cursor:pointer}
+.ctrl button.on{border-color:var(--gold-soft);color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="stage cine" id="stage">
+  <div class="letter top"></div><div class="letter bot"></div>
+
+  <div class="score">
+    <div class="side l active" id="sideA">
+      <div class="av" style="background-image:url(https://cards.scryfall.io/art_crop/front/4/c/4ced112a-e775-4f97-97b3-74877e9dce12.jpg)"></div>
+      <div class="who"><div class="nm">ALPHA <span class="pips"><i class="pip won"></i><i class="pip"></i></span></div><div class="sub">Izzet Prowess · ELO 1840</div><div class="lifebar"><i id="barA" style="width:100%"></i></div></div>
+      <div class="life" id="lifeA">20</div>
+    </div>
+    <div class="mid"><div class="t">TOUR 5</div><div class="ph" id="phase">Principale 1</div></div>
+    <div class="side r" id="sideB">
+      <div class="av" style="background-image:url(https://cards.scryfall.io/art_crop/front/8/2/824423ff-6441-4be6-b754-810adf9ca6a2.jpg)"></div>
+      <div class="who"><div class="nm">BÊTA <span class="pips"><i class="pip"></i><i class="pip"></i></span></div><div class="sub">Boros Humains · ELO 1795</div><div class="lifebar"><i id="barB" style="width:90%"></i></div></div>
+      <div class="life" id="lifeB">18</div>
+    </div>
+  </div>
+  <div class="win"><div class="winbar"><div class="wa" id="wa" style="width:54%"></div><div class="wb"></div></div>
+    <div class="winlbl"><span>Alpha <b id="pa">54 %</b></span><span>chances de victoire (évaluation de l'IA)</span><span><b id="pb">46 %</b> Bêta</span></div></div>
+
+  <div class="board bTop">
+    <div class="row lands"><div class="pile"><div class="card" data-img="plains"></div><div class="card" data-img="plains"></div><span class="badge n">×4</span></div><div class="card" data-img="esper"></div></div>
+    <div class="row creatures"><div class="card" id="thalia" data-img="thalia"><span class="badge pt">3/1</span></div><div class="card" data-img="adeline"><span class="badge pt up">3/4</span></div><div class="pile"><div class="card" data-img="human"></div><div class="card" data-img="human"></div><span class="badge n">×2</span></div></div>
+  </div>
+  <div class="board bBot">
+    <div class="row creatures"><div class="card" id="drc" data-img="drc"><span class="badge pt" id="drcpt">1/1</span></div><div class="card" id="construct" data-img="construct"><span class="badge pt up">4/4</span></div><div class="card" data-img="ragavan"><span class="badge pt">2/1</span></div></div>
+    <div class="row lands"><div class="pile"><div class="card" data-img="mountain"></div><div class="card" data-img="mountain"></div><span class="badge n">×3</span></div><div class="card" data-img="saga"></div><div class="card" data-img="plating"></div></div>
+  </div>
+  <svg class="arrows" id="arrows"><defs><marker id="ah" markerWidth="10" markerHeight="10" refX="6" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0703c"/></marker></defs></svg>
+
+  <div class="hand l" id="handA"><span class="lbl">Main d'Alpha · visible en spectateur</span></div>
+  <div class="hand r" id="handB"><span class="lbl">Main de Bêta</span></div>
+
+  <div class="caster"><div class="mic" id="mic">🎙</div><div class="bubble"><span class="who">COMMENTATEUR</span><span id="say">Bienvenue pour cette manche 2 ! Alpha mène une manche à zéro.</span></div></div>
+  <div class="feed" id="feed"></div>
+
+  <div class="spot" id="spot"><div class="big" id="big"></div><div class="arrow">➜</div><div class="target" id="tgt"></div></div>
+  <div class="lower" id="lower"><div class="tagc" id="ltag">SORT</div><div class="txt" id="ltxt"></div></div>
+
+  <div class="ctrl"><button id="play" class="on">⏸ Pause</button><button id="speed">Vitesse ×1</button><button id="cine" class="on">Mode cinéma</button><button id="voice">🔇 Voix</button><button id="restart">↺ Rejouer</button></div>
+</div>
+
+<script>
+const IMG={drc:"4/c/4ced112a-e775-4f97-97b3-74877e9dce12",saga:"1/c/1cf96437-0943-40f9-b175-31a1504028ba",plating:"9/0/90ea95d0-9f95-462b-a080-22a5da7b2e97",
+ mountain:"e/a/eace2c85-976c-425e-9800-5a6ccbd91b56",plains:"b/1/b1623d57-4729-4796-b3f7-f1837a05c6ed",thalia:"8/2/824423ff-6441-4be6-b754-810adf9ca6a2",
+ adeline:"1/8/18092f68-b96e-4084-9eba-b240d2195d81",bolt:"d/5/d573ef03-4730-45aa-93dd-e45ac1dbaf4a",ponder:"b/a/ba6b6fc5-5077-4812-b8e9-906783dbaf67",
+ bauble:"8/a/8a720448-017f-4f4a-9501-678245eaed17",consider:"a/2/a211d505-4d40-4914-a9da-220770d6ddbc",ragavan:"c/0/c058155b-0fe3-4e80-9f0a-6db221d00edd",
+ esper:"e/6/e61ae0e2-8170-453e-93dd-f8ee82290677",construct:"c/5/c5eafa38-5333-4ef2-9661-08074c580a32",human:"7/8/78fa0a70-986a-4f92-99c6-0d325dad7d08",
+ swords:"3/8/386ea9eb-abc1-4862-aa2d-8fb808d79490",solitude:"b/6/b648cc94-7880-456b-82ea-859746d52397"};
+const url=k=>`https://cards.scryfall.io/large/front/${IMG[k]}.jpg`;
+const $=id=>document.getElementById(id);
+function paint(root=document){root.querySelectorAll('[data-img]').forEach(el=>el.style.backgroundImage=`url(${url(el.dataset.img)})`)}
+function hand(id,keys){const h=$(id);h.querySelectorAll('.card').forEach(c=>c.remove());keys.forEach(k=>h.insertAdjacentHTML('beforeend',`<div class="card" data-img="${k}"></div>`));paint(h)}
+
+let life={A:20,B:18},speed=1,playing=true,voice=false,timer=null,step=0;
+const stage=$('stage');
+function say(t){$('say').textContent=t;$('mic').classList.add('talk');setTimeout(()=>$('mic').classList.remove('talk'),1800/speed);
+ if(voice&&'speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';u.rate=1.08;speechSynthesis.speak(u)}}
+function feed(html,c){const f=$('feed');f.insertAdjacentHTML('afterbegin',`<div style="--c:${c||'var(--gold)'}">${html}</div>`);while(f.children.length>5)f.lastChild.remove()}
+function lower(tag,txt,glow){const l=$('lower');l.style.setProperty('--glow',glow||'var(--gold)');$('ltag').textContent=tag;$('ltxt').innerHTML=txt;l.classList.add('on')}
+function spot(k,glow,target){const s=$('spot');s.style.setProperty('--glow',glow);$('big').style.backgroundImage=`url(${url(k)})`;
+ s.classList.toggle('withTarget',!!target);if(target)$('tgt').style.backgroundImage=`url(${url(target)})`;s.classList.add('on')}
+function clear(){$('spot').classList.remove('on');$('lower').classList.remove('on')}
+function win(a){$('wa').style.width=a+'%';$('pa').textContent=a+' %';$('pb').textContent=(100-a)+' %'}
+function dmg(side,n){life[side]-=n;const el=$('life'+side);el.textContent=life[side];el.classList.add('hit');setTimeout(()=>el.classList.remove('hit'),700);
+ $('bar'+side).style.width=Math.max(0,life[side]/20*100)+'%';const r=el.getBoundingClientRect();
+ const f=document.createElement('div');f.className='float';f.textContent='−'+n;f.style.left=(r.left)+'px';f.style.top=(r.bottom)+'px';stage.appendChild(f);setTimeout(()=>f.remove(),1500)}
+function floatAt(el,txt,g){const r=el.getBoundingClientRect();const f=document.createElement('div');f.className='float'+(g?' g':'');f.textContent=txt;f.style.left=(r.left+r.width*.2)+'px';f.style.top=(r.top)+'px';stage.appendChild(f);setTimeout(()=>f.remove(),1500)}
+function arrows(ids){const s=$('arrows');s.querySelectorAll('path.a').forEach(p=>p.remove());const t=$('sideB').querySelector('.av').getBoundingClientRect();
+ const cx0=t.left+t.width/2,cy0=t.top+t.height/2,rad=t.width*.9;
+ ids.forEach(id=>{const el=$(id);if(!el)return;const r=el.getBoundingClientRect();const x1=r.left+r.width/2,y1=r.top,dx=cx0-x1,dy=cy0-y1,L=Math.hypot(dx,dy);
+  const x2=cx0-dx/L*rad,y2=cy0-dy/L*rad;const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('class','a');
+  p.setAttribute('d',`M${x1},${y1} Q${(x1+x2)/2+50},${(y1+y2)/2} ${x2},${y2}`);p.setAttribute('stroke','#e0703c');p.setAttribute('stroke-width','4');p.setAttribute('fill','none');
+  p.setAttribute('stroke-dasharray','10 6');p.setAttribute('marker-end','url(#ah)');s.appendChild(p)})}
+const phase=t=>$('phase').textContent=t;
+function focus(side){stage.classList.remove('focusTop','focusBot');if(side)stage.classList.add(side)}
+
+const SCRIPT=[
+ [2600,()=>{phase('Principale 1');focus('focusBot');say("Alpha a trois cartes de types différents au cimetière… un artefact de plus et c'est le delirium !")}],
+ [2400,()=>{spot('bauble','#c9a24a');lower('SORT',"Alpha lance <span style='color:#e0703c'>Mishra's Bauble</span>");feed("<b>Alpha</b> lance Mishra's Bauble",'#e0703c');hand('handA',['bolt','ponder','consider'])}],
+ [2600,()=>{clear();say("Et voilà, le Bauble se sacrifie… quatre types au cimetière !");feed('<b>Alpha</b> sacrifie Mishra\'s Bauble','#e0703c')}],
+ [2800,()=>{const d=$('drc');d.classList.add('pulse');$('drcpt').textContent='3/3';$('drcpt').classList.add('up');floatAt(d,'+2/+2',true);
+  lower('DELIRIUM',"Dragon's Rage Channeler devient <span style='color:#8fe39a'>3/3 avec le vol</span>",'#8fe39a');say("Delirium ! Le Channeler passe à trois-trois, avec le vol. Ça change tout pour Bêta.");win(61)}],
+ [2400,()=>{clear();phase('Combat · attaquants');$('drc').classList.add('attacking');$('construct').classList.add('attacking');arrows(['drc','construct']);
+  feed('<b>Alpha</b> attaque avec 2 créatures','#e0703c');say("Alpha part à l'attaque avec le Channeler et le Construct !")}],
+ [2800,()=>{focus('focusTop');$('sideA').classList.remove('active');$('sideB').classList.add('active');
+  spot('swords','#4aa8ff','construct');lower('RÉPONSE',"Bêta lance <span style='color:#4aa8ff'>Swords to Plowshares</span> sur le Construct",'#4aa8ff');
+  feed('<b>Bêta</b> lance Swords to Plowshares → Construct','#4aa8ff');hand('handB',['bolt','solitude']);say("Mais Bêta répond ! Swords to Plowshares sur le Construct !");win(52)}],
+ [2400,()=>{clear();const c=$('construct');c.classList.add('gone');arrows(['drc']);feed('Construct est exilé','#4aa8ff');say("Le Construct est exilé, Alpha gagne quatre points de vie au passage.")}],
+ [2600,()=>{focus(null);phase('Dégâts de combat');$('sideB').classList.remove('active');$('sideA').classList.add('active');dmg('B',3);
+  feed('<b>Channeler</b> inflige 3 à Bêta','#e0703c');say("Le Channeler passe dans les airs : trois dégâts ! Bêta tombe à quinze.");win(58);arrows([])}],
+ [3200,()=>{$('drc').classList.remove('attacking');phase('Principale 2');say("Quel échange ! Bêta a sauvé l'essentiel, mais Alpha garde l'initiative.")}],
+];
+function reset(){clear();life={A:20,B:18};$('lifeA').textContent=20;$('lifeB').textContent=18;$('barA').style.width='100%';$('barB').style.width='90%';win(54);
+ const d=$('drc');d.className='card';$('drcpt').textContent='1/1';$('drcpt').className='badge pt';$('construct').className='card';$('feed').innerHTML='';arrows([]);focus(null);
+ $('sideA').classList.add('active');$('sideB').classList.remove('active');hand('handA',['bolt','ponder','consider','bauble']);hand('handB',['bolt','swords','solitude']);step=0;
+ say("Bienvenue pour cette manche 2 ! Alpha mène une manche à zéro.")}
+function tick(){if(!playing)return;if(step>=SCRIPT.length){timer=setTimeout(()=>{reset();tick()},3000/speed);return}
+ const [ms,fn]=SCRIPT[step++];fn();timer=setTimeout(tick,ms/speed)}
+paint();reset();timer=setTimeout(tick,2500);
+$('play').onclick=e=>{playing=!playing;e.target.textContent=playing?'⏸ Pause':'▶ Lecture';e.target.classList.toggle('on',playing);clearTimeout(timer);if(playing)tick()};
+$('speed').onclick=e=>{speed=speed===1?2:speed===2?.5:1;e.target.textContent='Vitesse ×'+speed};
+$('cine').onclick=e=>{stage.classList.toggle('cine');e.target.classList.toggle('on')};
+$('voice').onclick=e=>{voice=!voice;e.target.textContent=(voice?'🔊':'🔇')+' Voix';e.target.classList.toggle('on',voice);if(!voice&&window.speechSynthesis)speechSynthesis.cancel()};
+$('restart').onclick=()=>{clearTimeout(timer);reset();playing=true;$('play').textContent='⏸ Pause';timer=setTimeout(tick,1500)};
+window.addEventListener('resize',()=>{if(document.querySelector('.attacking'))arrows([...document.querySelectorAll('.attacking')].map(e=>e.id))});
+</script>
+</body>
+</html>
