@@ -149,6 +149,33 @@ test('spectator null sideboard slots keep their count without exposing cards or 
     expect(JSON.stringify(projection)).not.toContain('private.jpg');
 });
 
+test('projects the engine best-of-three score and hides it for a single game', () => {
+    const view = sessionView({
+        matchState: {
+            gameNumber: 2,
+            gamesToWin: 2,
+            phase: 'game',
+            winsByPlayerId: {'player-1': 1, 'player-2': 0},
+        },
+    });
+    const projection = projectGameSessionView(view);
+    expect(projection.match).toEqual({
+        gameNumber: 2,
+        phase: 'game',
+        winnerPlayerKey: null,
+        winsByPlayerKey: {'player-1': 1, 'player-2': 0},
+        winsNeeded: 2,
+    });
+    expect(projection.players[0].matchWins).toBe(1);
+
+    const single = projectGameSessionView(sessionView({
+        matchState: {gameNumber: 1, gamesToWin: 1, phase: 'game', winsByPlayerId: {'player-1': 0}},
+    }));
+    expect(single.match).toBeNull();
+    expect(single.players[0].matchWins).toBe(0);
+    expect(projectGameSessionView(sessionView()).match).toBeNull();
+});
+
 test('a hidden final zone slot does not present an earlier visible card as its top', () => {
     const view = sessionView({decision: null});
     view.state.players[0].sideboard = [view.state.players[0].hand[0], null];

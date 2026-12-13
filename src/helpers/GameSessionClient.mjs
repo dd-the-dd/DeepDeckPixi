@@ -1356,8 +1356,30 @@ function phaseFromEngineStep(step, decisionKind) {
     }[step] ?? step;
 }
 
+/**
+ * The best-of-N score the engine publishes in `matchState`, or null for a
+ * single game. The engine owns the count; the table only shows it.
+ */
+export function gameSessionMatchScore(matchState) {
+    const winsNeeded = Number(matchState?.gamesToWin ?? 0);
+    if (!Number.isInteger(winsNeeded) || winsNeeded < 2) {
+        return null;
+    }
+    const winsByPlayerKey = Object.fromEntries(
+        Object.entries(matchState.winsByPlayerId ?? {}).map(([key, wins]) => [key, Number(wins) || 0]),
+    );
+    return {
+        gameNumber: Number(matchState.gameNumber ?? 1),
+        phase: matchState.phase ?? 'game',
+        winnerPlayerKey: matchState.winnerPlayerId ?? null,
+        winsByPlayerKey,
+        winsNeeded,
+    };
+}
+
 export function projectGameSessionView(view, options = {}) {
     validateSessionView(view);
+    const match = gameSessionMatchScore(view.matchState);
     const state = view.state ?? {};
     const decision = view.decision ?? null;
     const actions = decision?.options ?? [];
@@ -1443,6 +1465,7 @@ export function projectGameSessionView(view, options = {}) {
             hasLost: Boolean(player.hasLost),
             key: player.id,
             life: Number(player.life ?? 0),
+            matchWins: match?.winsByPlayerKey[player.id] ?? 0,
             commanderDamage: (player.commanderDamage ?? []).map(damage => ({
                 amount: Number(damage.amount ?? 0),
                 commanderId: damage.commanderId,
@@ -1550,6 +1573,7 @@ export function projectGameSessionView(view, options = {}) {
         decisionSourceCard,
         dungeonChoice,
         gameNotes,
+        match,
         directActions: actions.filter(action => {
             return hasAbstractResolutionChoice ||
                 decision?.kind === 'replacementChoice' ||

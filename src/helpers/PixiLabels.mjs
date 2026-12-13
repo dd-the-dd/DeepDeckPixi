@@ -13,6 +13,7 @@ export const defaultPixiLabels = Object.freeze({
     logEmpty: 'Rien pour l’instant.',
     localBattlefield: 'VOTRE BATTLEFIELD',
     manaPool: 'Réserve de mana',
+    matchScore: 'Manches gagnées',
     nextPlayer: 'Joueur suivant',
     opponentBattlefield: 'BATTLEFIELD ADVERSE',
     passPriority: 'Pass priority',

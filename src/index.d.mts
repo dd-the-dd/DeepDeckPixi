@@ -19,6 +19,8 @@ export interface PixiLabels {
     logEmpty: string;
     localBattlefield: string;
     manaPool: string;
+    /** Accessible name of the best-of-N pips; read as "<label> : 1/2". */
+    matchScore: string;
     nextPlayer: string;
     opponentBattlefield: string;
     passPriority: string;
@@ -39,6 +41,20 @@ export interface PixiLabels {
     stopPassTurn: string;
     turn: string;
     turnShort: string;
+}
+
+/**
+ * Best-of-N score shown as pips beside each player's name. Hosts set
+ * `scene.match` and each `scene.players[i].matchWins`; a null match (single
+ * game) hides the pips.
+ */
+export interface PixiMatchScene {
+    gameNumber: number;
+    winsNeeded: number;
+}
+
+export interface PixiMatchPlayer {
+    matchWins?: number;
 }
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';

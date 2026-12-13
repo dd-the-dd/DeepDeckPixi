@@ -417,6 +417,26 @@ describe('Pixi host labels', () => {
         wrapper.unmount();
     });
 
+    test('shows one pip per game to win beside each name, filled by games won', async () => {
+        const scene = priorityScene();
+        scene.match = { gameNumber: 2, winsNeeded: 2 };
+        scene.players = [
+            { ...scene.players[0], matchWins: 1 },
+            { id: 'p2', name: 'Rival', local: false, life: 20, hand: [], zones: [], battlefield: [], matchWins: 0 },
+        ];
+        const wrapper = mount(PixiGamePrototype, { props: { scene, labels: { matchScore: 'Games won' } } });
+        await wrapper.vm.$nextTick();
+        const pips = wrapper.findAll('.pixi-match-pips');
+        expect(pips).toHaveLength(2);
+        expect(pips[0].findAll('i')).toHaveLength(2);
+        expect(pips[0].findAll('i.won')).toHaveLength(1);
+        expect(pips[1].findAll('i.won')).toHaveLength(0);
+        expect(pips[0].attributes('aria-label')).toBe('Games won : 1/2');
+        await wrapper.setProps({ scene: { ...scene, match: null } });
+        expect(wrapper.find('.pixi-match-pips').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
     test('keeps the exit button in the last header column when diagnostics are hidden', () => {
         const rule = prototypeSource.match(/^\.pixi-game-menu-actions \{([^}]*)\}/mu)?.[1] ?? '';
         expect(rule).toMatch(/grid-column:\s*-2/u);

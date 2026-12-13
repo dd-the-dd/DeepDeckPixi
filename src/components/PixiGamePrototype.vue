@@ -81,7 +81,17 @@
       @click="handlePlayerClick(player)"
     >
       <span class="pixi-player-identity">
-        <strong>{{ player.name }}</strong>
+        <strong>{{ player.name }}<span
+          v-if="matchWinsNeeded"
+          class="pixi-match-pips"
+          role="img"
+          :aria-label="matchScoreLabel(player)"
+          :title="matchScoreLabel(player)"
+        ><i
+          v-for="pip in matchWinsNeeded"
+          :key="pip"
+          :class="{ won: pip <= matchWins(player) }"
+        /></span></strong>
         <span v-if="player.priority">{{ labels.priority }}</span>
         <span
           v-for="damage in commanderDamageEntries(player)"
@@ -2302,6 +2312,19 @@ function updateCompactViewport() {
     wideViewport.value = window.innerWidth >= 900;
 }
 
+const matchWinsNeeded = computed(() => {
+    const needed = Number(props.scene?.match?.winsNeeded ?? 0);
+    return Number.isInteger(needed) && needed >= 2 ? needed : 0;
+});
+
+function matchWins(player) {
+    return Math.min(Math.max(Number(player?.matchWins) || 0, 0), matchWinsNeeded.value);
+}
+
+function matchScoreLabel(player) {
+    return `${labels.value.matchScore} : ${matchWins(player)}/${matchWinsNeeded.value}`;
+}
+
 function commanderDamageEntries(player) {
     return Array.isArray(player?.commanderDamage)
         ? player.commanderDamage.filter(damage => Number(damage?.amount) > 0)
@@ -3034,6 +3057,24 @@ onBeforeUnmount(() => {
 .pixi-player-identity strong,
 .pixi-player-identity > span {
     display: block;
+}
+
+.pixi-match-pips {
+    display: inline-flex;
+    gap: 0.2rem;
+    margin-left: 0.35rem;
+    vertical-align: middle;
+}
+
+.pixi-match-pips i {
+    border: 1px solid var(--pixi-player-accent, #667085);
+    border-radius: 50%;
+    height: 0.5rem;
+    width: 0.5rem;
+}
+
+.pixi-match-pips i.won {
+    background: var(--pixi-player-accent, #667085);
 }
 
 .pixi-player-identity > .pixi-commander-damage {
