@@ -386,9 +386,27 @@
       <img :src="previewCard.imageUrl" alt="">
     </div>
 
-    <div class="pixi-game-controls pixi-actions" :class="{ 'pixi-spectator-controls': layers.spectatorControls }">
+    <div
+      class="pixi-game-controls pixi-actions"
+      :class="{ 'pixi-spectator-controls': layers.spectatorControls, 'pixi-dock-collapsed': dockFolded }"
+      @click="dockFolded && setDockCollapsed(false)"
+    >
+      <!-- The watch dock folds into a small pill. Host controls stay mounted
+           (sound keeps playing); only a host element marked
+           .pixi-dock-summary stays visible while folded. -->
+      <button
+        v-if="layers.spectatorControls"
+        type="button"
+        class="pixi-dock-handle"
+        :aria-expanded="dockFolded ? 'false' : 'true'"
+        :aria-label="dockFolded ? labels.showControls : labels.hideControls"
+        :title="dockFolded ? labels.showControls : labels.hideControls"
+        @click.stop="setDockCollapsed(!dockFolded)"
+      >
+        <span aria-hidden="true">{{ dockFolded ? '▴' : '▾' }}</span>
+      </button>
       <div ref="extensionControls" class="pixi-extension-controls" />
-      <template v-if="layers.spectatorControls">
+      <template v-if="layers.spectatorControls && !dockFolded">
         <button
           v-if="layers.handsVisible"
           type="button"
@@ -2681,6 +2699,25 @@ function sideColor(side) {
 function toggleSpectatorHands() {
     spectatorHandsChoice.value = !handsShown.value;
 }
+const DOCK_STORAGE_KEY = 'deepdeck-pixi:watch-dock-collapsed';
+function storedDockCollapsed() {
+    try {
+        const stored = window.localStorage?.getItem(DOCK_STORAGE_KEY);
+        return stored === null || stored === undefined ? true : stored === 'true';
+    } catch {
+        return true;
+    }
+}
+const dockCollapsed = ref(storedDockCollapsed());
+const dockFolded = computed(() => Boolean(layers.value.spectatorControls) && dockCollapsed.value);
+function setDockCollapsed(value) {
+    dockCollapsed.value = Boolean(value);
+    try {
+        window.localStorage?.setItem(DOCK_STORAGE_KEY, String(dockCollapsed.value));
+    } catch {
+        // Private mode or storage disabled: the choice lasts for this page only.
+    }
+}
 function toggleCinema() {
     cinemaChoice.value = !letterboxOn.value;
 }
@@ -4220,21 +4257,92 @@ button {
     transform: translateX(-50%);
 }
 
-.pixi-actions.pixi-spectator-controls { flex-direction: row; align-items: center; }
-
-.pixi-spectator-toggle {
-    border: 1px solid var(--line);
-    border-radius: 2cqh;
-    padding: .7cqh 1.4cqh;
-    background: var(--panel);
-    color: var(--ink);
-    font-size: max(11px, 1.45cqh);
-    cursor: pointer;
+/* The watch dock: one dark-glass bar, every control the same height. */
+.pixi-actions.pixi-spectator-controls {
+    --dock-h: max(30px, 4cqh);
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: .6cqh .8cqh;
+    padding: .6cqh .9cqh;
+    border: 1px solid rgb(201 162 74 / 28%);
+    border-radius: calc(var(--dock-h) / 2 + .6cqh);
+    background: linear-gradient(rgb(22 26 32 / 92%), rgb(12 14 18 / 92%));
+    box-shadow: 0 1cqh 3cqh rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 6%);
+    backdrop-filter: blur(6px);
 }
+
+/* Host controls join the dock's own row, so groups can be ordered across
+   host and table: summary 0, playback 1, view 2–3, audio 4, handle 99. */
+.pixi-spectator-controls .pixi-extension-controls { display: contents; }
+
+.pixi-spectator-controls .pixi-spectator-toggle { order: 3; }
+
+.pixi-dock-handle,
+.pixi-spectator-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .7cqh;
+    height: var(--dock-h);
+    border: 1px solid var(--line);
+    border-radius: calc(var(--dock-h) / 2);
+    padding: 0 1.3cqh;
+    background: rgb(255 255 255 / 4%);
+    color: var(--ink);
+    font: inherit;
+    font-size: max(12px, 1.45cqh);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+}
+
+.pixi-dock-handle {
+    justify-content: center;
+    width: var(--dock-h);
+    padding: 0;
+    color: var(--gold);
+    order: 99;
+}
+
+.pixi-spectator-toggle::before {
+    content: '';
+    width: 1.1cqh;
+    min-width: 7px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 22%);
+    transition: background .15s, box-shadow .15s;
+}
+
+.pixi-dock-handle:hover,
+.pixi-spectator-toggle:hover { border-color: var(--gold-soft); background: rgb(201 162 74 / 10%); }
+
+.pixi-dock-handle:focus-visible,
+.pixi-spectator-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .pixi-spectator-toggle.on {
     border-color: var(--gold-soft);
     color: var(--gold);
+}
+
+.pixi-spectator-toggle.on::before { background: var(--gold); box-shadow: 0 0 .8cqh var(--gold); }
+
+/* Folded: a small pill (host summary + handle), clear of the boards. */
+.pixi-actions.pixi-dock-collapsed {
+    gap: .6cqh;
+    padding: .4cqh .5cqh .4cqh 1.2cqh;
+    cursor: pointer;
+}
+
+.pixi-dock-collapsed .pixi-extension-controls > :deep(:not(.pixi-dock-summary)) { display: none; }
+
+.pixi-spectator-controls:not(.pixi-dock-collapsed) .pixi-extension-controls > :deep(.pixi-dock-summary) { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+    .pixi-dock-handle,
+    .pixi-spectator-toggle,
+    .pixi-spectator-toggle::before { transition: none; }
 }
 
 .pixi-letterbox-bar {

@@ -22,6 +22,7 @@ export const defaultPixiLabels = Object.freeze({
     card: 'carte',
     cards: 'cartes',
     cinemaMode: 'Mode cinéma',
+    hideControls: 'Masquer les commandes',
     clearAttackers: 'Retirer les attaquants',
     cardTypes: Object.freeze({
         artifact: 'Artefact',
@@ -90,6 +91,7 @@ export const defaultPixiLabels = Object.freeze({
     resolve: 'Résoudre',
     replayHint: 'Les décisions enregistrées défilent automatiquement dans la table Pixi.',
     settings: 'Paramètres',
+    showControls: 'Afficher les commandes',
     spectatorHands: 'Mains visibles',
     stack: 'Pile',
     stackEmpty: 'La pile est vide.',
