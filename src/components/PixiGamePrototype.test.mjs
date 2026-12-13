@@ -673,3 +673,126 @@ describe('direction B seats and zones', () => {
         wrapper.unmount();
     });
 });
+
+describe('view modes', () => {
+    function duelScene(overrides = {}) {
+        return {
+            ...liveScene(),
+            match: { gameNumber: 2, winsNeeded: 2 },
+            phase: 'main',
+            players: [
+                {
+                    active: true, battlefield: [{ id: 'c1', kind: 'creature', name: 'Construct', imageUrl: '/construct.jpg' }],
+                    hand: [], id: 'a', life: 20, local: true, matchWins: 1, name: 'Alpha', subtitle: 'Izzet · ELO 1840',
+                    zones: [{ cards: [{ id: 'g1', name: 'Bolt' }], count: 1, id: 'graveyard' }, { cards: [], count: 0, id: 'exile' }],
+                },
+                { battlefield: [], hand: [], id: 'b', life: 18, name: 'Bêta', zones: [] },
+            ],
+            turn: { number: 5 },
+            ...overrides,
+        };
+    }
+
+    test('player mode is the default and never shows the spectator layers', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene({ evaluation: 0.6 }) } });
+        expect(wrapper.get('.pixi-game-prototype').attributes('data-view-mode')).toBe('player');
+        expect(wrapper.find('.pixi-player-hud').exists()).toBe(true);
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(true);
+        expect(wrapper.find('.pixi-scoreboard').exists()).toBe(false);
+        expect(wrapper.find('.pixi-evaluation').exists()).toBe(false);
+        expect(wrapper.find('.pixi-spectator-toggle').exists()).toBe(false);
+    });
+
+    test('spectator mode swaps plates and action buttons for the broadcast scoreboard', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const root = wrapper.get('.pixi-game-prototype');
+        expect(root.attributes('data-view-mode')).toBe('spectator');
+        expect(root.classes()).toContain('pixi-spectator-duel');
+        expect(wrapper.find('.pixi-player-hud').exists()).toBe(false);
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(false);
+        expect(wrapper.find('.pixi-settings-toggle').exists()).toBe(false);
+        expect(wrapper.find('.pixi-prompt').exists()).toBe(false);
+        // The shared base stays: phase track and the host's extension controls.
+        expect(wrapper.find('.pixi-turn-track').exists()).toBe(true);
+        expect(wrapper.find('.pixi-extension-controls').exists()).toBe(true);
+        const a = wrapper.get('.pixi-sb-a');
+        expect(a.classes()).toContain('active');
+        expect(a.get('.pixi-sb-name').text()).toContain('Alpha');
+        expect(a.get('.pixi-sb-sub').text()).toContain('Izzet · ELO 1840');
+        expect(a.get('.pixi-sb-life').text()).toBe('20');
+        expect(a.findAll('.pixi-match-pips i').map(pip => pip.classes().includes('won'))).toEqual([true, false]);
+        expect(wrapper.get('.pixi-sb-b .pixi-sb-lifebar i').attributes('style')).toContain('width: 90%');
+        expect(wrapper.get('.pixi-sb-turn').text()).toBe('TOUR 5');
+        expect(wrapper.get('.pixi-sb-phase').text()).toBe('Phase principale 1');
+    });
+
+    test('the win-probability bar shows the host value and hides without one', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        expect(wrapper.find('.pixi-evaluation').exists()).toBe(false);
+        await wrapper.setProps({ scene: duelScene({ evaluation: 0.54, viewMode: 'spectator' }) });
+        expect(wrapper.get('.pixi-evaluation-bar i').attributes('style')).toContain('width: 54%');
+        expect(wrapper.get('.pixi-evaluation-labels').text()).toContain('46 %');
+    });
+
+    test('the scoreboard opens the shared graveyard viewer', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        await wrapper.get('.pixi-sb-a .pixi-sb-zone[data-zone="graveyard"]').trigger('click');
+        expect(wrapper.get('.pixi-zone-inspector h3').text()).toBe('Cimetière');
+    });
+
+    test('spectator toggles hide the hands and switch cinema mode', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const hands = wrapper.get('.pixi-toggle-hands');
+        expect(hands.attributes('aria-pressed')).toBe('true');
+        await hands.trigger('click');
+        expect(hands.attributes('aria-pressed')).toBe('false');
+        expect(wrapper.find('.pixi-letterbox-bar').exists()).toBe(false);
+        await wrapper.get('.pixi-toggle-cinema').trigger('click');
+        expect(wrapper.findAll('.pixi-letterbox-bar')).toHaveLength(2);
+        expect(wrapper.get('.pixi-game-prototype').classes()).toContain('pixi-letterbox');
+    });
+
+    test('a new spell on the stack plays the spotlight and the lower third', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        expect(wrapper.find('.pixi-spotlight').exists()).toBe(false);
+        await wrapper.setProps({
+            scene: duelScene({
+                stack: [{ controllerId: 'b', id: 's1', imageUrl: '/swords.jpg', name: 'Swords', targets: ['c1'], type: 'spell' }],
+                viewMode: 'spectator',
+            }),
+        });
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.pixi-spotlight-card').attributes('src')).toBe('/swords.jpg');
+        expect(wrapper.get('.pixi-spotlight-target').attributes('src')).toBe('/construct.jpg');
+        expect(wrapper.get('.pixi-lower-tag').text()).toBe('SORT');
+        expect(wrapper.get('.pixi-lower-text').text()).toBe('Bêta lance Swords sur Construct');
+        expect(wrapper.get('.pixi-game-canvas').classes()).toContain('pixi-camera-b');
+    });
+
+    test('player mode plays no cinematics', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene() } });
+        await wrapper.setProps({ scene: duelScene({ stack: [{ id: 's1', name: 'Swords', type: 'spell' }] }) });
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-spotlight').exists()).toBe(false);
+        expect(wrapper.find('.pixi-lower-third').exists()).toBe(false);
+    });
+
+    test('a spectated multiplayer table keeps the seat plates, without a "your turn" tag', () => {
+        const scene = duelScene({ viewMode: 'spectator' });
+        scene.players.push({ battlefield: [], hand: [], id: 'c', life: 30, name: 'Jules', zones: [] });
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene } });
+        expect(wrapper.find('.pixi-scoreboard').exists()).toBe(false);
+        expect(wrapper.findAll('.pixi-player-hud')).toHaveLength(3);
+        expect(wrapper.get('[data-player-id="a"] .pixi-tag-turn').text()).toBe('SON TOUR');
+    });
+
+    test('the commentator slot renders only host content', () => {
+        const empty = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        expect(empty.find('.pixi-commentator-slot').exists()).toBe(false);
+        const filled = mount(PixiGamePrototype, {
+            props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) },
+            slots: { commentator: '<p class="bubble">Bienvenue !</p>' },
+        });
+        expect(filled.get('.pixi-commentator-slot .bubble').text()).toBe('Bienvenue !');
+    });
+});

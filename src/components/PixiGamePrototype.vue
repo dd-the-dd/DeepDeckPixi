@@ -5,9 +5,13 @@
       'pixi-game-live': isPlay,
       'pixi-game-mobile-focus': mobileFocusEnabled,
       'pixi-table-multi': multiOpponent,
-      'pixi-drawer-open': drawerOpen,
+      'pixi-drawer-open': drawerOpen && layers.drawer,
+      [`pixi-view-${viewMode}`]: true,
+      'pixi-letterbox': letterboxOn,
+      'pixi-spectator-duel': spectatorDuel,
     }"
     :data-mode="mode"
+    :data-view-mode="viewMode"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
@@ -16,6 +20,7 @@
     <div
       ref="canvasHost"
       class="pixi-game-canvas"
+      :class="cameraSide ? `pixi-camera-${cameraSide}` : ''"
       :aria-busy="imageDiagnostics.loading > 0 ? 'true' : 'false'"
       :data-card-images-expected="imageDiagnostics.expected"
       :data-card-images-failed="imageDiagnostics.failed"
@@ -67,93 +72,166 @@
       </ol>
     </nav>
 
-    <div
-      v-for="player in displayPlayers"
-      :key="player.id"
-      class="pixi-player-hud"
-      :class="seatClasses(player)"
-      :style="seatStyle(player)"
-      :data-player-id="player.id"
-    >
-      <button
-        type="button"
-        class="pixi-avatar"
-        :class="{
-          turn: player.active,
-          attacked: attackedPlayerIds.has(player.id),
-          targetable: player.targetable,
-        }"
-        :style="avatarStyle(player)"
-        :disabled="isLiveGame && !player.targetable"
-        :aria-label="`${player.name} · ${player.life}`"
-        @click="handlePlayerClick(player)"
+    <template v-if="layers.plates">
+      <div
+        v-for="player in displayPlayers"
+        :key="player.id"
+        class="pixi-player-hud"
+        :class="seatClasses(player)"
+        :style="seatStyle(player)"
+        :data-player-id="player.id"
       >
-        <span v-if="!playerAvatarUrl(player)" class="pixi-avatar-initial">{{ playerInitial(player) }}</span>
-        <span class="pixi-life-orb" :class="{ local: player.local }">{{ player.life }}</span>
-      </button>
-      <div class="pixi-player-identity">
-        <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
-          <strong class="pixi-plate-name">{{ player.name }}</strong>
-          <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ player.local ? labels.yourTurn : labels.theirTurn }}</span>
-          <span v-if="player.priority && labels.priority" class="pixi-tag pixi-tag-priority">{{ labels.priority }}</span>
-          <span
-            v-if="matchWinsNeeded"
-            class="pixi-match-pips"
-            role="img"
-            :aria-label="matchScoreLabel(player)"
-            :title="matchScoreLabel(player)"
-          ><i
-            v-for="pip in matchWinsNeeded"
-            :key="pip"
-            :class="{ won: pip <= matchWins(player) }"
-          /></span>
-        </div>
-        <div v-if="commanderDamageEntries(player).length" class="pixi-commander-damages">
-          <span
-            v-for="damage in commanderDamageEntries(player)"
-            :key="`${player.id}:${damage.commanderId}`"
-            class="pixi-commander-damage"
-            :style="commanderDamageStyle(damage)"
-          >
-            {{ damage.commanderName }} : {{ damage.amount }}
-          </span>
-        </div>
-        <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
-          <img
-            v-for="icon in manaIcons(player).icons"
-            :key="icon.key"
-            :src="icon.url"
-            :alt="icon.symbol"
-            draggable="false"
-          >
-          <span v-if="manaIcons(player).hidden">+{{ manaIcons(player).hidden }}</span>
-        </div>
-        <div class="pixi-zone-chips">
-          <span v-if="seatCompact(player)" class="pixi-zone-chip">{{ labels.handShort }} <b>{{ handCount(player) }}</b></span>
-          <component
-            :is="zoneChipOpenable(chip) ? 'button' : 'span'"
-            v-for="chip in zoneChips(player)"
-            :key="chip.id"
-            :type="zoneChipOpenable(chip) ? 'button' : undefined"
-            class="pixi-zone-chip"
-            :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) }"
-            :data-zone="chip.id"
-            @click="zoneChipOpenable(chip) && openKnownZone(player, chip.zone)"
-          >
-            {{ chip.label }} <b>{{ chip.count }}</b>
-          </component>
+        <button
+          type="button"
+          class="pixi-avatar"
+          :class="{
+            turn: player.active,
+            attacked: attackedPlayerIds.has(player.id),
+            targetable: player.targetable,
+          }"
+          :style="avatarStyle(player)"
+          :disabled="isLiveGame && !player.targetable"
+          :aria-label="`${player.name} · ${player.life}`"
+          @click="handlePlayerClick(player)"
+        >
+          <span v-if="!playerAvatarUrl(player)" class="pixi-avatar-initial">{{ playerInitial(player) }}</span>
+          <span class="pixi-life-orb" :class="{ local: player.local }">{{ player.life }}</span>
+        </button>
+        <div class="pixi-player-identity">
+          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
+            <strong class="pixi-plate-name">{{ player.name }}</strong>
+            <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ player.local && viewMode === 'player' ? labels.yourTurn : labels.theirTurn }}</span>
+            <span v-if="player.priority && labels.priority" class="pixi-tag pixi-tag-priority">{{ labels.priority }}</span>
+            <span
+              v-if="matchWinsNeeded"
+              class="pixi-match-pips"
+              role="img"
+              :aria-label="matchScoreLabel(player)"
+              :title="matchScoreLabel(player)"
+            ><i
+              v-for="pip in matchWinsNeeded"
+              :key="pip"
+              :class="{ won: pip <= matchWins(player) }"
+            /></span>
+          </div>
+          <div v-if="commanderDamageEntries(player).length" class="pixi-commander-damages">
+            <span
+              v-for="damage in commanderDamageEntries(player)"
+              :key="`${player.id}:${damage.commanderId}`"
+              class="pixi-commander-damage"
+              :style="commanderDamageStyle(damage)"
+            >
+              {{ damage.commanderName }} : {{ damage.amount }}
+            </span>
+          </div>
+          <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
+            <img
+              v-for="icon in manaIcons(player).icons"
+              :key="icon.key"
+              :src="icon.url"
+              :alt="icon.symbol"
+              draggable="false"
+            >
+            <span v-if="manaIcons(player).hidden">+{{ manaIcons(player).hidden }}</span>
+          </div>
+          <div class="pixi-zone-chips">
+            <span v-if="seatCompact(player)" class="pixi-zone-chip">{{ labels.handShort }} <b>{{ handCount(player) }}</b></span>
+            <component
+              :is="zoneChipOpenable(chip) ? 'button' : 'span'"
+              v-for="chip in zoneChips(player)"
+              :key="chip.id"
+              :type="zoneChipOpenable(chip) ? 'button' : undefined"
+              class="pixi-zone-chip"
+              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) }"
+              :data-zone="chip.id"
+              @click="zoneChipOpenable(chip) && openKnownZone(player, chip.zone)"
+            >
+              {{ chip.label }} <b>{{ chip.count }}</b>
+            </component>
+          </div>
         </div>
       </div>
+    </template>
+
+    <template v-if="layers.opponentHandBacks">
+      <span
+        v-for="count in opponentHandCounts"
+        :key="`hand-count-${count.id}`"
+        class="pixi-hand-count"
+        :style="count.style"
+      >{{ count.count }} {{ labels.inHand }}</span>
+    </template>
+
+    <!-- Spectator: broadcast scoreboard and the host's win probability. -->
+    <div
+      v-if="layers.scoreboard && scoreboard"
+      class="pixi-scoreboard"
+      :style="scoreboardStyle"
+      role="group"
+      :aria-label="turnLabel"
+    >
+      <template v-for="side in [scoreboard.a, scoreboard.b]" :key="side?.key ?? 'empty'">
+        <div
+          v-if="side"
+          class="pixi-sb-side"
+          :class="[`pixi-sb-${side.key}`, { active: side.active }]"
+          :data-player-id="side.id"
+        >
+          <span
+            class="pixi-sb-portrait"
+            :style="side.avatarUrl ? { backgroundImage: `url(&quot;${side.avatarUrl}&quot;)` } : {}"
+          >{{ side.avatarUrl ? '' : playerInitial(side) }}</span>
+          <span class="pixi-sb-who">
+            <strong class="pixi-sb-name">
+              {{ side.name }}
+              <span v-if="side.pips.length" class="pixi-match-pips" role="img" :aria-label="`${labels.matchScore} : ${side.pips.filter(Boolean).length}/${side.pips.length}`">
+                <i v-for="(won, index) in side.pips" :key="index" :class="{ won }" />
+              </span>
+            </strong>
+            <small class="pixi-sb-sub">
+              <span v-if="side.subtitle">{{ side.subtitle }}</span>
+              <template v-for="chip in zoneChips(playerById(side.id))" :key="chip.id">
+                <button
+                  v-if="chip.id !== 'library' && zoneChipOpenable(chip)"
+                  type="button"
+                  class="pixi-sb-zone"
+                  :class="{ open: isZoneOpen(playerById(side.id), chip.id) }"
+                  :data-zone="chip.id"
+                  @click="openKnownZone(playerById(side.id), chip.zone)"
+                >{{ chip.label }} <b>{{ chip.count }}</b></button>
+              </template>
+            </small>
+            <span class="pixi-sb-lifebar"><i :style="{ width: `${Math.round(side.lifeRatio * 100)}%` }" /></span>
+          </span>
+          <span class="pixi-sb-life" :class="{ hit: lifeHits[side.key]?.delta < 0, heal: lifeHits[side.key]?.delta > 0 }">
+            {{ side.life }}
+            <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
+          </span>
+        </div>
+      </template>
+      <div class="pixi-sb-mid">
+        <span class="pixi-sb-turn">{{ scoreboard.turn ? `${labels.turn.toUpperCase()} ${scoreboard.turn}` : '' }}</span>
+        <span class="pixi-sb-phase">{{ promptPhaseName }}</span>
+      </div>
     </div>
-
+    <div v-if="evaluation && scoreboard" class="pixi-evaluation" :style="evaluationStyle" role="meter" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="evaluation.aPercent" :aria-label="labels.winChance">
+      <div class="pixi-evaluation-bar">
+        <i :style="{ width: `${evaluation.aPercent}%` }" />
+      </div>
+      <div class="pixi-evaluation-labels">
+        <span>{{ scoreboard.a?.name }} <b>{{ evaluation.aPercent }} %</b></span>
+        <span>{{ labels.winChance }}</span>
+        <span><b>{{ evaluation.bPercent }} %</b> {{ scoreboard.b?.name }}</span>
+      </div>
+    </div>
     <span
-      v-for="count in opponentHandCounts"
-      :key="`hand-count-${count.id}`"
-      class="pixi-hand-count"
-      :style="count.style"
-    >{{ count.count }} {{ labels.inHand }}</span>
+      v-for="label in spectatorHandLabels"
+      :key="`spectator-hand-${label.id}`"
+      class="pixi-spectator-hand-label"
+      :style="label.style"
+    >{{ label.text }}</span>
 
-    <div v-if="promptVisible" class="pixi-game-hint pixi-prompt" role="status">
+    <div v-if="promptVisible && layers.prompt" class="pixi-game-hint pixi-prompt" role="status">
       <template v-if="promptPhaseName">
         <span class="pixi-prompt-phase">{{ promptPhaseName }}</span> ·
       </template>
@@ -185,7 +263,7 @@
     </nav>
 
     <aside
-      v-if="drawerVisible"
+      v-if="drawerVisible && layers.drawer"
       ref="drawerElement"
       class="pixi-stack-panel pixi-drawer"
       :class="{ closed: !drawerOpen, 'pixi-side-panel': sidePanelVisible }"
@@ -270,9 +348,32 @@
       <img :src="previewCard.imageUrl" alt="">
     </div>
 
-    <div class="pixi-game-controls pixi-actions">
+    <div class="pixi-game-controls pixi-actions" :class="{ 'pixi-spectator-controls': layers.spectatorControls }">
       <div ref="extensionControls" class="pixi-extension-controls" />
-      <template v-if="isReplay">
+      <template v-if="layers.spectatorControls">
+        <button
+          v-if="layers.handsVisible"
+          type="button"
+          class="pixi-spectator-toggle pixi-toggle-hands"
+          :class="{ on: handsShown }"
+          :aria-pressed="handsShown ? 'true' : 'false'"
+          @click="toggleSpectatorHands"
+        >
+          {{ labels.spectatorHands }}
+        </button>
+        <button
+          v-if="layers.cinematic"
+          type="button"
+          class="pixi-spectator-toggle pixi-toggle-cinema"
+          :class="{ on: letterboxOn }"
+          :aria-pressed="letterboxOn ? 'true' : 'false'"
+          @click="toggleCinema"
+        >
+          {{ labels.cinemaMode }}
+        </button>
+      </template>
+      <template v-if="!layers.actions" />
+      <template v-else-if="isReplay">
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
       <template v-else-if="isPlay">
@@ -361,6 +462,53 @@
       </template>
     </div>
 
+    <!-- Spectator cinematic layer: spotlight, lower third, floating numbers. -->
+    <template v-if="layers.cinematic">
+      <div v-if="letterboxOn" class="pixi-letterbox-bar top" aria-hidden="true" />
+      <div v-if="letterboxOn" class="pixi-letterbox-bar bottom" aria-hidden="true" />
+      <div
+        v-if="spotlight"
+        :key="spotlight.key"
+        class="pixi-spotlight"
+        :class="{ 'with-target': spotlight.target }"
+        :style="{ '--glow': sideColor(spotlight.side) }"
+        aria-hidden="true"
+      >
+        <img class="pixi-spotlight-card" :src="pixiScryfallImageVariant(spotlight.imageUrl, 'large') || magicCardBackUrl" alt="">
+        <template v-if="spotlight.target">
+          <span class="pixi-spotlight-arrow">➜</span>
+          <img
+            v-if="spotlight.target.imageUrl"
+            class="pixi-spotlight-target"
+            :src="pixiScryfallImageVariant(spotlight.target.imageUrl, 'large')"
+            alt=""
+          >
+          <span v-else class="pixi-spotlight-target-player">{{ spotlight.target.name }}</span>
+        </template>
+      </div>
+      <div
+        v-if="caption"
+        :key="caption.key"
+        class="pixi-lower-third"
+        :style="{ '--glow': sideColor(caption.side) }"
+        role="status"
+      >
+        <span class="pixi-lower-tag">{{ caption.tag }}</span>
+        <span class="pixi-lower-text">{{ caption.text }}</span>
+      </div>
+      <span
+        v-for="item in floats"
+        :key="item.id"
+        class="pixi-float"
+        :class="`pixi-float-${item.kind}`"
+        :style="{ left: `${Math.round(item.x)}px`, top: `${Math.round(item.y)}px` }"
+        aria-hidden="true"
+      >{{ item.text }}</span>
+    </template>
+    <div v-if="layers.commentator && $slots.commentator" class="pixi-commentator-slot">
+      <slot name="commentator" :scene="activeScene" />
+    </div>
+
     <div
       v-if="inspectedZone"
       class="pixi-zone-viewer"
@@ -444,6 +592,7 @@ import {
     Texture,
 } from 'pixi.js';
 import {
+    PIXI_CARD_OUTLINE_COLORS,
     pixiCardOutlineColor,
     pixiCounterEntries,
     pixiRowSlots,
@@ -470,6 +619,17 @@ import {
     pixiTableLayout,
     pixiZoneFilters,
 } from '../helpers/PixiTableLayout.mjs';
+import {
+    pixiEvaluation,
+    pixiHandZoneCastables,
+    pixiScoreboard,
+    pixiSpectatorEvents,
+    pixiSpectatorHandRow,
+    pixiSpectatorLayout,
+    pixiSpectatorSeats,
+    pixiTableLayers,
+    pixiViewMode,
+} from '../helpers/PixiTableModes.mjs';
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
@@ -572,6 +732,28 @@ const settingsOpen = ref(false);
 const previewCard = ref(null);
 // Pixel geometry of the table, shared by the canvas and the DOM seats.
 const tableLayout = ref(null);
+
+// One table, two view modes (`scene.viewMode`): a mode only switches the
+// overlay layers; the battlefield, cards, arrows, phases, zone viewer and
+// hover preview are shared.
+const viewMode = computed(() => pixiViewMode(activeScene.value));
+const layers = computed(() => pixiTableLayers(viewMode.value, {
+    overrides: activeScene.value.layers,
+    playerCount: (activeScene.value.players ?? []).length,
+}));
+const spectatorHandsChoice = ref(null);
+const cinemaChoice = ref(null);
+const handsShown = computed(() => spectatorHandsChoice.value ?? layers.value.handsVisible);
+const letterboxOn = computed(() => {
+    return layers.value.cinematic && Boolean(cinemaChoice.value ?? layers.value.letterbox);
+});
+const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.value.scoreboard);
+// Cinematic layer state, driven by what changed between two host scenes.
+const spotlight = ref(null);
+const caption = ref(null);
+const cameraSide = ref('');
+const floats = ref([]);
+const lifeHits = ref({});
 
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
@@ -747,6 +929,7 @@ const handHover = pixiHandHoverLift(cardWidth);
 // the lifted image so the hover holds.
 const handSlotHeight = (20 / 13) * cardWidth;
 const handSlotHitArea = new Rectangle(-cardWidth / 2, cardHeight / 2 - handSlotHeight, cardWidth, handSlotHeight);
+const cardHitArea = new Rectangle(-cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight);
 const handHoverTop = -handHover.lift - (cardHeight / 2) * handHover.scale;
 const handHoverHitArea = new Rectangle(
     -(cardWidth / 2) * handHover.scale,
@@ -1119,6 +1302,17 @@ function createZoneBadge(container, zoneId, count) {
     container.addChild(label);
     return label;
 }
+// "Cim." / "Exil" on a hand copy of a card castable from that zone.
+function createHandZoneBadge(container, zone) {
+    const color = PIXI_CARD_OUTLINE_COLORS[zone] ?? 0xffffff;
+    const text = zone === 'graveyard' ? labels.value.graveyardShort : labels.value.exileShort;
+    const badge = badgeBox(container, text, { color: 0xffffff, fill: color, fontSize: 14, stroke: 0x0d0f12 });
+    badge.position.set(0, -cardHeight / 2 + 14);
+    badge.label = 'hand-zone-source';
+    container.addChild(badge);
+    return badge;
+}
+
 // "×N" on top of a pile of identical permanents.
 function setGroupBadge(view, count) {
     if (count <= 1) {
@@ -1159,7 +1353,7 @@ function showPreview(card) {
 }
 
 function isLocalHandView(view) {
-    return view.sceneZone === 'hand' && Boolean(view.scenePlayer?.local);
+    return Boolean(view.inLocalHand);
 }
 
 // Lift (or drop) the card image of a hand slot; the slot itself never moves.
@@ -1295,7 +1489,7 @@ function createCardView(model, options = {}) {
             }
             if (isLocalHandView(view)) {
                 tweenHandHover(view, true);
-            } else if (view.sceneZone === 'hand') {
+            } else if (view.hangsFromTop) {
                 // Opponent hands hang from the top edge: lean down into view.
                 targetView(view, view.restX, view.restY + cardHeight * 0.18 * view.restScale, 0, view.restScale * 1.12);
             } else {
@@ -1533,6 +1727,23 @@ function renderLiveScene() {
             }
             return view;
         });
+        if (player.local && layers.value.handCastables) {
+            // Cards the engine lets you cast or play from a graveyard or an
+            // exile zone join the end of the fan as linked copies; clicking
+            // one sends the real card and its real zone.
+            for (const { card, player: owner, zone } of pixiHandZoneCastables(allPlayers.value)) {
+                const copy = { ...card, id: `${card.id}:hand-${zone}`, raw: card.raw ?? card };
+                const view = createLiveCardView(copy, owner, zone, indexedViews);
+                view.handZoneSource = zone;
+                if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, zone);
+                handLayer.addChild(view);
+                playerHandViews.push(view);
+            }
+        }
+        for (const view of playerHandViews) {
+            view.inLocalHand = Boolean(player.local) && layers.value.handFan;
+            view.hangsFromTop = !player.local && !spectatorDuel.value;
+        }
         if (player.local) {
             handViews = playerHandViews;
         }
@@ -1776,10 +1987,27 @@ function layoutLocalHand(views, hand, width, height) {
     views.forEach((view, index) => {
         const slot = fan[index];
         view.handIndex = index;
-        view.visible = true;
+        view.visible = handsVisible();
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
-        if (!view.hovered) view.hitArea = handSlotHitArea;
+        if (!view.hovered) view.hitArea = view.inLocalHand ? handSlotHitArea : cardHitArea;
     });
+}
+
+// A spectator sees hands face up (when known), as small overlapping rows.
+function layoutSpectatorHand(views, hand) {
+    const row = pixiSpectatorHandRow({ ...hand, count: views.length });
+    const scale = hand.cardWidth / cardWidth;
+    views.forEach((view, index) => {
+        const slot = row[index];
+        view.handIndex = index;
+        view.visible = handsVisible();
+        view.hitArea = cardHitArea;
+        placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+    });
+}
+
+function handsVisible() {
+    return viewMode.value === 'player' || handsShown.value;
 }
 
 function layoutOpponentHand(views, hand) {
@@ -1787,7 +2015,7 @@ function layoutOpponentHand(views, hand) {
     const scale = hand.backWidth / cardWidth;
     views.forEach((view, index) => {
         const slot = fan[index];
-        view.visible = true;
+        view.visible = handsVisible();
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
     });
 }
@@ -1803,24 +2031,35 @@ function layoutScene() {
     const { width, height } = app.screen;
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
-    const layout = pixiTableLayout({
-        drawerWidth: drawerCoverWidth(width),
-        height,
-        opponentCount: opponents.length,
-        width,
-    });
+    const duel = spectatorDuel.value && opponents.length === 1;
+    const layout = duel
+        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, letterbox: letterboxOn.value, width })
+        : pixiTableLayout({
+            drawerWidth: drawerCoverWidth(width),
+            height,
+            opponentCount: opponents.length,
+            width,
+        });
     tableLayout.value = layout;
     livePlayerAnchors = new Map();
     if (localEntry) {
         livePlayerAnchors.set(localEntry.player.id, layout.local.avatar);
         layoutBoard(localEntry, layout.local.board, width);
-        layoutLocalHand(localEntry.handViews, layout.local.hand, width, height);
+        if (duel) {
+            layoutSpectatorHand(localEntry.handViews, layout.local.hand);
+        } else {
+            layoutLocalHand(localEntry.handViews, layout.local.hand, width, height);
+        }
     }
     opponents.forEach((entry, index) => {
         const seat = layout.opponents[index];
         livePlayerAnchors.set(entry.player.id, seat.avatar);
         layoutBoard(entry, seat.board, width);
-        layoutOpponentHand(entry.handViews, seat.hand);
+        if (duel) {
+            layoutSpectatorHand(entry.handViews, seat.hand);
+        } else {
+            layoutOpponentHand(entry.handViews, seat.hand);
+        }
     });
     layoutLinkedExileViews();
     drawTable(layout, height);
@@ -2057,6 +2296,10 @@ function zoneChips(player) {
     });
 }
 
+function playerById(id) {
+    return allPlayers.value.find(player => player.id === id) ?? null;
+}
+
 function zoneChipOpenable(chip) {
     return chip.openable;
 }
@@ -2219,6 +2462,7 @@ function leaveCardHover() {
 watch(
     () => [activeScene.value, focusedOpponentId.value, compactViewport.value],
     () => {
+        playCinematics(activeScene.value);
         if (app) {
             renderLiveScene();
         }
@@ -2226,7 +2470,127 @@ watch(
     { deep: true, flush: 'post' },
 );
 
-watch(drawerOpen, () => layoutScene(), { flush: 'post' });
+watch([drawerOpen, letterboxOn, handsShown], () => layoutScene(), { flush: 'post' });
+
+// --- Spectator layers -----------------------------------------------------
+const px = value => `${Math.round(value)}px`;
+const scoreboard = computed(() => (spectatorDuel.value
+    ? pixiScoreboard(activeScene.value, { avatarUrl: pixiPlayerAvatarUrl, winsNeeded: matchWinsNeeded.value })
+    : null));
+const evaluation = computed(() => pixiEvaluation(activeScene.value, layers.value));
+const scoreboardStyle = computed(() => {
+    const geometry = tableLayout.value?.scoreboard;
+    return geometry ? {
+        '--sb-mid': px(geometry.midWidth),
+        '--sb-pad': px(geometry.pad),
+        '--sb-portrait': px(geometry.portrait * 2),
+        '--sb-side': px(geometry.sideWidth),
+        height: px(geometry.height),
+        left: px(geometry.x - geometry.midWidth / 2 - geometry.sideWidth),
+        top: px(geometry.top),
+    } : {};
+});
+const evaluationStyle = computed(() => {
+    const geometry = tableLayout.value?.evaluation;
+    return geometry ? { left: px(geometry.x - geometry.width / 2), top: px(geometry.top), width: px(geometry.width) } : {};
+});
+const spectatorHandLabels = computed(() => {
+    const layout = tableLayout.value;
+    if (!spectatorDuel.value || !handsShown.value || !layout?.scoreboard) return [];
+    const { a, b } = pixiSpectatorSeats(allPlayers.value);
+    return [[a, layout.local.hand], [b, layout.opponents[0]?.hand]].flatMap(([player, hand]) => {
+        if (!player || !hand || !(player.hand ?? []).length) return [];
+        const cardHeightPx = hand.cardWidth * (88 / 63);
+        return [{
+            id: player.id,
+            style: { left: px(hand.x), top: px(hand.bottom - cardHeightPx - 18) },
+            text: `${labels.value.handOf} ${player.name}`,
+        }];
+    });
+});
+function sideColor(side) {
+    return side === 'a' ? 'var(--seat-a)' : side === 'b' ? 'var(--seat-b)' : 'var(--gold)';
+}
+function toggleSpectatorHands() {
+    spectatorHandsChoice.value = !handsShown.value;
+}
+function toggleCinema() {
+    cinemaChoice.value = !letterboxOn.value;
+}
+
+let previousEventScene = activeScene.value;
+let cinematicSerial = 0;
+let cameraKey = 0;
+const cinematicTimers = new Set();
+function cinematicLater(callback, delay) {
+    const timer = window.setTimeout(() => {
+        cinematicTimers.delete(timer);
+        callback();
+    }, delay);
+    cinematicTimers.add(timer);
+}
+function permanentRestPosition(cardId) {
+    for (const entry of livePlayerViews) {
+        const view = entry.permanentViews.find(candidate => candidate.cardId === cardId);
+        if (view && view.restX !== undefined) return { x: view.restX, y: view.restY };
+    }
+    return null;
+}
+function addFloat(cardId, text, kind) {
+    const position = permanentRestPosition(cardId);
+    if (!position) return;
+    const item = { id: (cinematicSerial += 1), kind, text, x: position.x, y: position.y };
+    floats.value = [...floats.value, item];
+    cinematicLater(() => {
+        floats.value = floats.value.filter(entry => entry.id !== item.id);
+    }, 1500);
+}
+const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+
+// Spotlight, lower third, camera emphasis and floating numbers, all read
+// from what the engine's projection changed between two displayed scenes.
+function playCinematics(scene) {
+    const previous = previousEventScene;
+    previousEventScene = scene;
+    if (!layers.value.cinematic || previous === scene) return;
+    const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
+    const key = (cinematicSerial += 1);
+    if (events.spotlight) {
+        spotlight.value = { ...events.spotlight, key };
+        cinematicLater(() => {
+            if (spotlight.value?.key === key) spotlight.value = null;
+        }, 1900);
+    }
+    if (events.caption) {
+        caption.value = { ...events.caption, key };
+        cinematicLater(() => {
+            if (caption.value?.key === key) caption.value = null;
+        }, 2800);
+    }
+    const side = events.spotlight?.side ?? events.attack?.side ?? '';
+    if (side) {
+        cameraSide.value = side;
+        cameraKey = key;
+        cinematicLater(() => {
+            if (cameraKey === key) cameraSide.value = '';
+        }, 2600);
+    }
+    for (const delta of events.lifeDeltas) {
+        lifeHits.value = { ...lifeHits.value, [delta.side]: { delta: delta.delta, key } };
+        cinematicLater(() => {
+            if (lifeHits.value[delta.side]?.key === key) {
+                const { [delta.side]: _, ...rest } = lifeHits.value;
+                lifeHits.value = rest;
+            }
+        }, 1400);
+    }
+    for (const delta of events.statDeltas) {
+        addFloat(delta.cardId, `${signed(delta.power)}/${signed(delta.toughness)}`, delta.power + delta.toughness >= 0 ? 'buff' : 'damage');
+    }
+    for (const exiled of events.exiled) {
+        addFloat(exiled.cardId, labels.value.zoneNames.exile, 'exile');
+    }
+}
 
 watch(
     () => opponentPlayers.value.find(player => player.active)?.id ?? '',
@@ -2308,6 +2672,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     window.clearTimeout(autoPassTimer);
+    for (const timer of cinematicTimers) window.clearTimeout(timer);
+    cinematicTimers.clear();
     visualSceneLatch.cancel();
     emit('controls-ready', null);
     emit('decision-host-ready', null);
@@ -2342,6 +2708,8 @@ onBeforeUnmount(() => {
     --line: rgb(255 255 255 / 9%);
     --prio: #4aa8ff;
     --attack: #e0543c;
+    --seat-a: #e0703c;
+    --seat-b: #4aa8ff;
     position: relative;
     container-type: size;
     width: 100%;
@@ -3212,5 +3580,402 @@ button {
     .pixi-mobile-player-summaries { display: flex; gap: .3rem; }
     .pixi-mobile-player-summaries button { display: grid; padding: .2rem .6rem; font-size: .62rem; }
     .pixi-game-mobile-focus .pixi-prompt { top: 52cqh; }
+}
+/* ---- Spectator view (docs/design/spectator-mockup.html) ---------------- */
+.pixi-view-spectator .pixi-game-canvas {
+    transition: transform .8s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Camera emphasis: lean gently toward the side that acts. */
+.pixi-game-canvas.pixi-camera-a {
+    transform: scale(1.035);
+    transform-origin: 50% 78%;
+}
+
+.pixi-game-canvas.pixi-camera-b {
+    transform: scale(1.035);
+    transform-origin: 50% 22%;
+}
+
+.pixi-scoreboard {
+    position: absolute;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: var(--sb-side) var(--sb-mid) var(--sb-side);
+    filter: drop-shadow(0 1cqh 2cqh rgb(0 0 0 / 60%));
+    transition: top .6s;
+}
+
+.pixi-sb-side {
+    display: flex;
+    align-items: center;
+    gap: 1cqw;
+    min-width: 0;
+    padding: 0 var(--sb-pad);
+    border: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.pixi-sb-a {
+    grid-row: 1;
+    grid-column: 1;
+    border-right: 0;
+    border-radius: 1.4cqh 0 0 1.4cqh;
+}
+
+.pixi-sb-b {
+    grid-row: 1;
+    grid-column: 3;
+    flex-direction: row-reverse;
+    border-left: 0;
+    border-radius: 0 1.4cqh 1.4cqh 0;
+    text-align: right;
+}
+
+.pixi-sb-a.active { box-shadow: inset .4cqh 0 0 var(--seat-a); }
+.pixi-sb-b.active { box-shadow: inset -.4cqh 0 0 var(--seat-b); }
+
+.pixi-sb-portrait {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--sb-portrait);
+    height: var(--sb-portrait);
+    border-radius: 50%;
+    background: #1b2027 center / cover;
+    font-weight: 800;
+}
+
+.pixi-sb-a .pixi-sb-portrait { box-shadow: 0 0 0 .3cqh var(--seat-a); }
+.pixi-sb-b .pixi-sb-portrait { box-shadow: 0 0 0 .3cqh var(--seat-b); }
+
+.pixi-sb-who {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .4cqh;
+    min-width: 0;
+}
+
+.pixi-sb-name {
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    overflow: hidden;
+    font-size: max(12px, 1.9cqh);
+    font-weight: 800;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+
+.pixi-sb-b .pixi-sb-name,
+.pixi-sb-b .pixi-sb-sub { flex-direction: row-reverse; }
+
+.pixi-sb-zone {
+    flex: none;
+    border: 1px solid var(--line);
+    border-radius: .8cqh;
+    padding: 0 .7cqh;
+    background: rgb(255 255 255 / 5%);
+    color: var(--muted);
+    font-size: inherit;
+    cursor: pointer;
+}
+
+.pixi-sb-zone b { color: var(--ink); }
+.pixi-sb-zone:hover,
+.pixi-sb-zone.open { border-color: var(--gold-soft); color: var(--gold); }
+
+.pixi-sb-sub {
+    display: flex;
+    gap: .8cqh;
+    align-items: center;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-sb-lifebar {
+    height: .8cqh;
+    overflow: hidden;
+    border-radius: .4cqh;
+    background: rgb(255 255 255 / 8%);
+}
+
+.pixi-sb-lifebar i {
+    display: block;
+    height: 100%;
+    transition: width .6s;
+}
+
+.pixi-sb-a .pixi-sb-lifebar i { background: linear-gradient(90deg, #9c3d1c, var(--seat-a)); }
+.pixi-sb-b .pixi-sb-lifebar i { margin-left: auto; background: linear-gradient(270deg, #1b4f86, var(--seat-b)); }
+
+.pixi-sb-life {
+    position: relative;
+    min-width: 6cqh;
+    font-size: max(20px, 4.2cqh);
+    font-weight: 900;
+    text-align: center;
+    transition: color .3s;
+}
+
+.pixi-sb-life.hit { color: #ff6b55; }
+.pixi-sb-life.heal { color: #8fe39a; }
+
+.pixi-sb-float {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    color: #ff6b55;
+    font-size: .8em;
+    font-style: normal;
+    text-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 80%);
+    animation: pixi-float-up 1.4s ease-out forwards;
+}
+
+.pixi-sb-life.heal .pixi-sb-float { color: #8fe39a; }
+
+.pixi-sb-mid {
+    grid-row: 1;
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: #0b0d10;
+    text-align: center;
+}
+
+.pixi-sb-turn {
+    color: var(--gold);
+    font-size: max(10px, 1.3cqh);
+    font-weight: 800;
+    letter-spacing: .1em;
+}
+
+.pixi-sb-phase {
+    margin-top: .3cqh;
+    font-size: max(11px, 1.6cqh);
+    font-weight: 700;
+}
+
+.pixi-evaluation {
+    position: absolute;
+    z-index: 20;
+    transition: top .6s;
+}
+
+.pixi-evaluation-bar {
+    display: flex;
+    height: 1cqh;
+    overflow: hidden;
+    border-radius: .5cqh;
+    background: var(--seat-b);
+}
+
+.pixi-evaluation-bar i {
+    display: block;
+    background: var(--seat-a);
+    transition: width 1s;
+}
+
+.pixi-evaluation-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: .4cqh;
+    color: var(--muted);
+    font-size: max(10px, 1.3cqh);
+}
+
+.pixi-evaluation-labels b { color: var(--ink); }
+
+.pixi-spectator-hand-label {
+    position: absolute;
+    z-index: 8;
+    color: var(--muted);
+    font-size: max(10px, 1.25cqh);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.pixi-spectator-duel .pixi-actions.pixi-spectator-controls {
+    right: auto;
+    bottom: 1.6cqh;
+    left: 50%;
+    z-index: 31;
+    flex-direction: row;
+    align-items: center;
+    max-width: 70cqw;
+    transform: translateX(-50%);
+}
+
+.pixi-actions.pixi-spectator-controls { flex-direction: row; align-items: center; }
+
+.pixi-spectator-toggle {
+    border: 1px solid var(--line);
+    border-radius: 2cqh;
+    padding: .7cqh 1.4cqh;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.45cqh);
+    cursor: pointer;
+}
+
+.pixi-spectator-toggle.on {
+    border-color: var(--gold-soft);
+    color: var(--gold);
+}
+
+.pixi-letterbox-bar {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 30;
+    height: 5.5cqh;
+    background: #000;
+    animation: pixi-fade-in .6s ease-out;
+    pointer-events: none;
+}
+
+.pixi-letterbox-bar.top { top: 0; }
+.pixi-letterbox-bar.bottom { bottom: 0; }
+
+.pixi-spotlight {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4cqw;
+    background: radial-gradient(circle at 50% 48%, rgb(0 0 0 / 15%) 0, rgb(0 0 0 / 78%) 55%);
+    animation: pixi-fade-in .35s ease-out;
+    pointer-events: none;
+}
+
+.pixi-spotlight-card {
+    width: 34cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: 1.6cqh;
+    box-shadow: 0 0 0 .3cqh var(--glow), 0 0 6cqh var(--glow), 0 3cqh 6cqh rgb(0 0 0 / 80%);
+    animation: pixi-spotlight-in .45s cubic-bezier(.2, 1.3, .4, 1);
+}
+
+.pixi-spotlight-arrow {
+    color: var(--glow);
+    font-size: 6cqh;
+    opacity: .9;
+}
+
+.pixi-spotlight-target {
+    width: 22cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: 1.2cqh;
+    box-shadow: 0 0 0 .3cqh #ff6b55, 0 2cqh 4cqh rgb(0 0 0 / 80%);
+    filter: saturate(.8);
+}
+
+.pixi-spotlight-target-player {
+    padding: 1.2cqh 2cqh;
+    border: .3cqh solid #ff6b55;
+    border-radius: 2cqh;
+    background: var(--panel);
+    font-size: 2.4cqh;
+    font-weight: 800;
+}
+
+.pixi-lower-third {
+    position: absolute;
+    bottom: 9cqh;
+    left: 50%;
+    z-index: 26;
+    display: flex;
+    align-items: stretch;
+    transform: translateX(-50%);
+    animation: pixi-lower-in .4s ease-out;
+}
+
+.pixi-letterbox .pixi-lower-third { bottom: 11cqh; }
+
+.pixi-lower-tag {
+    display: flex;
+    align-items: center;
+    padding: .9cqh 1.2cqw;
+    border-radius: 1cqh 0 0 1cqh;
+    background: var(--glow);
+    color: #1a1206;
+    font-size: max(11px, 1.5cqh);
+    font-weight: 900;
+    letter-spacing: .1em;
+}
+
+.pixi-lower-text {
+    padding: .9cqh 1.6cqw;
+    border: 1px solid var(--line);
+    border-left: 0;
+    border-radius: 0 1cqh 1cqh 0;
+    background: var(--panel);
+    font-size: max(13px, 2cqh);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pixi-float {
+    position: absolute;
+    z-index: 27;
+    color: #ff6b55;
+    font-size: max(18px, 4cqh);
+    font-weight: 900;
+    text-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 80%);
+    transform: translate(-50%, -50%);
+    animation: pixi-float-up 1.4s ease-out forwards;
+    pointer-events: none;
+}
+
+.pixi-float-buff { color: #8fe39a; }
+
+.pixi-float-exile {
+    padding: 1cqh 2cqh;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(255 255 255 / 85%) 0, rgb(255 255 255 / 0%) 70%);
+    color: #fff;
+    font-size: max(14px, 2.4cqh);
+}
+
+.pixi-commentator-slot {
+    position: absolute;
+    top: 22cqh;
+    left: 1.5cqw;
+    z-index: 22;
+    width: 21cqw;
+    max-width: 330px;
+}
+
+@keyframes pixi-float-up {
+    0% { opacity: 0; translate: 0 1cqh; scale: .6; }
+    20% { opacity: 1; translate: 0 -1cqh; scale: 1.15; }
+    100% { opacity: 0; translate: 0 -8cqh; scale: 1; }
+}
+
+@keyframes pixi-spotlight-in {
+    from { transform: scale(.7) translateY(4cqh); }
+}
+
+@keyframes pixi-lower-in {
+    from { opacity: 0; transform: translate(-50%, 3cqh); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pixi-game-canvas.pixi-camera-a,
+    .pixi-game-canvas.pixi-camera-b { transform: none; }
+    .pixi-spotlight-card,
+    .pixi-lower-third,
+    .pixi-float,
+    .pixi-sb-float { animation: none; }
 }
 </style>

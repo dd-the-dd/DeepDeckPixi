@@ -74,6 +74,12 @@ function card(key, overrides = {}) {
     };
 }
 
+// A card the sample engine lets the local player cast from its zone.
+function castable(key, label) {
+    const value = card(key, { actionable: true });
+    return { ...value, raw: { ...value.raw, actionState: { actionable: true, options: [{ kind: 'castSpell', label }] } } };
+}
+
 function many(key, count, overrides = {}) {
     return Array.from({ length: count }, () => card(key, overrides));
 }
@@ -102,8 +108,13 @@ function withStats(value, power, toughness) {
     return { ...value, raw: { ...value.raw, ...stats(power, toughness).raw } };
 }
 
-/** A two- or four-player table in the declare-attackers step, like the mockup. */
-export function pixiDemoScene({ players = 2 } = {}) {
+/**
+ * A two- or four-player table in the declare-attackers step, like the
+ * mockup. `viewMode: 'spectator'` gives the broadcast sample: both hands
+ * known, deck lines and a sample win probability.
+ */
+export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
+    const spectator = viewMode === 'spectator';
     serial = 0;
     const drc = withStats(card('drc'), 3, 3);
     const construct = withStats(card('construct', { counters: { '+1/+1': 1 } }), 5, 5);
@@ -136,11 +147,15 @@ export function pixiDemoScene({ players = 2 } = {}) {
         local: true,
         mana: [{ amount: 1, symbol: 'R' }, { amount: 1, symbol: 'G' }, { amount: 2, symbol: 'C' }],
         matchWins: 1,
-        name: 'Toi',
+        name: spectator ? 'Alpha' : 'Toi',
+        subtitle: 'Izzet Prowess · ELO 1840',
         zones: [
             zone('library', [], 38),
-            zone('graveyard', ['bauble', 'ponder', 'bolt', 'foothills', 'ragavan'].map(key => card(key))),
-            zone('exile', [card('ragavan')]),
+            zone('graveyard', [
+                ...['bauble', 'bolt', 'foothills', 'ragavan'].map(key => card(key)),
+                castable('ponder', 'Flashback'),
+            ]),
+            zone('exile', [castable('bolt', 'Cast from exile')]),
         ],
     };
     const mathilde = {
@@ -152,14 +167,17 @@ export function pixiDemoScene({ players = 2 } = {}) {
             withStats(card('adeline', { tapped: true }), 3, 4),
             ...many('human', 2).map(value => withStats(value, 1, 1)),
         ],
-        hand: backs(4),
+        hand: spectator && players < 4
+            ? ['bolt', 'solitude', 'thalia', 'plains'].map(key => card(key, { knownToViewer: true }))
+            : backs(4),
         handCount: 4,
         id: 'mathilde',
         life: 18,
         local: false,
         matchWins: 1,
-        name: 'Mathilde',
+        name: spectator ? 'Bêta' : 'Mathilde',
         priority: true,
+        subtitle: 'Boros Humains · ELO 1795',
         zones: [
             zone('library', [], 41),
             zone('graveyard', [card('thalia'), card('human'), card('plains')]),
@@ -209,6 +227,7 @@ export function pixiDemoScene({ players = 2 } = {}) {
             showPassPriority: true,
             showPassTurn: true,
         },
+        ...(spectator ? { evaluation: 0.54, viewMode: 'spectator' } : {}),
         log: [
             { id: 'l1', text: 'Toi lances Mishra’s Bauble', turn: 5 },
             { id: 'l2', text: 'Toi surveilles 1 — au cimetière', turn: 5 },
