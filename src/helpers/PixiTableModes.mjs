@@ -284,67 +284,141 @@ function stackTargetIds(item) {
         .filter(Boolean);
 }
 
+function cardDamage(card) {
+    const raw = card?.raw ?? {};
+    const value = card?.damageMarked ?? card?.state?.damageMarked ?? raw.state?.damageMarked ?? raw.damageMarked ?? 0;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+}
+
+function stackKind(item) {
+    return String(item?.type ?? '').toLowerCase() === 'spell' || item?.type === 'INSTANT' ? 'spell' : 'ability';
+}
+
+/** Most stack objects the cinema centre shows at once. */
+export const PIXI_CINEMA_STACK_LIMIT = 5;
+
 /**
- * What changed between two displayed scenes, for the spectator's cinematic
- * layer: the spell or ability that just went on the stack (spotlight), new
- * attackers, life and P/T changes the engine reported, and permanents that
- * left the battlefield for exile. The first scene has no events.
+ * What changed between two displayed scenes, for the spectator's cinema
+ * layer. Only engine-sent data is read: stack objects, combat links, life
+ * totals, damage marked and which permanents left the battlefield.
+ *
+ * - `stackCast`: a spell or ability just went on the stack. The centre shows
+ *   the whole stack (oldest first, at most PIXI_CINEMA_STACK_LIMIT), each card
+ *   with its own caster. Casts are the only centre beats.
+ * - `snaps`: outcomes shown where they happen. A combat attacker flies onto
+ *   the player it hit (`hit`) or the creature it fought (`clash`); a resolved
+ *   spell with an engine-given target flies onto it (`spell`). `destroyedIds`
+ *   are the permanents that left the battlefield in that exchange.
+ *   Attack declarations alone produce nothing.
+ * - `lifeDeltas`: every life change; losses also become a `damage` caption.
  */
 export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
-    const empty = { actingPlayerId: null, attack: null, caption: null, exiled: [], lifeDeltas: [], spotlight: null, statDeltas: [] };
+    const empty = { actingPlayerId: null, caption: null, exiled: [], lifeDeltas: [], snaps: [], stackCast: null, statDeltas: [] };
     if (!previous || !next) return empty;
     const players = next.players ?? [];
-    const playerName = id => players.find(player => player.id === id)?.name ?? '';
+    const playerById = id => players.find(player => player.id === id) ?? null;
+    const playerName = id => playerById(id)?.name ?? '';
     const { a } = pixiSpectatorSeats(players);
     const sideOf = id => (id && a && id === a.id ? 'a' : 'b');
 
-    let spotlight = null;
-    const top = stackTop(next);
-    const previousIds = new Set((previous.stack ?? []).map(item => item.id));
-    if (top && !previousIds.has(top.id)) {
-        const controllerId = stackController(top);
-        const targetId = stackTargetIds(top)[0] ?? null;
-        const targetCard = targetId ? findBattlefieldCard(next, targetId) : null;
-        const targetPlayer = targetId && !targetCard ? players.find(player => player.id === targetId) : null;
-        spotlight = {
-            controllerId,
-            id: top.id,
-            imageUrl: top.imageUrl || top.card?.imageUrl || '',
-            kind: String(top.type ?? '').toLowerCase() === 'spell' || top.type === 'INSTANT' ? 'spell' : 'ability',
-            name: top.name ?? top.card?.name ?? '',
-            side: controllerId ? sideOf(controllerId) : null,
-            target: targetCard
-                ? { cardId: targetCard.card.id, imageUrl: targetCard.card.imageUrl ?? '', name: targetCard.card.name ?? '' }
-                : targetPlayer ? { name: targetPlayer.name ?? '', playerId: targetPlayer.id } : null,
-        };
+    const previousCards = new Map();
+    for (const player of previous.players ?? []) {
+        for (const card of player.battlefield ?? []) previousCards.set(card.id, { card, playerId: player.id });
     }
-
-    const previousAttackers = new Set((previous.combat ?? []).filter(link => link.kind === 'attack').map(link => link.sourceCardId));
-    const newAttacks = (next.combat ?? []).filter(link => link.kind === 'attack' && !previousAttackers.has(link.sourceCardId));
-    let attack = null;
-    if (newAttacks.length) {
-        const owner = findBattlefieldCard(next, newAttacks[0].sourceCardId)?.player ?? null;
-        attack = {
-            attackerCount: newAttacks.length,
-            playerId: owner?.id ?? null,
-            side: owner ? sideOf(owner.id) : null,
-            targetPlayerIds: [...new Set(newAttacks.map(link => link.targetPlayerId).filter(Boolean))],
-        };
+    const nextCards = new Map();
+    for (const player of players) {
+        for (const card of player.battlefield ?? []) nextCards.set(card.id, { card, playerId: player.id });
     }
+    const leftBattlefield = id => previousCards.has(id) && !nextCards.has(id);
+    const tookDamage = id => nextCards.has(id) && previousCards.has(id) &&
+        cardDamage(nextCards.get(id).card) > cardDamage(previousCards.get(id).card);
 
     const previousPlayers = new Map((previous.players ?? []).map(player => [player.id, player]));
     const lifeDeltas = players.flatMap(player => {
         const before = previousPlayers.get(player.id);
         const delta = before ? Number(player.life) - Number(before.life) : 0;
-        return Number.isFinite(delta) && delta !== 0 ? [{ delta, playerId: player.id, side: sideOf(player.id) }] : [];
+        return Number.isFinite(delta) && delta !== 0
+            ? [{ delta, from: Number(before.life), playerId: player.id, side: sideOf(player.id), to: Number(player.life) }]
+            : [];
     });
+    const lostLife = new Set(lifeDeltas.filter(delta => delta.delta < 0).map(delta => delta.playerId));
 
-    const previousCards = new Map();
-    for (const player of previous.players ?? []) {
-        for (const card of player.battlefield ?? []) previousCards.set(card.id, card);
+    // Casts: the centre shows the stack as it grows.
+    let stackCast = null;
+    const stack = next.stack ?? [];
+    const previousIds = new Set((previous.stack ?? []).map(item => item.id));
+    const newIds = stack.filter(item => !previousIds.has(item.id)).map(item => item.id);
+    if (newIds.length) {
+        const shown = stack.slice(-PIXI_CINEMA_STACK_LIMIT);
+        stackCast = {
+            cards: shown.map(item => {
+                const controllerId = stackController(item);
+                const targetId = stackTargetIds(item)[0] ?? null;
+                const targetCard = targetId ? findBattlefieldCard(next, targetId) : null;
+                const targetPlayer = targetId && !targetCard ? playerById(targetId) : null;
+                return {
+                    caster: controllerId ? { id: controllerId, name: playerName(controllerId) } : null,
+                    id: item.id,
+                    imageUrl: item.imageUrl || item.card?.imageUrl || '',
+                    isNew: newIds.includes(item.id),
+                    kind: stackKind(item),
+                    name: item.name ?? item.card?.name ?? '',
+                    side: controllerId ? sideOf(controllerId) : null,
+                    target: targetCard
+                        ? { cardId: targetCard.card.id, imageUrl: targetCard.card.imageUrl ?? '', name: targetCard.card.name ?? '' }
+                        : targetPlayer ? { name: targetPlayer.name ?? '', playerId: targetPlayer.id } : null,
+                };
+            }),
+            hidden: Math.max(0, stack.length - shown.length),
+            newIds,
+        };
     }
+
+    // Outcomes, snapped onto their targets.
+    const snaps = [];
+    const previousCombat = previous.combat ?? [];
+    const attacks = previousCombat.filter(link => link.kind === 'attack');
+    const blocks = previousCombat.filter(link => link.kind === 'block');
+    const blockedAttackers = new Set(blocks.map(link => link.targetCardId));
+    for (const block of blocks) {
+        const fighters = [block.targetCardId, block.sourceCardId];
+        if (!fighters.some(id => leftBattlefield(id) || tookDamage(id))) continue;
+        snaps.push({
+            destroyedIds: fighters.filter(leftBattlefield),
+            kind: 'clash',
+            sourceCardId: block.targetCardId,
+            targetCardId: block.sourceCardId,
+        });
+    }
+    for (const attack of attacks) {
+        if (blockedAttackers.has(attack.sourceCardId)) continue;
+        if (attack.targetPlayerId && lostLife.has(attack.targetPlayerId)) {
+            snaps.push({ destroyedIds: [], kind: 'hit', sourceCardId: attack.sourceCardId, targetPlayerId: attack.targetPlayerId });
+        } else if (attack.targetCardId && (leftBattlefield(attack.targetCardId) || tookDamage(attack.targetCardId))) {
+            snaps.push({
+                destroyedIds: leftBattlefield(attack.targetCardId) ? [attack.targetCardId] : [],
+                kind: 'hit',
+                sourceCardId: attack.sourceCardId,
+                targetCardId: attack.targetCardId,
+            });
+        }
+    }
+    const nextIds = new Set(stack.map(item => item.id));
+    for (const item of previous.stack ?? []) {
+        if (nextIds.has(item.id)) continue;
+        for (const targetId of stackTargetIds(item)) {
+            const source = { kind: 'spell', sourceImageUrl: item.imageUrl || item.card?.imageUrl || '', sourceName: item.name ?? '' };
+            if (previousCards.has(targetId) && (leftBattlefield(targetId) || tookDamage(targetId))) {
+                snaps.push({ ...source, destroyedIds: leftBattlefield(targetId) ? [targetId] : [], targetCardId: targetId });
+            } else if (lostLife.has(targetId)) {
+                snaps.push({ ...source, destroyedIds: [], targetPlayerId: targetId });
+            }
+        }
+    }
+
     const statDeltas = players.flatMap(player => (player.battlefield ?? []).flatMap(card => {
-        const before = previousCards.get(card.id);
+        const before = previousCards.get(card.id)?.card;
         if (!before) return [];
         const now = cardStats(card);
         const then = cardStats(before);
@@ -361,11 +435,7 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
 
     const text = {
         ability: 'CAPACITÉ',
-        attack: 'ATTAQUE',
-        attacksWith: 'attaque avec',
         casts: 'lance',
-        creature: 'créature',
-        creatures: 'créatures',
         damage: 'DÉGÂTS',
         loses: 'perd',
         on: 'sur',
@@ -373,27 +443,25 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
         ...labels,
     };
     let caption = null;
-    if (spotlight) {
-        const who = playerName(spotlight.controllerId);
-        const target = spotlight.target ? ` ${text.on} ${spotlight.target.name}` : '';
-        caption = spotlight.kind === 'spell'
-            ? { side: spotlight.side, tag: text.spell, text: `${who ? `${who} ${text.casts} ` : ''}${spotlight.name}${target}` }
-            : { side: spotlight.side, tag: text.ability, text: `${spotlight.name}${target}` };
-    } else if (attack) {
-        const noun = attack.attackerCount > 1 ? text.creatures : text.creature;
-        caption = { side: attack.side, tag: text.attack, text: `${playerName(attack.playerId)} ${text.attacksWith} ${attack.attackerCount} ${noun}` };
+    const newest = stackCast?.cards.at(-1);
+    if (newest) {
+        const who = newest.caster?.name ?? '';
+        const target = newest.target ? ` ${text.on} ${newest.target.name}` : '';
+        caption = newest.kind === 'spell'
+            ? { side: newest.side, tag: text.spell, text: `${who ? `${who} ${text.casts} ` : ''}${newest.name}${target}` }
+            : { side: newest.side, tag: text.ability, text: `${newest.name}${target}` };
     } else {
         const loss = lifeDeltas.find(delta => delta.delta < 0);
         if (loss) caption = { side: loss.side, tag: text.damage, text: `${playerName(loss.playerId)} ${text.loses} ${-loss.delta}` };
     }
 
     return {
-        actingPlayerId: spotlight?.controllerId ?? attack?.playerId ?? null,
-        attack,
+        actingPlayerId: newest?.caster?.id ?? null,
         caption,
         exiled,
         lifeDeltas,
-        spotlight,
+        snaps,
+        stackCast,
         statDeltas,
     };
 }

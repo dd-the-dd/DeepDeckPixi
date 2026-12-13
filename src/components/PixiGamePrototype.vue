@@ -1,5 +1,6 @@
 <template>
   <section
+    ref="tableRoot"
     class="pixi-game-prototype pixi-table-b"
     :class="{
       'pixi-game-live': isPlay,
@@ -503,30 +504,80 @@
       </template>
     </div>
 
-    <!-- Spectator cinematic layer: spotlight, lower third, floating numbers. -->
+    <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
       <div v-if="letterboxOn" class="pixi-letterbox-bar top" aria-hidden="true" />
       <div v-if="letterboxOn" class="pixi-letterbox-bar bottom" aria-hidden="true" />
+      <!-- Casts are the only centre beats: the stack grows with each one. -->
       <div
-        v-if="spotlight"
-        :key="spotlight.key"
-        class="pixi-spotlight"
-        :class="{ 'with-target': spotlight.target }"
-        :style="{ '--glow': sideColor(spotlight.side) }"
+        v-if="castShow"
+        :key="castShow.key"
+        class="pixi-cast-stage"
+        :class="{ 'with-target': castNewest?.target }"
         aria-hidden="true"
       >
-        <img class="pixi-spotlight-card" :src="pixiScryfallImageVariant(spotlight.imageUrl, 'large') || magicCardBackUrl" alt="">
-        <template v-if="spotlight.target">
-          <span class="pixi-spotlight-arrow">➜</span>
+        <div
+          v-for="card in castShow.cards"
+          :key="card.id"
+          class="pixi-cast-card"
+          :class="{ newest: card === castNewest, fresh: card.isNew }"
+          :style="{ '--glow': sideColor(card.side), '--cast-size': card === castNewest ? castShow.size : castShow.olderSize }"
+        >
+          <img class="pixi-cast-art" :src="pixiScryfallImageVariant(card.imageUrl, 'large') || magicCardBackUrl" alt="">
+          <span v-if="card.caster" class="pixi-cast-caster">
+            <i class="pixi-cast-portrait" :style="casterPortraitStyle(card.caster)">{{ casterAvatarUrl(card.caster) ? '' : playerInitial(card.caster) }}</i>
+            <b>{{ card.caster.name }}</b>
+          </span>
+        </div>
+        <span v-if="castShow.hidden" class="pixi-cast-more">+{{ castShow.hidden }}</span>
+        <template v-if="castNewest?.target">
+          <span class="pixi-cast-arrow" :style="{ color: sideColor(castNewest.side) }">➜</span>
           <img
-            v-if="spotlight.target.imageUrl"
-            class="pixi-spotlight-target"
-            :src="pixiScryfallImageVariant(spotlight.target.imageUrl, 'large')"
+            v-if="castNewest.target.imageUrl"
+            class="pixi-cast-target"
+            :src="pixiScryfallImageVariant(castNewest.target.imageUrl, 'large')"
             alt=""
           >
-          <span v-else class="pixi-spotlight-target-player">{{ spotlight.target.name }}</span>
+          <span v-else class="pixi-cast-target-player">{{ castNewest.target.name }}</span>
         </template>
       </div>
+      <!-- Outcomes happen on the table: the source snaps onto its target. -->
+      <img
+        v-for="flight in snapFlights"
+        :key="flight.id"
+        class="pixi-snap"
+        :class="`pixi-snap-${flight.kind}`"
+        :src="flight.imageUrl || magicCardBackUrl"
+        :style="{
+          left: `${Math.round(flight.x)}px`,
+          top: `${Math.round(flight.y)}px`,
+          '--dx': `${Math.round(flight.dx)}px`,
+          '--dy': `${Math.round(flight.dy)}px`,
+          '--snap-ms': `${flight.duration}ms`,
+        }"
+        alt=""
+        aria-hidden="true"
+      >
+      <span
+        v-for="impact in snapImpacts"
+        :key="impact.id"
+        class="pixi-impact"
+        :class="`pixi-impact-${impact.kind}`"
+        :style="{ left: `${Math.round(impact.x)}px`, top: `${Math.round(impact.y)}px` }"
+        aria-hidden="true"
+      />
+      <span
+        v-for="drop in lifeDrops"
+        :key="drop.id"
+        class="pixi-life-drop"
+        :class="{ heal: drop.to > drop.from }"
+        :style="{ left: `${Math.round(drop.x)}px`, top: `${Math.round(drop.y)}px` }"
+        :data-player-id="drop.playerId"
+        role="status"
+      >
+        <b>{{ drop.shown }}</b>
+        <em>{{ drop.to > drop.from ? '+' : '−' }}{{ Math.abs(drop.to - drop.from) }}</em>
+      </span>
       <div
         v-if="caption"
         :key="caption.key"
@@ -794,7 +845,12 @@ const letterboxOn = computed(() => {
 });
 const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.value.scoreboard);
 // Cinematic layer state, driven by what changed between two host scenes.
-const spotlight = ref(null);
+const tableRoot = ref(null);
+const castShow = ref(null);
+const castNewest = computed(() => castShow.value?.cards.at(-1) ?? null);
+const snapFlights = ref([]);
+const snapImpacts = ref([]);
+const lifeDrops = ref([]);
 const caption = ref(null);
 const cameraSide = ref('');
 const floats = ref([]);
@@ -2660,17 +2716,140 @@ const signed = value => (value >= 0 ? `+${value}` : `${value}`);
 
 // Spotlight, lower third, camera emphasis and floating numbers, all read
 // from what the engine's projection changed between two displayed scenes.
+function prefersReducedMotion() {
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+function casterAvatarUrl(caster) {
+    const player = allPlayers.value.find(candidate => candidate.id === caster?.id) ?? caster;
+    return pixiPlayerAvatarUrl(player);
+}
+function casterPortraitStyle(caster) {
+    const url = casterAvatarUrl(caster);
+    return url ? { backgroundImage: `url("${url}")` } : {};
+}
+// The centre of a player's portrait on screen: the scoreboard portrait in a
+// spectated duel, the seat avatar otherwise.
+function portraitPosition(playerId) {
+    const root = tableRoot.value;
+    if (!root || !playerId) return null;
+    const escaped = String(playerId).replace(/"/g, '\\"');
+    const element = root.querySelector(`.pixi-sb-side[data-player-id="${escaped}"] .pixi-sb-portrait`) ??
+        root.querySelector(`[data-player-id="${escaped}"] .pixi-avatar`);
+    if (!element) return null;
+    const box = element.getBoundingClientRect();
+    const origin = root.getBoundingClientRect();
+    return { x: box.left - origin.left + box.width / 2, y: box.top - origin.top + box.height / 2 };
+}
+function sceneCardImage(scene, cardId) {
+    for (const player of scene?.players ?? []) {
+        const card = (player.battlefield ?? []).find(candidate => candidate.id === cardId);
+        if (card) return card.imageUrl ?? '';
+    }
+    return '';
+}
+function showLifeDrop(delta, reduced) {
+    const portrait = portraitPosition(delta.playerId);
+    if (!portrait) return;
+    // Keep the big number clear of the top edge and the letterbox bar.
+    const height = tableRoot.value?.getBoundingClientRect().height ?? 0;
+    const position = { x: portrait.x, y: Math.max(portrait.y, height * 0.15) };
+    const drop = { from: delta.from, id: (cinematicSerial += 1), playerId: delta.playerId, shown: reduced ? delta.to : delta.from, to: delta.to, ...position };
+    lifeDrops.value = [...lifeDrops.value, drop];
+    if (!reduced) {
+        const steps = Math.min(12, Math.abs(delta.to - delta.from));
+        for (let step = 1; step <= steps; step += 1) {
+            cinematicLater(() => {
+                const shown = Math.round(delta.from + ((delta.to - delta.from) * step) / steps);
+                lifeDrops.value = lifeDrops.value.map(entry => (entry.id === drop.id ? { ...entry, shown } : entry));
+            }, 120 + step * Math.round(600 / steps));
+        }
+    }
+    cinematicLater(() => {
+        lifeDrops.value = lifeDrops.value.filter(entry => entry.id !== drop.id);
+    }, 1900);
+}
+function addImpact(position, kind) {
+    const impact = { id: (cinematicSerial += 1), kind, ...position };
+    snapImpacts.value = [...snapImpacts.value, impact];
+    cinematicLater(() => {
+        snapImpacts.value = snapImpacts.value.filter(entry => entry.id !== impact.id);
+    }, 700);
+}
+// One outcome: the source flies onto its target, then the target reacts.
+function playSnap(snap, previous, reduced, onImpact, exiledIds = new Set()) {
+    const origin = tableRoot.value?.getBoundingClientRect();
+    const from = snap.sourceCardId
+        ? permanentRestPosition(snap.sourceCardId)
+        : origin ? { x: origin.width / 2, y: origin.height / 2 } : null;
+    const to = snap.targetPlayerId ? portraitPosition(snap.targetPlayerId) : permanentRestPosition(snap.targetCardId);
+    const destroyed = snap.destroyedIds.map(id => ({ id, position: permanentRestPosition(id) })).filter(entry => entry.position);
+    const duration = reduced ? 0 : 480;
+    if (from && to && !reduced) {
+        const flight = {
+            duration,
+            dx: to.x - from.x,
+            dy: to.y - from.y,
+            id: (cinematicSerial += 1),
+            imageUrl: snap.sourceImageUrl || sceneCardImage(previous, snap.sourceCardId),
+            kind: snap.kind,
+            x: from.x,
+            y: from.y,
+        };
+        snapFlights.value = [...snapFlights.value, flight];
+        cinematicLater(() => {
+            snapFlights.value = snapFlights.value.filter(entry => entry.id !== flight.id);
+        }, duration + 260);
+    }
+    cinematicLater(() => {
+        if (to) addImpact(to, snap.targetPlayerId ? 'player' : 'card');
+        for (const entry of destroyed) {
+            const exiled = exiledIds.has(entry.id);
+            const item = {
+                id: (cinematicSerial += 1),
+                kind: exiled ? 'exile' : 'destroy',
+                text: exiled ? labels.value.zoneNames.exile : '✕',
+                x: entry.position.x,
+                y: entry.position.y,
+            };
+            floats.value = [...floats.value, item];
+            cinematicLater(() => {
+                floats.value = floats.value.filter(candidate => candidate.id !== item.id);
+            }, 1500);
+        }
+        onImpact?.();
+    }, duration);
+}
+
+// Cinema beats, read from what the engine's projection changed between two
+// displayed scenes: casts take the centre; combat and resolved spells snap
+// onto their targets on the table.
 function playCinematics(scene) {
     const previous = previousEventScene;
     previousEventScene = scene;
     if (!layers.value.cinematic || previous === scene) return;
     const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
     const key = (cinematicSerial += 1);
-    if (events.spotlight) {
-        spotlight.value = { ...events.spotlight, key };
+    const reduced = prefersReducedMotion();
+    if (events.stackCast) {
+        const depth = events.stackCast.cards.length;
+        const size = Math.max(22, 34 - 3 * (depth - 1));
+        castShow.value = {
+            ...events.stackCast,
+            key,
+            olderSize: `${Math.round(size * 0.72)}cqh`,
+            size: `${size}cqh`,
+        };
         cinematicLater(() => {
-            if (spotlight.value?.key === key) spotlight.value = null;
-        }, 1900);
+            if (castShow.value?.key === key) castShow.value = null;
+        }, 1900 + 250 * (depth - 1));
+        const side = events.stackCast.cards.at(-1)?.side ?? '';
+        if (side) {
+            cameraSide.value = side;
+            cameraKey = key;
+            cinematicLater(() => {
+                if (cameraKey === key) cameraSide.value = '';
+            }, 2600);
+        }
     }
     if (events.caption) {
         caption.value = { ...events.caption, key };
@@ -2678,15 +2857,23 @@ function playCinematics(scene) {
             if (caption.value?.key === key) caption.value = null;
         }, 2800);
     }
-    const side = events.spotlight?.side ?? events.attack?.side ?? '';
-    if (side) {
-        cameraSide.value = side;
-        cameraKey = key;
-        cinematicLater(() => {
-            if (cameraKey === key) cameraSide.value = '';
-        }, 2600);
-    }
+    const hitPlayers = new Set();
+    const exiledIds = new Set(events.exiled.map(entry => entry.cardId));
+    const snappedCards = new Set(events.snaps.flatMap(snap => snap.destroyedIds));
+    events.snaps.forEach((snap, index) => {
+        const start = () => playSnap(snap, previous, reduced, () => {
+            if (snap.targetPlayerId && !hitPlayers.has(snap.targetPlayerId)) {
+                hitPlayers.add(snap.targetPlayerId);
+                const delta = events.lifeDeltas.find(entry => entry.playerId === snap.targetPlayerId);
+                if (delta) showLifeDrop(delta, reduced);
+            }
+        }, exiledIds);
+        if (index === 0 || reduced) start();
+        else cinematicLater(start, index * 160);
+    });
+    const snappedPlayers = new Set(events.snaps.map(snap => snap.targetPlayerId).filter(Boolean));
     for (const delta of events.lifeDeltas) {
+        if (!snappedPlayers.has(delta.playerId)) showLifeDrop(delta, reduced);
         lifeHits.value = { ...lifeHits.value, [delta.side]: { delta: delta.delta, key } };
         cinematicLater(() => {
             if (lifeHits.value[delta.side]?.key === key) {
@@ -2699,7 +2886,7 @@ function playCinematics(scene) {
         addFloat(delta.cardId, `${signed(delta.power)}/${signed(delta.toughness)}`, delta.power + delta.toughness >= 0 ? 'buff' : 'damage');
     }
     for (const exiled of events.exiled) {
-        addFloat(exiled.cardId, labels.value.zoneNames.exile, 'exile');
+        if (!snappedCards.has(exiled.cardId)) addFloat(exiled.cardId, labels.value.zoneNames.exile, 'exile');
     }
 }
 
@@ -4064,34 +4251,79 @@ button {
 .pixi-letterbox-bar.top { top: 0; }
 .pixi-letterbox-bar.bottom { bottom: 0; }
 
-.pixi-spotlight {
+.pixi-cast-stage {
     position: absolute;
     inset: 0;
     z-index: 25;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4cqw;
+    gap: 2.4cqw;
     background: radial-gradient(circle at 50% 48%, rgb(0 0 0 / 15%) 0, rgb(0 0 0 / 78%) 55%);
     animation: pixi-fade-in .35s ease-out;
     pointer-events: none;
 }
 
-.pixi-spotlight-card {
-    width: 34cqh;
+.pixi-cast-card {
+    position: relative;
+    display: grid;
+    justify-items: center;
+}
+
+.pixi-cast-art {
+    width: var(--cast-size, 34cqh);
     aspect-ratio: 63 / 88;
-    border-radius: 1.6cqh;
+    border-radius: 1.4cqh;
+    box-shadow: 0 0 0 .25cqh var(--glow), 0 2cqh 4cqh rgb(0 0 0 / 80%);
+    opacity: .82;
+}
+
+.pixi-cast-card.newest .pixi-cast-art {
     box-shadow: 0 0 0 .3cqh var(--glow), 0 0 6cqh var(--glow), 0 3cqh 6cqh rgb(0 0 0 / 80%);
-    animation: pixi-spotlight-in .45s cubic-bezier(.2, 1.3, .4, 1);
+    opacity: 1;
 }
 
-.pixi-spotlight-arrow {
-    color: var(--glow);
-    font-size: 6cqh;
-    opacity: .9;
+.pixi-cast-card.fresh .pixi-cast-art { animation: pixi-cast-in .45s cubic-bezier(.2, 1.3, .4, 1); }
+
+/* The caster's portrait, pinned to the corner of the card they cast. */
+.pixi-cast-caster {
+    position: absolute;
+    bottom: -2.2cqh;
+    left: -1.6cqh;
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    padding: .4cqh 1.4cqh .4cqh .4cqh;
+    border: 1px solid var(--glow);
+    border-radius: 99px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: max(11px, 1.5cqh);
+    white-space: nowrap;
+    box-shadow: 0 1cqh 2cqh rgb(0 0 0 / 60%);
 }
 
-.pixi-spotlight-target {
+.pixi-cast-portrait {
+    display: grid;
+    place-items: center;
+    width: 5.6cqh;
+    height: 5.6cqh;
+    border: .25cqh solid var(--glow);
+    border-radius: 50%;
+    background: #1b1f26 center / cover no-repeat;
+    color: var(--ink);
+    font-size: 2.4cqh;
+    font-style: normal;
+    font-weight: 900;
+}
+
+.pixi-cast-card:not(.newest) .pixi-cast-portrait { width: 4.2cqh; height: 4.2cqh; font-size: 1.8cqh; }
+
+.pixi-cast-more { color: var(--muted); font-size: 2.4cqh; font-weight: 800; }
+
+.pixi-cast-arrow { font-size: 6cqh; opacity: .9; }
+
+.pixi-cast-target {
     width: 22cqh;
     aspect-ratio: 63 / 88;
     border-radius: 1.2cqh;
@@ -4099,7 +4331,7 @@ button {
     filter: saturate(.8);
 }
 
-.pixi-spotlight-target-player {
+.pixi-cast-target-player {
     padding: 1.2cqh 2cqh;
     border: .3cqh solid #ff6b55;
     border-radius: 2cqh;
@@ -4107,6 +4339,68 @@ button {
     font-size: 2.4cqh;
     font-weight: 800;
 }
+
+/* A combat attacker or a resolved spell flying onto its target. */
+.pixi-snap {
+    position: absolute;
+    z-index: 28;
+    width: 9cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: .8cqh;
+    box-shadow: 0 0 0 .25cqh var(--gold), 0 1.4cqh 3cqh rgb(0 0 0 / 75%);
+    transform: translate(-50%, -50%);
+    animation: pixi-snap var(--snap-ms, 480ms) cubic-bezier(.5, 0, .9, .5) forwards;
+    pointer-events: none;
+}
+
+.pixi-snap-hit,
+.pixi-snap-clash { box-shadow: 0 0 0 .25cqh var(--attack), 0 1.4cqh 3cqh rgb(0 0 0 / 75%); }
+
+.pixi-impact {
+    position: absolute;
+    z-index: 29;
+    width: 14cqh;
+    height: 14cqh;
+    border: .5cqh solid var(--attack);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    animation: pixi-impact .6s ease-out forwards;
+    pointer-events: none;
+}
+
+.pixi-impact-player { border-color: #ff6b55; box-shadow: 0 0 4cqh rgb(255 107 85 / 70%); }
+
+/* The life total of a hit player, big on their portrait, ticking down. */
+.pixi-life-drop {
+    position: absolute;
+    z-index: 30;
+    display: grid;
+    justify-items: center;
+    transform: translate(-50%, -50%);
+    color: #fff;
+    text-shadow: 0 .4cqh 1.4cqh rgb(0 0 0 / 90%);
+    animation: pixi-life-drop 1.9s ease-out forwards;
+    pointer-events: none;
+}
+
+.pixi-life-drop b {
+    display: grid;
+    place-items: center;
+    min-width: 9cqh;
+    height: 9cqh;
+    border: .4cqh solid #ff6b55;
+    border-radius: 50%;
+    background: rgb(40 8 6 / 88%);
+    font-size: 5cqh;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 4cqh rgb(255 107 85 / 75%);
+}
+
+.pixi-life-drop em { color: #ff8a75; font-size: 3cqh; font-style: normal; font-weight: 900; }
+.pixi-life-drop.heal b { border-color: #8fe39a; background: rgb(8 32 14 / 88%); box-shadow: 0 0 4cqh rgb(143 227 154 / 70%); }
+.pixi-life-drop.heal em { color: #8fe39a; }
+
+.pixi-float-destroy { color: #ff6b55; font-size: max(22px, 6cqh); }
 
 .pixi-lower-third {
     position: absolute;
@@ -4181,8 +4475,27 @@ button {
     100% { opacity: 0; translate: 0 -8cqh; scale: 1; }
 }
 
-@keyframes pixi-spotlight-in {
+@keyframes pixi-cast-in {
     from { transform: scale(.7) translateY(4cqh); }
+}
+
+@keyframes pixi-snap {
+    0% { transform: translate(-50%, -50%) scale(1); }
+    25% { transform: translate(-50%, -50%) translate(calc(var(--dx) * -.06), calc(var(--dy) * -.06 - 2cqh)) scale(1.25); }
+    100% { transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(.85); }
+}
+
+@keyframes pixi-impact {
+    from { opacity: 1; scale: .3; }
+    to { opacity: 0; scale: 1.4; }
+}
+
+@keyframes pixi-life-drop {
+    0% { opacity: 0; scale: .5; }
+    12% { opacity: 1; scale: 1.25; }
+    22% { scale: 1; }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
 }
 
 @keyframes pixi-lower-in {
@@ -4192,7 +4505,10 @@ button {
 @media (prefers-reduced-motion: reduce) {
     .pixi-game-canvas.pixi-camera-a,
     .pixi-game-canvas.pixi-camera-b { transform: none; }
-    .pixi-spotlight-card,
+    .pixi-cast-art,
+    .pixi-snap,
+    .pixi-impact,
+    .pixi-life-drop,
     .pixi-lower-third,
     .pixi-float,
     .pixi-sb-float { animation: none; }
