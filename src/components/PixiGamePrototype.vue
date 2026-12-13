@@ -97,7 +97,14 @@
           @click="handlePlayerClick(player)"
         >
           <span v-if="!playerAvatarUrl(player)" class="pixi-avatar-initial">{{ playerInitial(player) }}</span>
-          <span class="pixi-life-orb" :class="{ local: player.local }">{{ player.life }}</span>
+          <span
+            class="pixi-life-orb"
+            :class="{ local: player.local, hit: orbHits[player.id]?.delta < 0, heal: orbHits[player.id]?.delta > 0 }"
+          >{{ player.life }}<em
+            v-if="orbHits[player.id]"
+            :key="orbHits[player.id].key"
+            class="pixi-orb-float"
+          >{{ orbHits[player.id].delta > 0 ? '+' : '−' }}{{ Math.abs(orbHits[player.id].delta) }}</em></span>
         </button>
         <div class="pixi-player-identity">
           <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
@@ -168,11 +175,12 @@
     <div
       v-if="layers.scoreboard && scoreboard"
       class="pixi-scoreboard"
+      :class="{ 'pixi-scoreboard-compact': layers.plates }"
       :style="scoreboardStyle"
       role="group"
       :aria-label="turnLabel"
     >
-      <template v-for="side in [scoreboard.a, scoreboard.b]" :key="side?.key ?? 'empty'">
+      <template v-for="side in layers.plates ? [] : [scoreboard.a, scoreboard.b]" :key="side?.key ?? 'empty'">
         <div
           v-if="side"
           class="pixi-sb-side"
@@ -214,6 +222,12 @@
       <div class="pixi-sb-mid">
         <span class="pixi-sb-turn">{{ scoreboard.turn ? `${labels.turn.toUpperCase()} ${scoreboard.turn}` : '' }}</span>
         <span class="pixi-sb-phase">{{ promptPhaseName }}</span>
+        <span
+          v-if="layers.plates && scoreboard.a?.pips.length"
+          class="pixi-sb-score"
+          role="img"
+          :aria-label="`${labels.matchScore} : ${scoreboard.a.name} ${scoreboard.a.pips.filter(Boolean).length}, ${scoreboard.b?.name ?? ''} ${scoreboard.b?.pips.filter(Boolean).length ?? 0}`"
+        >{{ scoreboard.a.pips.filter(Boolean).length }} – {{ scoreboard.b?.pips.filter(Boolean).length ?? 0 }}</span>
       </div>
     </div>
     <div v-if="evaluation && scoreboard" class="pixi-evaluation" :style="evaluationStyle" role="meter" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="evaluation.aPercent" :aria-label="labels.winChance">
@@ -544,7 +558,7 @@
       <div
         v-if="castShow"
         :key="castShow.key"
-        class="pixi-cast-stage"
+        class="pixi-cast-stage pixi-cast-rail"
         :class="{ 'with-target': castNewest?.target }"
         aria-hidden="true"
       >
@@ -789,8 +803,10 @@ import {
     pixiEvaluation,
     pixiHandZoneCastables,
     PIXI_SEAT_COLORS,
+    pixiAttackLean,
     pixiScoreboard,
     pixiSeatBoards,
+    pixiSeatColors,
     pixiSideboardInterlude,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
@@ -936,6 +952,8 @@ const caption = ref(null);
 const cameraSide = ref('');
 const floats = ref([]);
 const lifeHits = ref({});
+// Life changes flashed on each player's portrait orb, by player id.
+const orbHits = ref({});
 
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
@@ -2131,6 +2149,23 @@ function attackingCardIds() {
         .map(link => link.sourceCardId));
 }
 
+// Where each attacker is headed: the attacked player's portrait, or the
+// portrait of the controller of the permanent it attacks.
+function attackTargetPoints() {
+    const controllers = new Map();
+    for (const player of allPlayers.value) {
+        for (const card of player.battlefield ?? []) controllers.set(card.id, player.id);
+    }
+    const points = new Map();
+    for (const link of activeScene.value.combat ?? []) {
+        if (link.kind !== 'attack' || !link.sourceCardId) continue;
+        const playerId = link.targetPlayerId ?? controllers.get(link.targetCardId);
+        const anchor = playerId ? livePlayerAnchors.get(playerId) : null;
+        if (anchor) points.set(link.sourceCardId, anchor);
+    }
+    return points;
+}
+
 function viewGroupCard(view) {
     return {
         actionable: view.model.actionable,
@@ -2150,7 +2185,7 @@ function viewGroupCard(view) {
 }
 
 // One row of a tilted board: piles laid out flat, then projected.
-function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attacking }) {
+function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attacking, attackTargets }) {
     if (!groups.length) return;
     const center = (row.y0 + row.y1) / 2;
     const bandHeight = row.cardHeight / 0.88;
@@ -2170,11 +2205,13 @@ function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attac
         const unit = Math.max(2, cardWidth * scale * 0.045);
         group.views.forEach((view, depth) => {
             const offset = pixiPileOffset(depth, unit);
-            const shift = attacking.has(view.cardId) ? forward * cardHeight * scale * 0.12 : 0;
+            const lean = attacking.has(view.cardId)
+                ? pixiAttackLean(point, attackTargets?.get(view.cardId), forward, cardHeight * scale * 0.12)
+                : { x: 0, y: 0 };
             placeLiveView(
                 view,
-                point.x + offset.x,
-                point.y + offset.y + shift,
+                point.x + offset.x + lean.x,
+                point.y + offset.y + lean.y,
                 tappedRotation(view),
                 scale,
                 baseZIndex + index * 4 + (3 - Math.min(depth, 3)),
@@ -2203,8 +2240,10 @@ function layoutBoard(entry, board, width) {
         ...groups.filter(group => !['creature', 'land'].includes(group.cards[0].kind)),
     ];
     const options = {
+        attackTargets: attackTargetPoints(),
         attacking: attackingCardIds(),
-        forward: entry.player.local ? -1 : 1,
+        // Without a known target, lean toward the table's middle.
+        forward: board.side === 'local' ? -1 : 1,
         gap: (board.creatureHeight < 90 ? 0.005 : 0.01) * width,
     };
     layoutGroupsRow(back, rows.lands, project, 20, options);
@@ -2299,8 +2338,12 @@ function layoutScene() {
         });
     tableLayout.value = layout;
     livePlayerAnchors = new Map();
+    // Every portrait first: attackers lean toward the player they attack.
+    if (localEntry) livePlayerAnchors.set(localEntry.player.id, layout.local.avatar);
+    opponents.forEach((entry, index) => {
+        if (layout.opponents[index]) livePlayerAnchors.set(entry.player.id, layout.opponents[index].avatar);
+    });
     if (localEntry) {
-        livePlayerAnchors.set(localEntry.player.id, layout.local.avatar);
         layoutBoard(localEntry, layout.local.board, width);
         if (duel) {
             layoutSpectatorHand(localEntry.handViews, layout.local.hand);
@@ -2310,7 +2353,6 @@ function layoutScene() {
     }
     opponents.forEach((entry, index) => {
         const seat = layout.opponents[index];
-        livePlayerAnchors.set(entry.player.id, seat.avatar);
         layoutBoard(entry, seat.board, width);
         if (duel) {
             layoutSpectatorHand(entry.handViews, seat.hand);
@@ -2497,8 +2539,10 @@ function seatAvatar(player) {
 function seatStyle(player) {
     const avatar = seatAvatar(player);
     const index = allPlayers.value.indexOf(player);
+    const seat = pixiSeatColors(allPlayers.value).get(player.id);
     return {
         '--pixi-player-accent': playerAccent(player, index),
+        ...(seat ? { '--seat-color': seat.color } : {}),
         ...(avatar ? {
             '--av': `${Math.round(avatar.radius * 2)}px`,
             left: `${Math.round(avatar.x - avatar.radius)}px`,
@@ -2996,6 +3040,13 @@ function playCinematics(scene) {
     for (const delta of events.lifeDeltas) {
         if (!snappedPlayers.has(delta.playerId)) showLifeDrop(delta, reduced);
         lifeHits.value = { ...lifeHits.value, [delta.side]: { delta: delta.delta, key } };
+        orbHits.value = { ...orbHits.value, [delta.playerId]: { delta: delta.delta, key } };
+        cinematicLater(() => {
+            if (orbHits.value[delta.playerId]?.key === key) {
+                const { [delta.playerId]: _, ...rest } = orbHits.value;
+                orbHits.value = rest;
+            }
+        }, 1600);
         cinematicLater(() => {
             if (lifeHits.value[delta.side]?.key === key) {
                 const { [delta.side]: _, ...rest } = lifeHits.value;
@@ -3381,6 +3432,32 @@ button {
     font-size: calc(var(--av) * .27);
     font-variant-numeric: tabular-nums;
     font-weight: 800;
+}
+
+/* Spectators see each player's seat colour on their portrait, as on their board. */
+.pixi-view-spectator .pixi-avatar { box-shadow: 0 0 0 .35cqh var(--seat-color, var(--gold-soft)), 0 0 2.4cqh color-mix(in srgb, var(--seat-color, transparent) 35%, transparent), 0 .8cqh 2cqh rgb(0 0 0 / 60%); }
+.pixi-view-spectator .pixi-life-orb { border-color: var(--seat-color, var(--gold)); }
+
+/* A life change flashes on the portrait's life orb. */
+.pixi-life-orb.hit { color: #ff6b55; animation: pixi-orb-hit .7s ease-out; }
+.pixi-life-orb.heal { color: #8fe39a; }
+
+.pixi-orb-float {
+    position: absolute;
+    top: 105%;
+    left: 50%;
+    color: #ff6b55;
+    font-size: .8em;
+    font-style: normal;
+    transform: translateX(-50%);
+    animation: pixi-float-up 1.4s ease-out forwards;
+    pointer-events: none;
+}
+
+.pixi-life-orb.heal .pixi-orb-float { color: #8fe39a; }
+
+@keyframes pixi-orb-hit {
+    30% { transform: scale(1.35); box-shadow: 0 0 2.4cqh #ff6b55; }
 }
 
 .pixi-player-identity {
@@ -4278,6 +4355,36 @@ button {
     text-align: center;
 }
 
+/* With the players' portraits by their boards, the scoreboard is a small
+   centre chip: turn, phase and match score. */
+.pixi-scoreboard.pixi-scoreboard-compact {
+    left: 50% !important;
+    grid-template-columns: max-content;
+    height: auto !important;
+    transform: translateX(-50%);
+}
+
+.pixi-scoreboard-compact .pixi-sb-mid {
+    grid-column: 1;
+    flex-direction: row;
+    gap: 1.2cqh;
+    padding: .7cqh 1.8cqh;
+    border: 1px solid rgb(201 162 74 / 30%);
+    border-radius: 99px;
+    background: rgb(11 13 16 / 88%);
+}
+
+.pixi-scoreboard-compact .pixi-sb-phase { margin-top: 0; }
+
+.pixi-sb-score {
+    padding-left: 1.2cqh;
+    border-left: 1px solid var(--line);
+    color: var(--ink);
+    font-size: max(11px, 1.5cqh);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
 .pixi-sb-turn {
     color: var(--gold);
     font-size: max(10px, 1.3cqh);
@@ -4606,33 +4713,56 @@ button {
 
 .pixi-cast-stage {
     position: absolute;
-    inset: 0;
     z-index: 25;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 2.4cqw;
-    background: radial-gradient(circle at 50% 48%, rgb(0 0 0 / 15%) 0, rgb(0 0 0 / 78%) 55%);
-    animation: pixi-fade-in .35s ease-out;
     pointer-events: none;
 }
+
+/* Casts play in a rail on the right, beside the boards, never over them:
+   the newest cast large with its caster, its target under it, then the
+   rest of the stack as small cards, each with its own caster. */
+.pixi-cast-rail {
+    top: 12cqh;
+    right: 1cqw;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: start;
+    justify-items: center;
+    gap: 2.6cqh .8cqw;
+    width: 19cqw;
+    max-height: 76cqh;
+    padding: 1.6cqh 1cqw 3.2cqh;
+    border: 1px solid rgb(201 162 74 / 22%);
+    border-radius: 1.6cqh;
+    background: linear-gradient(rgb(12 14 18 / 90%), rgb(12 14 18 / 78%));
+    box-shadow: 0 2cqh 5cqh rgb(0 0 0 / 60%);
+    animation: pixi-rail-in .35s ease-out;
+    overflow: hidden;
+}
+
+.pixi-letterbox .pixi-cast-rail { top: 15cqh; max-height: 68cqh; }
 
 .pixi-cast-card {
     position: relative;
     display: grid;
     justify-items: center;
+    order: 2;
+    width: 100%;
 }
 
+.pixi-cast-card.newest { grid-column: 1 / -1; order: 0; }
+
 .pixi-cast-art {
-    width: var(--cast-size, 34cqh);
+    width: min(var(--cast-size, 34cqh), 100%);
     aspect-ratio: 63 / 88;
-    border-radius: 1.4cqh;
-    box-shadow: 0 0 0 .25cqh var(--glow), 0 2cqh 4cqh rgb(0 0 0 / 80%);
-    opacity: .82;
+    border-radius: 1cqh;
+    box-shadow: 0 0 0 .2cqh var(--glow), 0 1cqh 2cqh rgb(0 0 0 / 80%);
+    opacity: .85;
 }
 
 .pixi-cast-card.newest .pixi-cast-art {
-    box-shadow: 0 0 0 .3cqh var(--glow), 0 0 6cqh var(--glow), 0 3cqh 6cqh rgb(0 0 0 / 80%);
+    width: min(var(--cast-size, 34cqh), 17cqw);
+    border-radius: 1.4cqh;
+    box-shadow: 0 0 0 .3cqh var(--glow), 0 0 4cqh var(--glow), 0 2cqh 4cqh rgb(0 0 0 / 80%);
     opacity: 1;
 }
 
@@ -4641,11 +4771,12 @@ button {
 /* The caster's portrait, pinned to the corner of the card they cast. */
 .pixi-cast-caster {
     position: absolute;
-    bottom: -2.2cqh;
-    left: -1.6cqh;
+    bottom: -2cqh;
+    left: -.6cqh;
     display: flex;
     align-items: center;
     gap: .8cqh;
+    max-width: 100%;
     padding: .4cqh 1.4cqh .4cqh .4cqh;
     border: 1px solid var(--glow);
     border-radius: 99px;
@@ -4656,8 +4787,14 @@ button {
     box-shadow: 0 1cqh 2cqh rgb(0 0 0 / 60%);
 }
 
+.pixi-cast-caster b { overflow: hidden; text-overflow: ellipsis; }
+
+.pixi-cast-card:not(.newest) .pixi-cast-caster { left: -.4cqh; bottom: -1.6cqh; padding: .2cqh; }
+.pixi-cast-card:not(.newest) .pixi-cast-caster b { display: none; }
+
 .pixi-cast-portrait {
     display: grid;
+    flex: none;
     place-items: center;
     width: 5.6cqh;
     height: 5.6cqh;
@@ -4670,27 +4807,39 @@ button {
     font-weight: 900;
 }
 
-.pixi-cast-card:not(.newest) .pixi-cast-portrait { width: 4.2cqh; height: 4.2cqh; font-size: 1.8cqh; }
+.pixi-cast-card:not(.newest) .pixi-cast-portrait { width: 3.6cqh; height: 3.6cqh; font-size: 1.6cqh; }
 
-.pixi-cast-more { color: var(--muted); font-size: 2.4cqh; font-weight: 800; }
+.pixi-cast-more { order: 3; align-self: center; color: var(--muted); font-size: 2.2cqh; font-weight: 800; }
 
-.pixi-cast-arrow { font-size: 6cqh; opacity: .9; }
+/* Target row, right under the newest cast. */
+.pixi-cast-arrow { order: 1; align-self: center; grid-column: 1; font-size: 4.4cqh; opacity: .9; transform: rotate(90deg); }
 
 .pixi-cast-target {
-    width: 22cqh;
+    order: 1;
+    grid-column: 2 / -1;
+    justify-self: start;
+    width: min(16cqh, 100%);
     aspect-ratio: 63 / 88;
-    border-radius: 1.2cqh;
+    border-radius: 1cqh;
     box-shadow: 0 0 0 .3cqh #ff6b55, 0 2cqh 4cqh rgb(0 0 0 / 80%);
     filter: saturate(.8);
 }
 
 .pixi-cast-target-player {
-    padding: 1.2cqh 2cqh;
+    order: 1;
+    grid-column: 2 / -1;
+    justify-self: start;
+    align-self: center;
+    padding: 1cqh 1.6cqh;
     border: .3cqh solid #ff6b55;
     border-radius: 2cqh;
     background: var(--panel);
-    font-size: 2.4cqh;
+    font-size: 2cqh;
     font-weight: 800;
+}
+
+@keyframes pixi-rail-in {
+    from { opacity: 0; transform: translateX(3cqw); }
 }
 
 /* A combat attacker or a resolved spell flying onto its target. */
@@ -4859,6 +5008,9 @@ button {
     .pixi-game-canvas.pixi-camera-a,
     .pixi-game-canvas.pixi-camera-b { transform: none; }
     .pixi-cast-art,
+    .pixi-cast-rail,
+    .pixi-life-orb.hit,
+    .pixi-orb-float,
     .pixi-snap,
     .pixi-impact,
     .pixi-life-drop,

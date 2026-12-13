@@ -44,7 +44,9 @@ const MODE_LAYERS = Object.freeze({
         handsVisible: true,
         letterbox: false,
         opponentHandBacks: false,
-        plates: false,
+        // Each player keeps the player view's portrait and life plate by their
+        // board; the scoreboard shrinks to turn, phase and match score.
+        plates: true,
         prompt: false,
         scoreboard: true,
         spectatorControls: true,
@@ -70,7 +72,6 @@ export function pixiTableLayers(mode, { playerCount = 2, overrides = {} } = {}) 
     if (viewMode === 'spectator' && playerCount > 2) {
         layers.scoreboard = false;
         layers.evaluation = false;
-        layers.plates = true;
     }
     for (const [key, value] of Object.entries(overrides ?? {})) {
         if (key in layers && typeof value === 'boolean') layers[key] = value;
@@ -125,6 +126,19 @@ export function pixiSeatBoards(entries = [], players = []) {
             tag: seat ? { color: seat.color, id: player.id, key: seat.key, name: player.name ?? '', side: board.side, x: corner.x, y: corner.y } : null,
         };
     });
+}
+
+/**
+ * How far an attacking card leans off its slot: `distance` toward its target
+ * point (the defending player's portrait), or straight toward the middle of
+ * the table (`forward`: -1 up, 1 down) when the target is unknown.
+ */
+export function pixiAttackLean(from, target, forward, distance) {
+    const dx = Number(target?.x) - Number(from?.x);
+    const dy = Number(target?.y) - Number(from?.y);
+    const length = Math.hypot(dx, dy);
+    if (!Number.isFinite(length) || length < 1) return { x: 0, y: forward * distance };
+    return { x: (dx / length) * distance, y: (dy / length) * distance };
 }
 
 /** Seat colours: a and b are the scoreboard's left and right sides. */
@@ -206,15 +220,18 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
     const depth = creatureHeight + gap + landHeight;
     const sideWidth = Math.min(30 * vw, 520);
     const midWidth = Math.max(9 * vw, 96);
-    // Cinema mode's letterbox bars push the scoreboard down.
-    const shift = letterbox ? 5.2 * vh : 0;
+    // Cinema mode's letterbox bars push the scoreboard and the portraits in.
+    const shift = letterbox ? 5.5 * vh : 0;
+    // Portraits sit in the corners by their boards, as in the player view;
+    // each face-up hand row runs beside its player's plate, clear of the boards.
+    const seatRadius = 4.4 * vh;
+    const seatInset = 2.2 * vh;
+    const handX = Math.max(23 * vw, 1.6 * vw + 2 * seatRadius + 16 * vw);
+    const handCard = 6.4 * vh;
     const scoreTop = 1.6 * vh + shift;
     const scoreHeight = 8.6 * vh;
     const pad = 1.4 * vw;
     const portrait = 3 * vh;
-    const scoreLeft = width / 2 - midWidth / 2 - sideWidth;
-    const scoreRight = width / 2 + midWidth / 2 + sideWidth;
-    const anchorY = scoreTop + scoreHeight / 2;
     const board = (side, y0, tiltDeg, perspective) => {
         const hingeY = side === 'local' ? y0 : y0 + depth;
         return {
@@ -232,19 +249,19 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
     };
     return {
         dividers: [],
-        evaluation: { top: 11.2 * vh + shift, width: 44 * vw, x: width / 2 },
+        evaluation: { top: 6.8 * vh + shift, width: 22 * vw, x: width / 2 },
         local: {
-            avatar: { radius: portrait, x: scoreLeft + pad + portrait, y: anchorY },
+            avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: height - shift - seatInset - seatRadius },
             board: board('local', 52 * vh, 10, height * 1.7),
-            hand: { align: 'left', bottom: height - 3 * vh, cardWidth: 6.4 * vh, step: 4.4 * vh, x: 1.5 * vw },
+            hand: { align: 'left', bottom: height - shift - seatInset, cardWidth: handCard, step: 3.2 * vh, x: handX },
         },
         lowerThird: { bottom: 9 * vh, x: width / 2 },
         middleY: 49.5 * vh,
         opponents: [{
-            avatar: { radius: portrait, x: scoreRight - pad - portrait, y: anchorY },
+            avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: shift + seatInset + seatRadius },
             board: board('opponent', 47 * vh - depth, 14, height * 1.55),
             compact: false,
-            hand: { align: 'left', bottom: 14 * vh + tall(6.4 * vh), cardWidth: 6.4 * vh, step: 4.4 * vh, x: 1.5 * vw },
+            hand: { align: 'left', bottom: shift + 3.6 * vh + tall(handCard), cardWidth: handCard, step: 3.2 * vh, x: handX },
         }],
         prompt: { x: width / 2, y: 49.5 * vh },
         scoreboard: { height: scoreHeight, midWidth, pad, portrait, sideWidth, top: scoreTop, x: width / 2 },
