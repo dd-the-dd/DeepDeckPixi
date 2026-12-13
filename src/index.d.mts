@@ -12,6 +12,7 @@ export const PixiGame: DefineComponent<{
 export interface PixiLabels {
     advance: string;
     attackAll: string;
+    clearAttackers: string;
     counters: string;
     exitToMenu: string;
     liveHint: string;
@@ -66,6 +67,25 @@ export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps
 
 export const defaultPixiLabels: Readonly<PixiLabels>;
 export function resolvePixiLabels(overrides?: PixiLabelOverrides): PixiLabels;
+
+export interface AttackAllPlan {
+    allSelected: boolean;
+    cancel: string[];
+    declare: string[];
+}
+
+/**
+ * Attack options chosen by "Attack all" (emitted by PixiGame as `attack-all`
+ * / `clear-attackers` with `{ actionIds }`). The Engine declares attackers one
+ * at a time: a host submits each id that the refreshed decision still offers,
+ * or recomputes the plan from each new decision's options.
+ */
+export function attackAllPlan(
+    options?: Record<string, unknown>[],
+    settings?: { preferredPlayerId?: string },
+): AttackAllPlan;
+export function engineAttackActions(options?: Record<string, unknown>[]): Record<string, unknown>[];
+export function sceneAttackOptions(player?: Record<string, unknown> | null): Record<string, unknown>[];
 
 /** A step of a quick-play loop: send an action, wait for another player, or stop. */
 export type PixiQuickPlayStep =

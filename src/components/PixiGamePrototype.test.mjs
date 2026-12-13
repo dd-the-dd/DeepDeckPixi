@@ -207,42 +207,23 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
-    test('shows Pass turn and Attack all only when the host offers them.', async () => {
+    test('shows Pass turn only when the host offers it.', async () => {
         const hidden = mount(PixiGamePrototype, { props: { scene: liveScene() } });
         expect(hidden.find('.pixi-pass-turn').exists()).toBe(false);
-        expect(hidden.find('.pixi-attack-all').exists()).toBe(false);
         hidden.unmount();
 
         const wrapper = mount(PixiGamePrototype, {
-            props: {
-                scene: liveScene({
-                    canAttackAll: true,
-                    canPassTurn: true,
-                    passTurnActive: false,
-                    showAttackAll: true,
-                    showPassTurn: true,
-                }),
-            },
+            props: { scene: liveScene({ canPassTurn: true, passTurnActive: false, showPassTurn: true }) },
         });
         expect(wrapper.get('.pixi-pass-turn').text()).toBe('Passer le tour');
-        expect(wrapper.get('.pixi-attack-all').text()).toBe('Attaquer avec tout');
         await wrapper.get('.pixi-pass-turn').trigger('click');
-        await wrapper.get('.pixi-attack-all').trigger('click');
         expect(wrapper.emitted('toggle-pass-turn')).toHaveLength(1);
-        expect(wrapper.emitted('attack-all')).toHaveLength(1);
 
         await wrapper.setProps({
-            scene: liveScene({
-                canAttackAll: false,
-                canPassTurn: true,
-                passTurnActive: true,
-                showAttackAll: true,
-                showPassTurn: true,
-            }),
+            scene: liveScene({ canPassTurn: true, passTurnActive: true, showPassTurn: true }),
         });
         expect(wrapper.get('.pixi-pass-turn').text()).toBe('Arrêter de passer');
         expect(wrapper.get('.pixi-pass-turn').attributes('aria-pressed')).toBe('true');
-        expect(wrapper.find('.pixi-attack-all').attributes('disabled')).toBeDefined();
         wrapper.unmount();
     });
 
@@ -292,6 +273,41 @@ describe('Pixi game controls', () => {
         expect(wrapper.get('.pixi-pass-priority').text()).toBe('Résoudre');
         await wrapper.setProps({ scene: { ...scene, controls: { ...scene.controls, passPriorityLabel: 'Confirmer' } } });
         expect(wrapper.get('.pixi-pass-priority').text()).toBe('Confirmer');
+        wrapper.unmount();
+    });
+
+    test('offers Attack all from the Engine attack options, then Clear attackers.', async () => {
+        const attack = id => ({ attackerId: id, id: `attack:${id}:p2`, kind: 'declareAttacker',
+            targets: { defender: { player: { playerId: 'p2' } } } });
+        const creature = (id, options) => ({ id, kind: 'creature', name: id, actionState: { options } });
+        const scene = liveScene();
+        scene.phase = 'attack';
+        scene.players = [
+            { id: 'p1', local: true, life: 20, name: 'Me', hand: [], zones: [],
+                battlefield: [creature('a', [attack('a')]), creature('b', [attack('b')]), creature('sick', [])] },
+            { id: 'p2', life: 20, name: 'Opponent', hand: [], zones: [], battlefield: [] },
+        ];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('attack-all')[0]).toEqual([{ actionIds: ['attack:a:p2', 'attack:b:p2'] }]);
+
+        const cancel = id => ({ attackerId: id, id: `cancelAttack:3:${id}`, kind: 'cancelAttacker' });
+        const declared = [creature('a', [cancel('a')]), creature('b', [cancel('b')]), creature('sick', [])];
+        await wrapper.setProps({ scene: { ...scene,
+            players: [{ ...scene.players[0], battlefield: declared }, scene.players[1]] } });
+        expect(wrapper.get('.pixi-attack-all').text()).toBe('Retirer les attaquants');
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('clear-attackers')[0]).toEqual([{ actionIds: ['cancelAttack:3:a', 'cancelAttack:3:b'] }]);
+
+        // The host disables the slot while it submits a sequence.
+        await wrapper.setProps({ scene: { ...scene, controls: { ...scene.controls, canAttackAll: false },
+            players: [{ ...scene.players[0], battlefield: declared }, scene.players[1]] } });
+        expect(wrapper.get('.pixi-attack-all').attributes('disabled')).toBeDefined();
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        expect(wrapper.emitted('clear-attackers')).toHaveLength(1);
+
+        await wrapper.setProps({ scene: liveScene() });
+        expect(wrapper.find('.pixi-attack-all').exists()).toBe(false);
         wrapper.unmount();
     });
 

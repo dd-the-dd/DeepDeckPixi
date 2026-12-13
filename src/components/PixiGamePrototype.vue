@@ -306,6 +306,7 @@
             >
             <span class="pixi-stack-text">
               <strong>{{ item.name }}</strong>
+              <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
               <span>{{ item.type === 'TRIGGER' ? 'Triggered ability' : item.type }}</span>
               <small>{{ item.detail }}</small>
             </span>
@@ -379,14 +380,14 @@
       <template v-else-if="isPlay">
         <div class="pixi-actions-secondary">
           <button
-            v-if="scene?.controls?.showAttackAll"
+            v-if="attackAll.declare.length || attackAll.allSelected"
             type="button"
             class="pixi-control-slot pixi-attack-all"
             title="Declare every creature that can attack a player; review, then confirm"
-            :disabled="!scene.controls.canAttackAll"
-            @click="emit('attack-all')"
+            :disabled="scene?.controls?.canAttackAll === false"
+            @click="toggleAttackAll"
           >
-            {{ labels.attackAll }}
+            {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
           </button>
           <button
             v-if="scene?.controls?.showPassStack"
@@ -635,6 +636,8 @@ import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
+import { groupStackItems } from '../helpers/cardGroups.mjs';
+import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
 const props = defineProps({
     // Arena-like stops: pass priority automatically outside your own main
@@ -686,7 +689,9 @@ const props = defineProps({
 const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
     'advance',
+    'attack-all',
     'card-click',
+    'clear-attackers',
     'card-double-click',
     'card-hover',
     'card-leave',
@@ -694,7 +699,6 @@ const emit = defineEmits([
     'player-click',
     'pass-priority',
     'stack-click',
-    'attack-all',
     'toggle-pass-stack',
     'toggle-pass-turn',
     'toggle-priority',
@@ -805,6 +809,25 @@ const focusedOpponent = computed(() => {
     const active = opponentPlayers.value.find(player => player.active);
     return selected ?? active ?? opponentPlayers.value[0] ?? null;
 });
+// Arena's "Attack all": selects every creature the Engine lets attack; the
+// host declares them one by one and the normal confirm finishes attackers.
+const attackAll = computed(() => {
+    if (!isLiveGame.value || !localPlayer.value?.local) {
+        return { allSelected: false, cancel: [], declare: [] };
+    }
+    return attackAllPlan(sceneAttackOptions(localPlayer.value), {
+        preferredPlayerId: focusedOpponent.value?.id,
+    });
+});
+function toggleAttackAll() {
+    const plan = attackAll.value;
+    if (props.scene?.controls?.canAttackAll === false) return;
+    if (plan.allSelected) {
+        emit('clear-attackers', { actionIds: plan.cancel });
+    } else if (plan.declare.length) {
+        emit('attack-all', { actionIds: plan.declare });
+    }
+}
 const displayPlayers = computed(() => {
     if (!mobileFocusEnabled.value) {
         return allPlayers.value;
@@ -834,7 +857,7 @@ const inspectedZone = computed(() => {
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
 // Zones list their oldest card first; the viewer shows the newest first.
 const zoneCardsNewestFirst = computed(() => [...(inspectedZone.value?.zone.cards ?? [])].reverse());
-const displayStackItems = computed(() => activeScene.value.stack ?? []);
+const displayStackItems = computed(() => groupStackItems(activeScene.value.stack ?? []));
 const stackItemsTopFirst = computed(() => [...displayStackItems.value].reverse());
 const displayStatus = computed(() => activeScene.value.status ?? '');
 const promptVisible = computed(() => Boolean(displayStatus.value));
@@ -3532,6 +3555,18 @@ button {
 .pixi-counter-list dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; }
 .pixi-counter-list dt { overflow-wrap: anywhere; }
 .pixi-counter-list dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* "×N" on a stack row that groups identical objects. */
+.pixi-stack-count {
+    align-self: flex-start;
+    padding: 0 .5em;
+    border: 1px solid var(--gold);
+    border-radius: 999px;
+    color: var(--gold);
+    font-size: max(10px, 1.2cqh);
+    font-style: normal;
+    font-weight: 900;
+}
 
 .pixi-mobile-player-navigator { display: none; }
 

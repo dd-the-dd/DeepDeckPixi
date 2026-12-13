@@ -22,6 +22,7 @@ export const defaultPixiLabels = Object.freeze({
     card: 'carte',
     cards: 'cartes',
     cinemaMode: 'Mode cinéma',
+    clearAttackers: 'Retirer les attaquants',
     cardTypes: Object.freeze({
         artifact: 'Artefact',
         battle: 'Bataille',
