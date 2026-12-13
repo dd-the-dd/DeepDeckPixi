@@ -4253,13 +4253,17 @@ button {
     z-index: 31;
     flex-direction: row;
     align-items: center;
-    max-width: 70cqw;
+    max-width: 96cqw;
     transform: translateX(-50%);
 }
 
 /* The watch dock: one dark-glass bar, every control the same height. */
 .pixi-actions.pixi-spectator-controls {
     --dock-h: max(30px, 4cqh);
+    /* Centred with left: 50%, a shrink-to-fit width would stop at half the
+       table: size to the content and wrap only past the cap. */
+    width: max-content;
+    max-width: 62cqw;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -4274,7 +4278,7 @@ button {
 }
 
 /* Host controls join the dock's own row, so groups can be ordered across
-   host and table: summary 0, playback 1, view 2–3, audio 4, handle 99. */
+   host and table: handle -1, summary 0, playback 1, view 2–3, audio 4. */
 .pixi-spectator-controls .pixi-extension-controls { display: contents; }
 
 .pixi-spectator-controls .pixi-spectator-toggle { order: 3; }
@@ -4302,7 +4306,7 @@ button {
     width: var(--dock-h);
     padding: 0;
     color: var(--gold);
-    order: 99;
+    order: -1;
 }
 
 .pixi-spectator-toggle::before {
