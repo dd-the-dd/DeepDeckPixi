@@ -2060,7 +2060,7 @@ describe('GameSessionClient', () => {
         expect(projected.players[0].zones.battlefield.lands[0].imageUrl).toBe('meadow-back.jpg');
     });
 
-    test('Feature: An animated land stays one permanent and exposes its current power/toughness.', () => {
+    test('Feature: An animated land stays one permanent and exposes the engine-sent power/toughness from the game state.', () => {
         const base = sessionView();
         const hall = {
             controller: 'player-1',
@@ -2083,6 +2083,9 @@ describe('GameSessionClient', () => {
         const projected = projectGameSessionView(sessionView({
             state: {
                 ...base.state,
+                calculatedStats: {
+                    'player-1:great-hall': { currentPower: 4, currentToughness: 5 },
+                },
                 players: [{
                     ...base.state.players[0],
                     battlefield: [hall],
@@ -2267,10 +2270,10 @@ describe('GameSessionClient', () => {
     });
 
     test.each([
-        [{ '+1/+1': 3 }, null, 7],
-        [{ '+1/+1': 3, '-1/-1': 2, charge: 8 }, null, 5],
+        [{ '+1/+1': 3 }, null, null],
+        [{ '+1/+1': 3, '-1/-1': 2, charge: 8 }, null, null],
         [{ '-1/-1': 3 }, { currentPower: 9, currentToughness: 9 }, 9],
-    ])('Feature: typed counters remain available without double-applying calculated stats (%j).', (counters, effectiveStats, expectedStat) => {
+    ])('Feature: counters are displayed as sent and never turned into power/toughness by the UI (%j).', (counters, effectiveStats, expectedStat) => {
         const base = sessionView();
         const alexios = {
             controller: 'player-2',
