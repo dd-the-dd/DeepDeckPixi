@@ -9,18 +9,27 @@ const players = Number(query.get('players')) === 4 ? 4 : 2;
 const viewMode = query.get('view') === 'spectator' ? 'spectator' : 'player';
 const scene = shallowRef(pixiDemoScene({ players, viewMode }));
 
-// Spectator sample: Bêta answers with Solitude's evoke trigger on the
-// Construct, then the Channeler connects. Each step is a new host scene.
+// Spectator sample, one host scene per step: Bêta casts Solitude on the
+// Construct, Alpha answers with Lightning Bolt on Thalia (the stack grows in
+// the centre), both resolve onto their targets, then combat: a Human blocks
+// the Channeler (they clash) and the unblocked Tarmogoyf hits Bêta.
 function nextScene(change) {
     const next = structuredClone(scene.value);
     change(next);
     scene.value = next;
 }
+const seat = (next, id) => next.players.find(player => player.id === id);
+const byName = (cards, name) => cards.find(card => card.name.includes(name));
+function toZone(player, card, zoneId) {
+    player.battlefield = player.battlefield.filter(candidate => candidate.id !== card.id);
+    player.zones.find(entry => entry.id === zoneId).cards.push(card);
+}
 if (viewMode === 'spectator' && query.get('script') !== 'off') {
     const steps = [
         [2500, next => {
-            const beta = next.players.find(player => player.id === 'mathilde');
-            const solitude = beta.hand.find(card => card.name === 'Solitude');
+            // In 4p Bêta's hand is hidden: borrow the printing shown elsewhere on the table.
+            const everyCard = next.players.flatMap(player => [...player.hand, ...player.battlefield, ...player.zones.flatMap(entry => entry.cards)]);
+            const solitude = byName(everyCard, 'Solitude');
             next.stack.push({
                 card: solitude, controllerId: 'mathilde', detail: 'Exile target creature', id: 'stack-solitude',
                 imageUrl: solitude.imageUrl, name: 'Solitude', targets: [{ cardId: 'construct-2' }], type: 'spell',
@@ -29,17 +38,44 @@ if (viewMode === 'spectator' && query.get('script') !== 'off') {
             next.evaluation = 0.48;
         }],
         [2600, next => {
-            const alpha = next.players.find(player => player.id === 'me');
-            const construct = alpha.battlefield.find(card => card.id === 'construct-2');
-            alpha.battlefield = alpha.battlefield.filter(card => card !== construct);
-            alpha.zones.find(zone => zone.id === 'exile').cards.push(construct);
+            const bolt = byName(seat(next, 'me').hand, 'Lightning');
+            const thalia = byName(seat(next, 'mathilde').battlefield, 'Thalia');
+            next.stack.push({
+                card: bolt, controllerId: 'me', detail: 'Lightning Bolt deals 3 damage', id: 'stack-bolt',
+                imageUrl: bolt.imageUrl, name: bolt.name, targets: [{ cardId: thalia.id }], type: 'spell',
+            });
+            next.status = 'Alpha répond avec Lightning Bolt';
+        }],
+        [3000, next => {
+            const thalia = byName(seat(next, 'mathilde').battlefield, 'Thalia');
+            toZone(seat(next, 'mathilde'), thalia, 'graveyard');
+            next.stack = next.stack.filter(item => item.id !== 'stack-bolt');
+        }],
+        [2200, next => {
+            const construct = seat(next, 'me').battlefield.find(card => card.id === 'construct-2');
+            toZone(seat(next, 'me'), construct, 'exile');
             next.combat = next.combat.filter(link => link.sourceCardId !== 'construct-2');
             next.stack = next.stack.filter(item => item.id !== 'stack-solitude');
+            next.evaluation = 0.5;
+        }],
+        [2200, next => {
+            const human = byName(seat(next, 'mathilde').battlefield, 'Human');
+            const goyf = byName(seat(next, 'me').battlefield, 'Tarmogoyf');
+            next.stack = [];
+            next.phase = 'blockers';
+            next.combat.push(
+                { key: `attack:${goyf.id}:mathilde`, kind: 'attack', sourceCardId: goyf.id, targetCardId: '', targetPlayerId: 'mathilde' },
+                { key: `block:${human.id}:drc-1`, kind: 'block', sourceCardId: human.id, targetCardId: 'drc-1', targetPlayerId: '' },
+            );
         }],
         [2400, next => {
-            next.players.find(player => player.id === 'mathilde').life -= 3;
+            const human = byName(seat(next, 'mathilde').battlefield, 'Human');
+            toZone(seat(next, 'mathilde'), human, 'graveyard');
+            const drc = seat(next, 'me').battlefield.find(card => card.id === 'drc-1');
+            drc.raw = { ...drc.raw, state: { damageMarked: 1 } };
+            seat(next, 'mathilde').life -= 4;
             next.phase = 'combat';
-            next.evaluation = 0.58;
+            next.evaluation = 0.6;
         }],
     ];
     let delay = 0;

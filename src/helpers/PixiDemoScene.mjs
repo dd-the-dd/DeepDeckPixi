@@ -239,6 +239,7 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
         players: [opponents[0], me, ...opponents.slice(1)],
         stack: [{
             card: drc,
+            controllerId: 'me',
             detail: 'Surveiller 1',
             id: 'stack-1',
             imageUrl: drc.imageUrl,

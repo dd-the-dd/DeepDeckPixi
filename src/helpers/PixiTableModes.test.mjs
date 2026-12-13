@@ -5,6 +5,7 @@ import {
     pixiEvaluation,
     pixiHandZoneCastables,
     pixiScoreboard,
+    PIXI_CINEMA_STACK_LIMIT,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
@@ -162,51 +163,107 @@ describe('spectator events', () => {
         combat: [],
         players: [
             { id: 'a', name: 'Alpha', life: 20, local: true, battlefield: [{ id: 'drc', name: 'DRC', raw: { currentPower: 1, currentToughness: 1 } }, { id: 'construct', name: 'Construct' }], zones: [{ id: 'exile', cards: [] }] },
-            { id: 'b', name: 'Bêta', life: 18, battlefield: [], zones: [{ id: 'exile', cards: [] }] },
+            { id: 'b', name: 'Bêta', life: 18, battlefield: [{ id: 'bear', name: 'Bear' }], zones: [{ id: 'exile', cards: [] }] },
         ],
         stack: [],
     });
+    const swords = { id: 's1', name: 'Swords to Plowshares', type: 'spell', imageUrl: 'swords.jpg', raw: { controllerKey: 'b' }, targets: [{ cardId: 'construct' }] };
 
     test('the first scene has no events', () => {
-        expect(pixiSpectatorEvents(null, base())).toMatchObject({ spotlight: null, caption: null, lifeDeltas: [] });
+        expect(pixiSpectatorEvents(null, base())).toMatchObject({ stackCast: null, snaps: [], caption: null, lifeDeltas: [] });
     });
 
-    test('spotlights the spell that just went on the stack, with its target', () => {
+    test('a cast is a centre beat: the card, its caster and its target', () => {
         const next = base();
-        next.stack = [{ id: 's1', name: 'Swords to Plowshares', type: 'spell', imageUrl: 'swords.jpg', raw: { controllerKey: 'b' }, targets: [{ cardId: 'construct' }] }];
+        next.stack = [swords];
         const events = pixiSpectatorEvents(base(), next);
-        expect(events.spotlight).toMatchObject({ id: 's1', kind: 'spell', side: 'b', imageUrl: 'swords.jpg', target: { cardId: 'construct', name: 'Construct' } });
+        expect(events.stackCast.cards).toEqual([expect.objectContaining({
+            caster: { id: 'b', name: 'Bêta' }, id: 's1', imageUrl: 'swords.jpg', isNew: true, kind: 'spell', side: 'b',
+            target: { cardId: 'construct', imageUrl: '', name: 'Construct' },
+        })]);
+        expect(events.snaps).toEqual([]);
         expect(events.caption).toEqual({ side: 'b', tag: 'SORT', text: 'Bêta lance Swords to Plowshares sur Construct' });
         expect(events.actingPlayerId).toBe('b');
     });
 
-    test('does not spotlight a stack object already shown', () => {
+    test('a deeper stack shows every card together, each with its own caster', () => {
+        const previous = base();
+        previous.stack = [swords];
+        const next = base();
+        next.stack = [swords, { id: 's2', name: 'Force of Will', type: 'spell', controllerId: 'a' }];
+        const cast = pixiSpectatorEvents(previous, next).stackCast;
+        expect(cast.cards.map(card => [card.id, card.caster.name, card.isNew])).toEqual([['s1', 'Bêta', false], ['s2', 'Alpha', true]]);
+        expect(cast.newIds).toEqual(['s2']);
+
+        const deep = base();
+        deep.stack = Array.from({ length: 7 }, (_, index) => ({ id: `x${index}`, name: `X${index}`, controllerId: 'a' }));
+        const deepCast = pixiSpectatorEvents(base(), deep).stackCast;
+        expect(deepCast.cards).toHaveLength(PIXI_CINEMA_STACK_LIMIT);
+        expect(deepCast.cards.at(-1).id).toBe('x6');
+        expect(deepCast.hidden).toBe(2);
+    });
+
+    test('a stack object already shown is not cast again', () => {
         const previous = base();
         previous.stack = [{ id: 's1', name: 'Bolt', type: 'spell' }];
         const next = base();
         next.stack = [{ id: 's1', name: 'Bolt', type: 'spell' }];
-        expect(pixiSpectatorEvents(previous, next).spotlight).toBeNull();
+        expect(pixiSpectatorEvents(previous, next).stackCast).toBeNull();
     });
 
-    test('captions new attackers', () => {
+    test('attack declarations make no beat at all', () => {
         const next = base();
         next.combat = [{ kind: 'attack', sourceCardId: 'drc', targetPlayerId: 'b' }, { kind: 'attack', sourceCardId: 'construct', targetPlayerId: 'b' }];
         const events = pixiSpectatorEvents(base(), next);
-        expect(events.attack).toEqual({ attackerCount: 2, playerId: 'a', side: 'a', targetPlayerIds: ['b'] });
-        expect(events.caption.text).toBe('Alpha attaque avec 2 créatures');
+        expect(events).toMatchObject({ actingPlayerId: null, caption: null, snaps: [], stackCast: null });
     });
 
-    test('reports life and P/T changes and exiled permanents', () => {
+    test('an unblocked attacker that connects snaps onto the hit player, whose life drops', () => {
+        const previous = base();
+        previous.combat = [{ kind: 'attack', sourceCardId: 'drc', targetPlayerId: 'b' }];
         const next = base();
+        next.combat = previous.combat;
         next.players[1].life = 15;
-        next.players[0].battlefield[0] = { id: 'drc', name: 'DRC', raw: { currentPower: 3, currentToughness: 3 } };
-        next.players[0].battlefield.splice(1, 1);
-        next.players[0].zones[0].cards = [{ id: 'construct', name: 'Construct' }];
-        const events = pixiSpectatorEvents(base(), next);
-        expect(events.lifeDeltas).toEqual([{ delta: -3, playerId: 'b', side: 'b' }]);
-        expect(events.statDeltas).toEqual([{ cardId: 'drc', power: 2, toughness: 2 }]);
-        expect(events.exiled).toEqual([{ cardId: 'construct', name: 'Construct' }]);
+        const events = pixiSpectatorEvents(previous, next);
+        expect(events.snaps).toEqual([{ destroyedIds: [], kind: 'hit', sourceCardId: 'drc', targetPlayerId: 'b' }]);
+        expect(events.lifeDeltas).toEqual([{ delta: -3, from: 18, playerId: 'b', side: 'b', to: 15 }]);
         expect(events.caption).toEqual({ side: 'b', tag: 'DÉGÂTS', text: 'Bêta perd 3' });
+        expect(events.stackCast).toBeNull();
+    });
+
+    test('a blocked attacker clashes with its blocker; the dead one is destroyed', () => {
+        const previous = base();
+        previous.combat = [
+            { kind: 'attack', sourceCardId: 'drc', targetPlayerId: 'b' },
+            { kind: 'block', sourceCardId: 'bear', targetCardId: 'drc' },
+        ];
+        const next = base();
+        next.players[0].battlefield = next.players[0].battlefield.filter(card => card.id !== 'drc');
+        next.players[1].battlefield = [{ id: 'bear', name: 'Bear', raw: { state: { damageMarked: 1 } } }];
+        const events = pixiSpectatorEvents(previous, next);
+        expect(events.snaps).toEqual([{ destroyedIds: ['drc'], kind: 'clash', sourceCardId: 'drc', targetCardId: 'bear' }]);
+        // Nothing fought yet: a block alone is not an outcome.
+        const declared = base();
+        declared.combat = previous.combat;
+        expect(pixiSpectatorEvents(previous, declared).snaps).toEqual([]);
+    });
+
+    test('a resolved spell with an engine target snaps onto it', () => {
+        const previous = base();
+        previous.stack = [swords];
+        const next = base();
+        next.players[0].battlefield = next.players[0].battlefield.filter(card => card.id !== 'construct');
+        next.players[0].zones[0].cards = [{ id: 'construct', name: 'Construct' }];
+        const events = pixiSpectatorEvents(previous, next);
+        expect(events.snaps).toEqual([{ destroyedIds: ['construct'], kind: 'spell', sourceImageUrl: 'swords.jpg', sourceName: 'Swords to Plowshares', targetCardId: 'construct' }]);
+        expect(events.exiled).toEqual([{ cardId: 'construct', name: 'Construct' }]);
+        expect(events.stackCast).toBeNull();
+    });
+
+    test('still reports P/T changes', () => {
+        const next = base();
+        next.players[0].battlefield[0] = { id: 'drc', name: 'DRC', raw: { currentPower: 3, currentToughness: 3 } };
+        expect(pixiSpectatorEvents(base(), next).statDeltas).toEqual([{ cardId: 'drc', power: 2, toughness: 2 }]);
     });
 });
 

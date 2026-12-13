@@ -854,28 +854,68 @@ describe('view modes', () => {
         expect(wrapper.get('.pixi-game-prototype').classes()).toContain('pixi-letterbox');
     });
 
-    test('a new spell on the stack plays the spotlight and the lower third', async () => {
+    test('a cast takes the centre with its caster portrait; a deeper stack shows each caster', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
-        expect(wrapper.find('.pixi-spotlight').exists()).toBe(false);
-        await wrapper.setProps({
-            scene: duelScene({
-                stack: [{ controllerId: 'b', id: 's1', imageUrl: '/swords.jpg', name: 'Swords', targets: ['c1'], type: 'spell' }],
-                viewMode: 'spectator',
-            }),
-        });
+        expect(wrapper.find('.pixi-cast-stage').exists()).toBe(false);
+        const swords = { controllerId: 'b', id: 's1', imageUrl: '/swords.jpg', name: 'Swords', targets: ['c1'], type: 'spell' };
+        await wrapper.setProps({ scene: duelScene({ stack: [swords], viewMode: 'spectator' }) });
         await wrapper.vm.$nextTick();
-        expect(wrapper.get('.pixi-spotlight-card').attributes('src')).toBe('/swords.jpg');
-        expect(wrapper.get('.pixi-spotlight-target').attributes('src')).toBe('/construct.jpg');
+        const card = wrapper.get('.pixi-cast-card.newest');
+        expect(card.get('.pixi-cast-art').attributes('src')).toBe('/swords.jpg');
+        expect(card.get('.pixi-cast-caster').text()).toBe('BBêta');
+        expect(wrapper.get('.pixi-cast-target').attributes('src')).toBe('/construct.jpg');
         expect(wrapper.get('.pixi-lower-tag').text()).toBe('SORT');
         expect(wrapper.get('.pixi-lower-text').text()).toBe('Bêta lance Swords sur Construct');
         expect(wrapper.get('.pixi-game-canvas').classes()).toContain('pixi-camera-b');
+
+        const force = { controllerId: 'a', id: 's2', imageUrl: '/force.jpg', name: 'Force', type: 'spell' };
+        await wrapper.setProps({ scene: duelScene({ stack: [swords, force], viewMode: 'spectator' }) });
+        await wrapper.vm.$nextTick();
+        const cards = wrapper.findAll('.pixi-cast-card');
+        expect(cards.map(entry => entry.get('.pixi-cast-art').attributes('src'))).toEqual(['/swords.jpg', '/force.jpg']);
+        expect(cards.map(entry => entry.get('.pixi-cast-caster b').text())).toEqual(['Bêta', 'Alpha']);
+        expect(cards[1].classes()).toContain('newest');
+        // The newest card is drawn larger than the older ones.
+        expect(cards[1].attributes('style')).toContain('--cast-size: 31cqh');
+        expect(cards[0].attributes('style')).toContain('--cast-size: 22cqh');
+    });
+
+    test('attack declarations play no cinema beat', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        await wrapper.setProps({ scene: duelScene({ combat: [{ kind: 'attack', sourceCardId: 'c1', targetPlayerId: 'b' }], viewMode: 'spectator' }) });
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-cast-stage').exists()).toBe(false);
+        expect(wrapper.find('.pixi-lower-third').exists()).toBe(false);
+        expect(wrapper.find('.pixi-life-drop').exists()).toBe(false);
+        expect(wrapper.get('.pixi-game-canvas').classes()).not.toContain('pixi-camera-a');
+    });
+
+    test('combat damage drops the hit player life on their portrait, with no centre card', async () => {
+        vi.useFakeTimers();
+        try {
+            const combat = [{ kind: 'attack', sourceCardId: 'c1', targetPlayerId: 'b' }];
+            const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ combat, viewMode: 'spectator' }) } });
+            const hit = duelScene({ combat, viewMode: 'spectator' });
+            hit.players[1] = { ...hit.players[1], life: 15 };
+            await wrapper.setProps({ scene: hit });
+            await vi.advanceTimersByTimeAsync(500);
+            expect(wrapper.find('.pixi-cast-stage').exists()).toBe(false);
+            const drop = wrapper.get('.pixi-life-drop[data-player-id="b"]');
+            expect(drop.get('em').text()).toBe('−3');
+            await vi.advanceTimersByTimeAsync(900);
+            expect(wrapper.get('.pixi-life-drop b').text()).toBe('15');
+            expect(wrapper.get('.pixi-lower-text').text()).toBe('Bêta perd 3');
+            wrapper.unmount();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     test('player mode plays no cinematics', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene() } });
         await wrapper.setProps({ scene: duelScene({ stack: [{ id: 's1', name: 'Swords', type: 'spell' }] }) });
         await wrapper.vm.$nextTick();
-        expect(wrapper.find('.pixi-spotlight').exists()).toBe(false);
+        expect(wrapper.find('.pixi-cast-stage').exists()).toBe(false);
         expect(wrapper.find('.pixi-lower-third').exists()).toBe(false);
     });
 
