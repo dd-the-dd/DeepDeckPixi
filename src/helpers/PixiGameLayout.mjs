@@ -1,8 +1,8 @@
 export const PIXI_CARD_OUTLINE_COLORS = Object.freeze({
     actionable: 0x59b3ff,
     commandZone: 0xd4a72c,
-    exile: 0xf97316,
-    graveyard: 0x9333ea,
+    exile: 0xf0453a,
+    graveyard: 0xb57bff,
     targetable: 0xff5a48,
 });
 

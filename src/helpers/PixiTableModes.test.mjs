@@ -106,6 +106,12 @@ describe('spectator layout', () => {
         expect(layout.opponents[0].avatar.x).toBeGreaterThan(800);
         expect(layout.local.avatar.y).toBe(layout.opponents[0].avatar.y);
     });
+    test('cinema mode moves the scoreboard and its anchors below the letterbox', () => {
+        const cinema = pixiSpectatorLayout({ width: 1600, height: 900, letterbox: true });
+        expect(cinema.scoreboard.top).toBeCloseTo(layout.scoreboard.top + 46.8);
+        expect(cinema.local.avatar.y).toBeCloseTo(layout.local.avatar.y + 46.8);
+        expect(cinema.local.board.y0).toBe(layout.local.board.y0);
+    });
     test('clamps the boards left of an open drawer', () => {
         const narrow = pixiSpectatorLayout({ width: 1600, height: 900, drawerWidth: 340 });
         expect(narrow.local.board.x1).toBeLessThanOrEqual(1600 - 340 - 16);

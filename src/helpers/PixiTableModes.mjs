@@ -140,7 +140,7 @@ const tall = width => width * CARD_RATIO;
  * and lean away from the viewer. The result has the shape of
  * pixiTableLayout's, plus the scoreboard and the face-up hands.
  */
-export function pixiSpectatorLayout({ width, height, drawerWidth = 0 }) {
+export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox = false }) {
     const vw = width / 100;
     const vh = height / 100;
     const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
@@ -152,7 +152,9 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0 }) {
     const depth = creatureHeight + gap + landHeight;
     const sideWidth = Math.min(30 * vw, 520);
     const midWidth = Math.max(9 * vw, 96);
-    const scoreTop = 1.6 * vh;
+    // Cinema mode's letterbox bars push the scoreboard down.
+    const shift = letterbox ? 5.2 * vh : 0;
+    const scoreTop = 1.6 * vh + shift;
     const scoreHeight = 8.6 * vh;
     const pad = 1.4 * vw;
     const portrait = 3 * vh;
@@ -176,7 +178,7 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0 }) {
     };
     return {
         dividers: [],
-        evaluation: { top: 11.2 * vh, width: 44 * vw, x: width / 2 },
+        evaluation: { top: 11.2 * vh + shift, width: 44 * vw, x: width / 2 },
         local: {
             avatar: { radius: portrait, x: scoreLeft + pad + portrait, y: anchorY },
             board: board('local', 52 * vh, 10, height * 1.7),
@@ -344,16 +346,17 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
     });
 
     const text = {
-        ability: labels.captionAbility ?? 'CAPACITÉ',
-        attack: labels.captionAttack ?? 'ATTAQUE',
-        attacksWith: labels.attacksWith ?? 'attaque avec',
-        casts: labels.casts ?? 'lance',
-        creature: labels.creature ?? 'créature',
-        creatures: labels.creatures ?? 'créatures',
-        damage: labels.captionDamage ?? 'DÉGÂTS',
-        loses: labels.loses ?? 'perd',
-        on: labels.on ?? 'sur',
-        spell: labels.captionSpell ?? 'SORT',
+        ability: 'CAPACITÉ',
+        attack: 'ATTAQUE',
+        attacksWith: 'attaque avec',
+        casts: 'lance',
+        creature: 'créature',
+        creatures: 'créatures',
+        damage: 'DÉGÂTS',
+        loses: 'perd',
+        on: 'sur',
+        spell: 'SORT',
+        ...labels,
     };
     let caption = null;
     if (spotlight) {

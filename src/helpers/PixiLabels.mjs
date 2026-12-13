@@ -7,8 +7,21 @@ export const defaultPixiLabels = Object.freeze({
     advance: 'Continuer',
     attackAll: 'Attaquer avec tout',
     autoPass: 'Auto-pass',
+    captions: Object.freeze({
+        ability: 'CAPACITÉ',
+        attack: 'ATTAQUE',
+        attacksWith: 'attaque avec',
+        casts: 'lance',
+        creature: 'créature',
+        creatures: 'créatures',
+        damage: 'DÉGÂTS',
+        loses: 'perd',
+        on: 'sur',
+        spell: 'SORT',
+    }),
     card: 'carte',
     cards: 'cartes',
+    cinemaMode: 'Mode cinéma',
     cardTypes: Object.freeze({
         artifact: 'Artefact',
         battle: 'Bataille',
@@ -28,6 +41,7 @@ export const defaultPixiLabels = Object.freeze({
     goToCombat: 'Aller au combat',
     graveyardShort: 'Cim.',
     handShort: 'Main',
+    handOf: 'Main de',
     inHand: 'en main',
     libraryShort: 'Biblio',
     counters: 'Marqueurs',
@@ -75,6 +89,7 @@ export const defaultPixiLabels = Object.freeze({
     resolve: 'Résoudre',
     replayHint: 'Les décisions enregistrées défilent automatiquement dans la table Pixi.',
     settings: 'Paramètres',
+    spectatorHands: 'Mains visibles',
     stack: 'Pile',
     stackEmpty: 'La pile est vide.',
     stopPassStack: 'Arrêter auto-pass',
@@ -82,6 +97,7 @@ export const defaultPixiLabels = Object.freeze({
     theirTurn: 'SON TOUR',
     turn: 'Tour',
     turnShort: 'T',
+    winChance: 'chances de victoire (évaluation de l’IA)',
     yourTurn: 'TON TOUR',
     zoneAll: 'Tout',
     zoneEmpty: 'Aucune carte',
@@ -95,7 +111,7 @@ export const defaultPixiLabels = Object.freeze({
     zoneOf: 'de',
 });
 
-const LABEL_GROUPS = ['cardTypes', 'phaseNames', 'phases', 'phaseSteps', 'zoneNames'];
+const LABEL_GROUPS = ['captions', 'cardTypes', 'phaseNames', 'phases', 'phaseSteps', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;
