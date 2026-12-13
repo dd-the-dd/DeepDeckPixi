@@ -541,6 +541,48 @@
           <span v-else class="pixi-cast-target-player">{{ castNewest.target.name }}</span>
         </template>
       </div>
+      <!-- Between games: each player's sideboard swaps, as the host reports them. -->
+      <div
+        v-if="sideboardShow"
+        :key="sideboardShow.key"
+        class="pixi-sbi"
+        :class="`players-${sideboardShow.players.length}`"
+        role="status"
+      >
+        <header class="pixi-sbi-head">
+          <span class="pixi-sbi-kicker">{{ labels.captions.sideboard }}</span>
+          <b>{{ labels.captions.game }} {{ sideboardShow.fromGame }} → {{ sideboardShow.toGame }}</b>
+        </header>
+        <div class="pixi-sbi-grid">
+          <section
+            v-for="entry in sideboardShow.players"
+            :key="entry.playerId"
+            class="pixi-sbi-player"
+            :data-player-id="entry.playerId"
+            :style="{ '--glow': sideColor(entry.side) }"
+          >
+            <div class="pixi-sbi-plate">
+              <i class="pixi-sbi-portrait" :style="casterPortraitStyle({ id: entry.playerId, name: entry.name })">{{ casterAvatarUrl({ id: entry.playerId, name: entry.name }) ? '' : playerInitial({ name: entry.name }) }}</i>
+              <b>{{ entry.name }}</b>
+            </div>
+            <p v-if="entry.unchanged" class="pixi-sbi-none">
+              {{ labels.captions.noChanges }}
+            </p>
+            <div
+              v-for="row in entry.unchanged ? [] : [['out', entry.out], ['in', entry.in]].filter(([, cards]) => cards.length)"
+              :key="row[0]"
+              class="pixi-sbi-row"
+              :class="row[0]"
+            >
+              <span class="pixi-sbi-label">{{ row[0] === 'out' ? labels.captions.sideboardOut : labels.captions.sideboardIn }}</span>
+              <figure v-for="card in row[1]" :key="card.name" class="pixi-sbi-card">
+                <img :src="pixiScryfallImageVariant(card.imageUrl, 'normal') || magicCardBackUrl" :alt="card.name">
+                <figcaption>{{ row[0] === 'out' ? '−' : '+' }}{{ card.count }} {{ card.name }}</figcaption>
+              </figure>
+            </div>
+          </section>
+        </div>
+      </div>
       <!-- Outcomes happen on the table: the source snaps onto its target. -->
       <img
         v-for="flight in snapFlights"
@@ -715,6 +757,7 @@ import {
     pixiEvaluation,
     pixiHandZoneCastables,
     pixiScoreboard,
+    pixiSideboardInterlude,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
@@ -847,6 +890,7 @@ const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.va
 // Cinematic layer state, driven by what changed between two host scenes.
 const tableRoot = ref(null);
 const castShow = ref(null);
+const sideboardShow = ref(null);
 const castNewest = computed(() => castShow.value?.cards.at(-1) ?? null);
 const snapFlights = ref([]);
 const snapImpacts = ref([]);
@@ -2830,6 +2874,13 @@ function playCinematics(scene) {
     const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
     const key = (cinematicSerial += 1);
     const reduced = prefersReducedMotion();
+    const interlude = pixiSideboardInterlude(previous, scene);
+    if (interlude) {
+        sideboardShow.value = { ...interlude, key };
+        cinematicLater(() => {
+            if (sideboardShow.value?.key === key) sideboardShow.value = null;
+        }, 6500);
+    }
     if (events.stackCast) {
         const depth = events.stackCast.cards.length;
         const size = Math.max(22, 34 - 3 * (depth - 1));
@@ -4251,6 +4302,126 @@ button {
 .pixi-letterbox-bar.top { top: 0; }
 .pixi-letterbox-bar.bottom { bottom: 0; }
 
+/* Between-games sideboard interlude (cinema only). */
+.pixi-sbi {
+  position: absolute;
+  inset: 16cqh 6cqw 11cqh;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2.4cqh;
+  padding: 2.4cqh 2cqw;
+  border-radius: 2cqh;
+  background: radial-gradient(ellipse 80% 70% at 50% 40%, rgba(34, 44, 53, 0.96), rgba(10, 13, 16, 0.96));
+  box-shadow: 0 3cqh 8cqh rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(201, 162, 74, 0.25);
+  pointer-events: none;
+  animation: pixi-sbi-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+.pixi-sbi-head { display: flex; align-items: baseline; gap: 1.2cqw; }
+.pixi-sbi-kicker { font-size: 1.9cqh; font-weight: 800; letter-spacing: 0.16em; color: var(--gold); }
+.pixi-sbi-head b { font-size: 3.4cqh; font-weight: 800; color: #ece6d6; }
+.pixi-sbi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2cqh 2.4cqw;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+.pixi-sbi.players-1 .pixi-sbi-grid { grid-template-columns: minmax(0, 1fr); max-width: 60cqw; }
+.pixi-sbi-player {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4cqh;
+  min-height: 0;
+  padding: 1.6cqh 1.4cqw;
+  border-radius: 1.6cqh;
+  background: rgba(16, 19, 24, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 0.25cqh color-mix(in srgb, var(--glow) 55%, transparent);
+  animation: pixi-sbi-player-in 520ms ease-out both;
+}
+.pixi-sbi-player:nth-child(2) { animation-delay: 180ms; }
+.pixi-sbi-player:nth-child(3) { animation-delay: 360ms; }
+.pixi-sbi-player:nth-child(4) { animation-delay: 540ms; }
+.pixi-sbi-plate { display: flex; align-items: center; gap: 1cqw; }
+.pixi-sbi-portrait {
+  display: grid;
+  place-items: center;
+  width: 6cqh;
+  height: 6cqh;
+  border-radius: 50%;
+  background: #2a2f36 center / cover no-repeat;
+  box-shadow: 0 0 0 0.3cqh var(--glow);
+  font-style: normal;
+  font-weight: 800;
+  font-size: 2.6cqh;
+  color: #ece6d6;
+}
+.pixi-sbi-plate b { font-size: 2.6cqh; color: #ece6d6; }
+.pixi-sbi-none { margin: 0; font-size: 2.2cqh; color: #9c968a; }
+.pixi-sbi-row { display: flex; align-items: flex-start; gap: 1cqw; flex-wrap: wrap; }
+.pixi-sbi-label {
+  flex: none;
+  width: 8cqw;
+  padding-top: 0.6cqh;
+  font-size: 1.7cqh;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pixi-sbi-row.out .pixi-sbi-label { color: #e0543c; }
+.pixi-sbi-row.in .pixi-sbi-label { color: #59c97a; }
+.pixi-sbi-card { display: flex; flex-direction: column; align-items: center; gap: 0.5cqh; width: 11cqh; margin: 0; }
+.pixi-sbi-card img {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 0.6cqh;
+  object-fit: cover;
+  box-shadow: 0 0.6cqh 1.4cqh rgba(0, 0, 0, 0.6);
+}
+.pixi-sbi-row.out .pixi-sbi-card img { box-shadow: 0 0 0 0.3cqh #e0543c, 0 0.6cqh 1.4cqh rgba(0, 0, 0, 0.6); filter: saturate(0.7); }
+.pixi-sbi-row.in .pixi-sbi-card img { box-shadow: 0 0 0 0.3cqh #59c97a, 0 0.6cqh 1.4cqh rgba(0, 0, 0, 0.6); }
+.pixi-sbi-card figcaption { font-size: 1.5cqh; font-weight: 700; line-height: 1.15; text-align: center; color: #ece6d6; }
+.pixi-sbi-row.out figcaption { color: #f08a76; }
+.pixi-sbi-row.in figcaption { color: #8ee0a6; }
+.pixi-sbi.players-1 .pixi-sbi-card,
+.pixi-sbi.players-2 .pixi-sbi-card { width: 16cqh; }
+/* Three or four players: a 2×2 grid, outs and ins side by side per player. */
+.pixi-sbi.players-3 .pixi-sbi-grid,
+.pixi-sbi.players-4 .pixi-sbi-grid { grid-auto-rows: minmax(0, 1fr); }
+.pixi-sbi.players-3 .pixi-sbi-player,
+.pixi-sbi.players-4 .pixi-sbi-player {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: 1cqh 1.2cqw;
+  overflow: hidden;
+}
+.pixi-sbi.players-3 .pixi-sbi-plate,
+.pixi-sbi.players-4 .pixi-sbi-plate,
+.pixi-sbi.players-3 .pixi-sbi-none,
+.pixi-sbi.players-4 .pixi-sbi-none { grid-column: 1 / -1; }
+.pixi-sbi.players-3 .pixi-sbi-row,
+.pixi-sbi.players-4 .pixi-sbi-row { gap: 0.6cqh 0.6cqw; }
+.pixi-sbi.players-3 .pixi-sbi-label,
+.pixi-sbi.players-4 .pixi-sbi-label { width: 100%; padding: 0; }
+.pixi-sbi.players-3 .pixi-sbi-portrait,
+.pixi-sbi.players-4 .pixi-sbi-portrait { width: 4.6cqh; height: 4.6cqh; }
+.pixi-sbi.players-3 .pixi-sbi-card,
+.pixi-sbi.players-4 .pixi-sbi-card { width: 9cqh; }
+.pixi-sbi.players-3 .pixi-sbi-card figcaption,
+.pixi-sbi.players-4 .pixi-sbi-card figcaption { font-size: 1.3cqh; }
+@keyframes pixi-sbi-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pixi-sbi-player-in {
+  from { opacity: 0; transform: translateY(2cqh); }
+  to { opacity: 1; transform: none; }
+}
+
 .pixi-cast-stage {
     position: absolute;
     inset: 0;
@@ -4511,6 +4682,8 @@ button {
     .pixi-life-drop,
     .pixi-lower-third,
     .pixi-float,
-    .pixi-sb-float { animation: none; }
+    .pixi-sb-float,
+    .pixi-sbi,
+    .pixi-sbi-player { animation: none; }
 }
 </style>

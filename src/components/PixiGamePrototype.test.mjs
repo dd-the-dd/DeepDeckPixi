@@ -911,6 +911,36 @@ describe('view modes', () => {
         }
     });
 
+    test('between games the cinema shows each player\'s sideboard swaps, or no change', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const sideboardChanges = [
+            { fromGame: 2, in: [{ count: 2, imageUrl: '/heat.jpg', name: 'Unholy Heat' }], out: [{ count: 2, imageUrl: '/push.jpg', name: 'Fatal Push' }], playerId: 'b', toGame: 3 },
+            { fromGame: 2, in: [], out: [], playerId: 'a', toGame: 3 },
+        ];
+        await wrapper.setProps({ scene: duelScene({ match: { gameNumber: 2, phase: 'sideboarding', sideboardChanges, winsNeeded: 2 }, viewMode: 'spectator' }) });
+        await wrapper.vm.$nextTick();
+        const interlude = wrapper.get('.pixi-sbi');
+        expect(interlude.get('.pixi-sbi-head b').text()).toBe('Manche 2 → 3');
+        expect(interlude.findAll('.pixi-sbi-player').map(player => player.attributes('data-player-id'))).toEqual(['a', 'b']);
+        expect(interlude.get('[data-player-id="a"] .pixi-sbi-none').text()).toBe('Aucun changement');
+        const beta = interlude.get('[data-player-id="b"]');
+        expect(beta.get('.pixi-sbi-row.out figcaption').text()).toBe('−2 Fatal Push');
+        expect(beta.get('.pixi-sbi-row.in figcaption').text()).toBe('+2 Unholy Heat');
+        expect(beta.get('.pixi-sbi-row.in img').attributes('src')).toBe('/heat.jpg');
+        wrapper.unmount();
+    });
+
+    test('no sideboard interlude without host data, nor in player mode', async () => {
+        const spectator = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        await spectator.setProps({ scene: duelScene({ match: { gameNumber: 2, phase: 'sideboarding', winsNeeded: 2 }, viewMode: 'spectator' }) });
+        await spectator.vm.$nextTick();
+        expect(spectator.find('.pixi-sbi').exists()).toBe(false);
+        const player = mount(PixiGamePrototype, { props: { scene: duelScene() } });
+        await player.setProps({ scene: duelScene({ match: { gameNumber: 2, sideboardChanges: [{ fromGame: 2, in: [], out: [], playerId: 'a', toGame: 3 }], winsNeeded: 2 } }) });
+        await player.vm.$nextTick();
+        expect(player.find('.pixi-sbi').exists()).toBe(false);
+    });
+
     test('player mode plays no cinematics', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene() } });
         await wrapper.setProps({ scene: duelScene({ stack: [{ id: 's1', name: 'Swords', type: 'spell' }] }) });
