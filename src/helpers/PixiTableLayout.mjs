@@ -9,6 +9,9 @@
  */
 
 const DEG = Math.PI / 180;
+const CARD_RATIO = 88 / 63;
+// The mockup sizes cards by width (in % of the table height); rows need heights.
+const tall = cardWidth => cardWidth * CARD_RATIO;
 
 /** The five Arena-like steps of the phase track, with the Engine phases each one covers. */
 export const PIXI_PHASE_TRACK = Object.freeze([
@@ -219,16 +222,16 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
     const local = {
         avatar: { radius: 4.75 * vh, x: 1.6 * vw + 4.75 * vh, y: height - 2.2 * vh - 4.75 * vh },
         board: board({
-            creatureHeight: (multi ? 13.5 : 14.5) * vh,
+            creatureHeight: tall((multi ? 13.5 : 14.5) * vh),
             gap: 1.1 * vh,
-            landHeight: (multi ? 9 : 9.5) * vh,
+            landHeight: tall((multi ? 9 : 9.5) * vh),
             perspective: height * 1.78,
             side: 'local',
             tiltDeg: 8,
             x0: localX0,
             x1: localX1,
             y0: 51 * vh,
-            y1: 76 * vh,
+            y1: 51 * vh + tall((multi ? 13.5 : 14.5) * vh) + 1.1 * vh + tall((multi ? 9 : 9.5) * vh),
         }),
         hand: { cardWidth: 13 * vh, centerX: width / 2, spacing: 8.6 * vh, bottom: height },
     };
@@ -237,9 +240,9 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
         opponents = [{
             avatar: { radius: 4.75 * vh, x: 1.6 * vw + 4.75 * vh, y: 2.2 * vh + 4.75 * vh },
             board: board({
-                creatureHeight: 12.5 * vh,
+                creatureHeight: tall(12.5 * vh),
                 gap: 1.1 * vh,
-                landHeight: 8.4 * vh,
+                landHeight: tall(8.4 * vh),
                 perspective: height * 1.55,
                 side: 'opponent',
                 tiltDeg: 16,
@@ -262,9 +265,9 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
             return {
                 avatar: { radius: 3.2 * vh, x: x0 + 2 * vw + 3.2 * vh, y: 1.2 * vh + 3.2 * vh },
                 board: board({
-                    creatureHeight: 8.6 * vh,
+                    creatureHeight: tall(8.6 * vh),
                     gap: 0.8 * vh,
-                    landHeight: 5.8 * vh,
+                    landHeight: tall(5.8 * vh),
                     perspective: height * 1.11,
                     side: 'opponent',
                     tiltDeg: 16,
@@ -290,7 +293,6 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
     };
 }
 
-const CARD_RATIO = 88 / 63;
 
 /**
  * The local hand: a fan along the bottom edge, partly off-screen, each card

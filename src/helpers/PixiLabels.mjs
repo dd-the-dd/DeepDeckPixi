@@ -6,6 +6,30 @@
 export const defaultPixiLabels = Object.freeze({
     advance: 'Continuer',
     attackAll: 'Attaquer avec tout',
+    autoPass: 'Auto-pass',
+    card: 'carte',
+    cards: 'cartes',
+    cardTypes: Object.freeze({
+        artifact: 'Artefact',
+        battle: 'Bataille',
+        creature: 'Créature',
+        enchantment: 'Enchantement',
+        instant: 'Éphémère',
+        land: 'Terrain',
+        other: 'Autre',
+        planeswalker: 'Planeswalker',
+        sorcery: 'Rituel',
+    }),
+    close: 'Fermer · Échap',
+    commandShort: 'Cmdt',
+    drawer: 'Pile · journal',
+    endTurn: 'Fin du tour',
+    exileShort: 'Exil',
+    goToCombat: 'Aller au combat',
+    graveyardShort: 'Cim.',
+    handShort: 'Main',
+    inHand: 'en main',
+    libraryShort: 'Biblio',
     counters: 'Marqueurs',
     exitToMenu: 'Retour au menu',
     liveHint: 'Les cartes et les actions proviennent de la session Rust active.',
@@ -16,7 +40,7 @@ export const defaultPixiLabels = Object.freeze({
     matchScore: 'Manches gagnées',
     nextPlayer: 'Joueur suivant',
     opponentBattlefield: 'BATTLEFIELD ADVERSE',
-    passPriority: 'Pass priority',
+    passPriority: 'Passer',
     passStack: 'Passer toute la pile',
     passTurn: 'Passer le tour',
     phaseSteps: Object.freeze({
@@ -26,6 +50,13 @@ export const defaultPixiLabels = Object.freeze({
         main: 'Principale 1',
         main2: 'Principale 2',
         untap: 'Début',
+    }),
+    phaseNames: Object.freeze({
+        combat: 'Combat',
+        end: 'Fin de tour',
+        main: 'Phase principale 1',
+        main2: 'Phase principale 2',
+        upkeep: 'Entretien',
     }),
     phaseTrack: 'Phases du tour',
     phases: Object.freeze({
@@ -38,17 +69,33 @@ export const defaultPixiLabels = Object.freeze({
     }),
     playerNavigator: 'Changer le joueur observé',
     previousPlayer: 'Joueur précédent',
-    priority: 'priorité',
+    priority: 'PRIORITÉ',
     priorityHolder: 'Priorité',
     prototypeHint: 'La main reste ancrée au viewport; le survol ne déplace aucun élément DOM.',
+    resolve: 'Résoudre',
     replayHint: 'Les décisions enregistrées défilent automatiquement dans la table Pixi.',
-    stack: 'Stack',
+    settings: 'Paramètres',
+    stack: 'Pile',
     stackEmpty: 'La pile est vide.',
     stopPassStack: 'Arrêter auto-pass',
     stopPassTurn: 'Arrêter de passer',
+    theirTurn: 'SON TOUR',
     turn: 'Tour',
     turnShort: 'T',
+    yourTurn: 'TON TOUR',
+    zoneAll: 'Tout',
+    zoneEmpty: 'Aucune carte',
+    zoneHint: 'Survole pour lire la carte · ordre : la plus récente en premier',
+    zoneNames: Object.freeze({
+        commandZone: 'Zone de commandement',
+        exile: 'Exil',
+        graveyard: 'Cimetière',
+        library: 'Bibliothèque',
+    }),
+    zoneOf: 'de',
 });
+
+const LABEL_GROUPS = ['cardTypes', 'phaseNames', 'phases', 'phaseSteps', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;
@@ -58,9 +105,9 @@ function textOr(value, fallback) {
 export function resolvePixiLabels(overrides = {}) {
     const labels = { ...defaultPixiLabels };
     for (const [key, fallback] of Object.entries(defaultPixiLabels)) {
-        if (key !== 'phases' && key !== 'phaseSteps') labels[key] = textOr(overrides?.[key], fallback);
+        if (!LABEL_GROUPS.includes(key)) labels[key] = textOr(overrides?.[key], fallback);
     }
-    for (const group of ['phases', 'phaseSteps']) {
+    for (const group of LABEL_GROUPS) {
         labels[group] = Object.fromEntries(Object.entries(defaultPixiLabels[group])
             .map(([key, fallback]) => [key, textOr(overrides?.[group]?.[key], fallback)]));
     }

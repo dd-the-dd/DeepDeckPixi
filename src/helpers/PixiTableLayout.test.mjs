@@ -157,9 +157,9 @@ describe('table layout', () => {
         expect(opponent.board.y1).toBeLessThan(layout.local.board.y0);
         expect(layout.prompt.y).toBeGreaterThan(opponent.board.y1);
         expect(layout.prompt.y).toBeLessThan(layout.local.board.y0);
-        // The hand fan starts below your lands.
-        expect(layout.local.board.y0 + 1.1 * 10 + layout.local.board.creatureHeight + layout.local.board.landHeight)
-            .toBeLessThan(1000 - 120);
+        // Rows sized like the mockup: cards 14.5% of the height wide, lands behind.
+        expect(layout.local.board.creatureHeight).toBeCloseTo(145 * 88 / 63);
+        expect(layout.local.board.y1).toBeLessThan(1000);
         expect(layout.dividers).toEqual([]);
     });
 

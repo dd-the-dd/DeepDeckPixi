@@ -24,7 +24,7 @@ function liveScene(controls = {}) {
 }
 
 describe('Pixi game controls', () => {
-    test('exposes one extension host inside its existing bottom toolbar, and releases it on unmount', async () => {
+    test('exposes one extension host in the bottom-right actions, and releases it on unmount', async () => {
         const wrapper = mount(PixiGamePrototype, {props:{scene:liveScene(),mode:'replay'}});
         await wrapper.vm.$nextTick();
         const host = wrapper.get('.pixi-game-controls .pixi-extension-controls').element;
@@ -196,7 +196,7 @@ describe('Pixi game controls', () => {
 
         expect(wrapper.get('.pixi-auto-pass').text()).toBe('Auto-pass: ON');
         expect(wrapper.get('.pixi-auto-pass').attributes('aria-pressed')).toBe('true');
-        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Pass priority');
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Passer');
         expect(wrapper.find('.pixi-pass-priority').attributes('disabled')).toBeUndefined();
 
         await wrapper.get('.pixi-auto-pass').trigger('click');
@@ -270,14 +270,28 @@ describe('Pixi game controls', () => {
         }
     });
 
-    test('keeps the primary action in a fixed slot at the right of the toolbar.', () => {
+    test('keeps the big contextual button last in the bottom-right actions.', () => {
         const wrapper = mount(PixiGamePrototype, {
             props: { scene: liveScene({ showPassPriority: false, showAdvance: false }) },
         });
         const controls = wrapper.get('.pixi-game-controls');
         expect(controls.element.lastElementChild.classList.contains('pixi-control-primary')).toBe(true);
         expect(wrapper.find('.pixi-control-placeholder').exists()).toBe(true);
-        expect(prototypeSource).toMatch(/\.pixi-control-primary \{ width: 10\.5rem; \}/u);
+        wrapper.unmount();
+    });
+
+    test('names what the big button does from the phase, unless the host names it.', async () => {
+        const scene = liveScene();
+        scene.phase = 'main';
+        scene.players = [{ active: true, id: 'me', local: true, priority: true }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene, autoPassStops: false } });
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Aller au combat');
+        await wrapper.setProps({ scene: { ...scene, phase: 'secondMain' } });
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Fin du tour');
+        await wrapper.setProps({ scene: { ...scene, stack: [{ id: 's', name: 'Bolt', type: 'spell' }] } });
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Résoudre');
+        await wrapper.setProps({ scene: { ...scene, controls: { ...scene.controls, passPriorityLabel: 'Confirmer' } } });
+        expect(wrapper.get('.pixi-pass-priority').text()).toBe('Confirmer');
         wrapper.unmount();
     });
 
@@ -400,20 +414,17 @@ describe('Pixi host labels', () => {
 
     test('lets the host show every visible table text in its own language', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: priorityScene(), labels: {
-            exitToMenu: 'Back to lab', liveHint: '', localBattlefield: 'Your battlefield',
-            opponentBattlefield: 'Opponent battlefield', passPriority: 'Pass', priority: 'priority',
-            phases: { main: 'First main phase' },
+            exitToMenu: 'Back to lab', libraryShort: 'Library', passPriority: 'Pass', priority: 'PRIORITY',
+            phaseNames: { main: 'First main phase' },
         } } });
         await wrapper.vm.$nextTick();
         expect(wrapper.get('.pixi-return-menu').text()).toBe('Back to lab');
-        expect(wrapper.get('.pixi-player-identity').text()).toContain('priority');
-        expect(wrapper.get('.pixi-zone-label-local').text()).toBe('Your battlefield');
-        expect(wrapper.get('.pixi-zone-label-opponent').text()).toBe('Opponent battlefield');
+        expect(wrapper.get('.pixi-player-identity').text()).toContain('PRIORITY');
+        expect(wrapper.get('[data-zone="library"]').text()).toContain('Library');
         expect(wrapper.get('.pixi-pass-priority').text()).toBe('Pass');
         expect(wrapper.get('[data-phase-key="main"]').attributes('title')).toBe('First main phase');
-        expect(wrapper.get('[data-phase-key="end"]').attributes('title')).toBe('Fin de tour et nettoyage');
-        expect(wrapper.find('.pixi-game-hint span').exists()).toBe(false);
-        expect(wrapper.text()).not.toMatch(/priorité|BATTLEFIELD|Retour au menu|session Rust/u);
+        expect(wrapper.get('[data-phase-key="end"]').attributes('title')).toBe('Fin de tour');
+        expect(wrapper.text()).not.toMatch(/PRIORITÉ|Biblio|Retour au menu/u);
         wrapper.unmount();
     });
 
@@ -437,16 +448,9 @@ describe('Pixi host labels', () => {
         wrapper.unmount();
     });
 
-    test('keeps the exit button in the last header column when diagnostics are hidden', () => {
-        const rule = prototypeSource.match(/^\.pixi-game-menu-actions \{([^}]*)\}/mu)?.[1] ?? '';
-        expect(rule).toMatch(/grid-column:\s*-2/u);
-        expect(rule).toMatch(/justify-self:\s*end/u);
-    });
-
     test('keeps its historical text by default and hides diagnostics on request', async () => {
         const defaults = mount(PixiGamePrototype, { props: { scene: priorityScene() } });
         expect(defaults.get('.pixi-return-menu').text()).toBe('Retour au menu');
-        expect(defaults.get('.pixi-game-hint span').text()).toContain('session Rust');
         expect(defaults.find('.pixi-game-frame-rate').exists()).toBe(true);
         expect(defaults.find('.pixi-game-mode').exists()).toBe(true);
         defaults.unmount();
@@ -471,12 +475,17 @@ describe('Pixi table status', () => {
         return { ...scene, ...extra };
     }
 
-    test('names the turn and the current phase in the top bar', async () => {
+    test('shows five Arena-like phase icons, the current one named', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene(), labels: { turn: 'Turn' } } });
         const track = wrapper.get('.pixi-turn-track');
-        expect(track.get('strong').text()).toBe('Turn 17 · Pilot');
-        expect(track.get('[aria-current="step"]').text()).toBe('Principale 1');
-        expect(track.findAll('li')).toHaveLength(6);
+        expect(track.get('strong').text()).toBe('T17');
+        expect(track.get('strong').attributes('title')).toBe('Turn 17 · Pilot');
+        expect(track.get('[aria-current="step"]').text()).toBe('Phase principale 1');
+        expect(track.findAll('li').map(step => step.attributes('data-phase-key')))
+            .toEqual(['upkeep', 'main', 'combat', 'main2', 'end']);
+        expect(track.findAll('li.done')).toHaveLength(1);
+        await wrapper.setProps({ scene: statusScene({ phase: 'blockers' }) });
+        expect(wrapper.get('[aria-current="step"]').attributes('data-phase-key')).toBe('combat');
         wrapper.unmount();
     });
 
@@ -506,10 +515,15 @@ describe('Pixi table status', () => {
         expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([null]);
     });
 
-    test('without a log the stack panel only appears for a non-empty stack', () => {
+    test('without a log the drawer holds only the stack and no decision host', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene() } });
-        expect(wrapper.find('.pixi-stack-panel').exists()).toBe(false);
+        expect(wrapper.get('.pixi-drawer .pixi-stack-empty').exists()).toBe(true);
+        expect(wrapper.find('.pixi-game-log').exists()).toBe(false);
         expect(wrapper.find('.pixi-decision-host').exists()).toBe(false);
+        const tab = wrapper.get('.pixi-drawer-tab');
+        const open = tab.attributes('aria-expanded') === 'true';
+        await tab.trigger('click');
+        expect(wrapper.get('.pixi-drawer').classes('closed')).toBe(open);
         wrapper.unmount();
     });
 
@@ -518,6 +532,144 @@ describe('Pixi table status', () => {
         const buttons = wrapper.findAll('.pixi-game-controls button').map(button => button.text());
         expect(buttons.some(text => /Continuer|Choose an action/u.test(text))).toBe(false);
         expect(wrapper.find('.pixi-game-hint').exists()).toBe(false);
+        wrapper.unmount();
+    });
+});
+
+describe('direction B seats and zones', () => {
+    function seatScene() {
+        return {
+            ...liveScene(),
+            combat: [{ key: 'a', kind: 'attack', sourceCardId: 'c1', targetCardId: '', targetPlayerId: 'p2' }],
+            phase: 'attack',
+            players: [
+                {
+                    active: true, battlefield: [], hand: [], id: 'p1', life: 20, local: true, name: 'Toi',
+                    mana: [{ amount: 2, symbol: 'R' }, { amount: 1, symbol: 'C' }],
+                    zones: [
+                        { cards: [], count: 38, id: 'library' },
+                        {
+                            cards: [
+                                { id: 'g1', imageUrl: '/bolt.jpg', name: 'Lightning Bolt', typeLine: 'Instant' },
+                                { actionable: true, id: 'g2', imageUrl: '/land.jpg', name: 'Wooded Foothills', typeLine: 'Land' },
+                            ],
+                            count: 2,
+                            id: 'graveyard',
+                        },
+                        { cards: [], count: 0, id: 'exile' },
+                    ],
+                },
+                {
+                    battlefield: [], hand: [{ faceDown: true, id: 'h1' }], handCount: 1, id: 'p2', life: 18,
+                    local: false, name: 'Mathilde', priority: true, zones: [],
+                },
+            ],
+        };
+    }
+
+    test('plates show whose turn it is and who must act, with real mana symbols', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene() } });
+        const [mine, theirs] = ['[data-player-id="p1"]', '[data-player-id="p2"]'].map(selector => wrapper.get(selector));
+        expect(mine.get('.pixi-plate').classes()).toContain('turn');
+        expect(mine.get('.pixi-tag-turn').text()).toBe('TON TOUR');
+        expect(mine.find('.pixi-tag-priority').exists()).toBe(false);
+        expect(theirs.get('.pixi-plate').classes()).toContain('prio');
+        expect(theirs.get('.pixi-tag-priority').text()).toBe('PRIORITÉ');
+        expect(mine.get('.pixi-avatar').classes()).toContain('turn');
+        expect(theirs.get('.pixi-avatar').classes()).toContain('attacked');
+        expect(mine.findAll('.pixi-mana-pool img').map(img => img.attributes('src'))).toEqual([
+            'https://svgs.scryfall.io/card-symbols/R.svg',
+            'https://svgs.scryfall.io/card-symbols/R.svg',
+            'https://svgs.scryfall.io/card-symbols/C.svg',
+        ]);
+        expect(mine.get('[data-zone="library"]').text()).toBe('Biblio 38');
+        expect(mine.get('[data-zone="graveyard"]').classes()).toContain('actionable');
+        wrapper.unmount();
+    });
+
+    test('opens a graveyard from its chip, newest first, with type filters, and closes on Escape', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene() } });
+        expect(wrapper.find('span[data-zone="library"]').exists()).toBe(true);
+        await wrapper.get('button[data-zone="graveyard"]').trigger('click');
+        await wrapper.vm.$nextTick();
+        const viewer = wrapper.get('.pixi-zone-inspector');
+        expect(viewer.get('h3').text()).toBe('Cimetière');
+        expect(viewer.get('.pixi-zone-count').text()).toBe('2 cartes');
+        expect(viewer.findAll('.pixi-zone-inspector-grid > button span').map(name => name.text()))
+            .toEqual(['Wooded Foothills', 'Lightning Bolt']);
+        expect(viewer.findAll('.pixi-zone-filters button').map(button => button.text()))
+            .toEqual(['Tout', 'Terrain', 'Éphémère']);
+        await viewer.findAll('.pixi-zone-filters button')[2].trigger('click');
+        expect(wrapper.findAll('.pixi-zone-inspector-grid > button.out')).toHaveLength(1);
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('mouseenter');
+        expect(wrapper.get('.pixi-card-preview img').attributes('src')).toBe('/land.jpg');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-zone-viewer').exists()).toBe(false);
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('closes the zone viewer on a click outside its panel', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene() } });
+        await wrapper.get('button[data-zone="graveyard"]').trigger('click');
+        await wrapper.get('.pixi-zone-viewer').trigger('click');
+        expect(wrapper.find('.pixi-zone-viewer').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('names an opponent zone and gives compact seats to three opponents', async () => {
+        const scene = seatScene();
+        scene.players.push(
+            { ...scene.players[1], id: 'p3', name: 'Jules', priority: false },
+            { ...scene.players[1], id: 'p4', name: 'Inès', priority: false, zones: [{ cards: [], count: 0, id: 'graveyard' }] },
+        );
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        expect(wrapper.classes()).toContain('pixi-table-multi');
+        expect(wrapper.findAll('.pixi-seat-compact')).toHaveLength(3);
+        const ines = wrapper.get('[data-player-id="p4"]');
+        expect(ines.text()).toContain('Main 1');
+        expect(ines.find('[data-zone="library"]').exists()).toBe(false);
+        await ines.get('button[data-zone="graveyard"]').trigger('click');
+        expect(wrapper.get('.pixi-zone-inspector h3').text()).toBe('Cimetière de Inès');
+        expect(wrapper.get('.pixi-zone-empty').text()).toBe('Aucune carte');
+        wrapper.unmount();
+    });
+
+    test('previews a hovered stack item in large and lets hosts turn the preview off', async () => {
+        const scene = seatScene();
+        scene.stack = [{ card: { id: 'x', imageUrl: 'https://cards.scryfall.io/normal/front/a/b/ab.jpg' }, id: 's', name: 'Bolt', type: 'spell' }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.get('.pixi-stack-item').trigger('mouseenter');
+        expect(wrapper.get('.pixi-card-preview img').attributes('src'))
+            .toBe('https://cards.scryfall.io/large/front/a/b/ab.jpg');
+        await wrapper.get('.pixi-stack-item').trigger('mouseleave');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+        expect(wrapper.emitted('card-leave')).toHaveLength(1);
+        wrapper.unmount();
+        const quiet = mount(PixiGamePrototype, { props: { cardPreview: false, scene } });
+        await quiet.get('.pixi-stack-item').trigger('mouseenter');
+        expect(quiet.find('.pixi-card-preview').exists()).toBe(false);
+        expect(quiet.emitted('card-hover')).toHaveLength(1);
+        quiet.unmount();
+    });
+
+    test('keeps the exit and auto-pass toggles in the settings menu', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene() } });
+        const menu = wrapper.get('.pixi-settings-menu');
+        expect(menu.attributes('style')).toContain('display: none');
+        await wrapper.get('.pixi-settings-toggle').trigger('click');
+        expect(menu.attributes('style') ?? '').not.toContain('display: none');
+        await menu.get('.pixi-return-menu').trigger('click');
+        expect(wrapper.emitted('exit')).toHaveLength(1);
+        wrapper.unmount();
+    });
+
+    test('shows a sample table when no host scene is given', () => {
+        const wrapper = mount(PixiGamePrototype);
+        expect(wrapper.findAll('.pixi-player-hud')).toHaveLength(2);
+        expect(wrapper.get('.pixi-prompt').text()).toContain('Combat');
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(false);
         wrapper.unmount();
     });
 });

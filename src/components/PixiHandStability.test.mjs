@@ -46,7 +46,7 @@ vi.mock('pixi.js', () => {
         constructor(text) { super(); this.text = text; this.width = String(text).length * 5; }
     }
     return { Application: class {}, Container, Graphics, Sprite, Text,
-        TextStyle: class {}, Rectangle: class {}, Texture: { WHITE: {} } };
+        MIPMAP_MODES: { ON: 2 }, TextStyle: class {}, Rectangle: class {}, Texture: { WHITE: {} } };
 });
 
 import PixiGamePrototype from './PixiGamePrototype.vue';
@@ -77,7 +77,7 @@ describe('live hand reconciliation', () => {
         expect(sprite.destroyed).not.toBe(true);
         expect(sprite.visible).toBe(true);
         expect(sprite.imageLoadState).toBe('ready');
-        expect(view.children[0].visible).toBe(false);
+        expect(view.visual.children[0].visible).toBe(false);
         view.destroy({ children: true });
         wrapper.unmount();
     });
@@ -99,13 +99,13 @@ describe('live hand reconciliation', () => {
         expect(hidden.cardSprite).not.toBe(known.cardSprite);
         expect(hidden.cardSprite.loadedImageUrl).toBe(back);
         expect(hidden.cardSprite.imageLoadState).toBe('ready');
-        expect(hidden.children).toHaveLength(1);
+        expect(hidden.visual.children).toHaveLength(1);
         vm.destroyStaleLiveViews(new Map([[hidden.cardId, hidden]]));
         expect(hidden.destroyed).toBe(true);
         // A seek back is a new view with synchronous cached art.
         const restored = vm.createLiveCardView(card(), owner, 'hand', new Map());
         expect(restored.cardSprite.imageLoadState).toBe('ready');
-        expect(restored.children[0].visible).toBe(false);
+        expect(restored.visual.children[0].visible).toBe(false);
         restored.destroy({ children: true });
         wrapper.unmount();
     });

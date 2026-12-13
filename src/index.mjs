@@ -1,6 +1,7 @@
 export { default as PixiGame } from './components/PixiGamePrototype.vue';
 export * from './helpers/EngineBaseUrl.mjs';
 export * from './helpers/GameSessionClient.mjs';
+export * from './helpers/PixiDemoScene.mjs';
 export * from './helpers/PixiGameLayout.mjs';
 export * from './helpers/PixiLabels.mjs';
 export * from './helpers/PixiPriorityStops.mjs';
