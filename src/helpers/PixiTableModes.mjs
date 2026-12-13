@@ -1,3 +1,5 @@
+import { pixiBoardQuad } from './PixiTableLayout.mjs';
+
 /**
  * One table, two view modes. `player` is the seat of someone playing;
  * `spectator` is a broadcast view of a match being watched or replayed
@@ -103,6 +105,44 @@ export function pixiSpectatorSeats(players = []) {
     const a = players.find(player => player.local) ?? players[0] ?? null;
     const b = players.find(player => player !== a) ?? null;
     return { a, b };
+}
+
+/**
+ * Each laid-out board with its player, seat colour and name-tag anchor: the
+ * outer corner, away from the combat middle (near-left of the bottom board,
+ * far-left of the others). `entries` pair a board with a player.
+ */
+export function pixiSeatBoards(entries = [], players = []) {
+    const colors = pixiSeatColors(players);
+    return entries.filter(entry => entry?.board && entry?.player).map(({ board, player }) => {
+        const seat = colors.get(player.id) ?? null;
+        const quad = pixiBoardQuad(board);
+        const corner = board.side === 'local' ? quad[3] : quad[0];
+        return {
+            board,
+            player,
+            seat,
+            tag: seat ? { color: seat.color, id: player.id, key: seat.key, name: player.name ?? '', side: board.side, x: corner.x, y: corner.y } : null,
+        };
+    });
+}
+
+/** Seat colours: a and b are the scoreboard's left and right sides. */
+export const PIXI_SEAT_COLORS = Object.freeze({ a: '#e0703c', b: '#4aa8ff', c: '#59c97a', d: '#b07cff' });
+
+/**
+ * Each player's seat colour, by seat: the scoreboard's seat a (the local
+ * player, else the first) then the others in table order. A table larger
+ * than four seats reuses the palette.
+ */
+export function pixiSeatColors(players = []) {
+    const { a } = pixiSpectatorSeats(players);
+    const keys = Object.keys(PIXI_SEAT_COLORS);
+    const ordered = a ? [a, ...players.filter(player => player !== a)] : [];
+    return new Map(ordered.map((player, index) => {
+        const key = keys[index % keys.length];
+        return [player.id, { color: PIXI_SEAT_COLORS[key], key }];
+    }));
 }
 
 function seatSubtitle(player) {

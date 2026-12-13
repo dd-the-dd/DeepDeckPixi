@@ -842,7 +842,52 @@ describe('view modes', () => {
         expect(wrapper.get('.pixi-zone-inspector h3').text()).toBe('Cimetière');
     });
 
+    test('the watch dock starts folded, unfolds on demand and remembers the choice', async () => {
+        window.localStorage.removeItem('deepdeck-pixi:watch-dock-collapsed');
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const dock = () => wrapper.get('.pixi-actions');
+        const handle = () => wrapper.get('.pixi-dock-handle');
+        expect(dock().classes()).toContain('pixi-dock-collapsed');
+        expect(handle().attributes('aria-expanded')).toBe('false');
+        expect(handle().attributes('aria-label')).toBe('Afficher les commandes');
+        expect(wrapper.find('.pixi-toggle-cinema').exists()).toBe(false);
+        // Host controls stay mounted while folded (sound keeps playing).
+        expect(wrapper.find('.pixi-extension-controls').exists()).toBe(true);
+        await handle().trigger('click');
+        expect(dock().classes()).not.toContain('pixi-dock-collapsed');
+        expect(handle().attributes('aria-expanded')).toBe('true');
+        expect(wrapper.find('.pixi-toggle-cinema').exists()).toBe(true);
+        expect(window.localStorage.getItem('deepdeck-pixi:watch-dock-collapsed')).toBe('false');
+        wrapper.unmount();
+
+        const reopened = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        expect(reopened.get('.pixi-actions').classes()).not.toContain('pixi-dock-collapsed');
+        await reopened.get('.pixi-dock-handle').trigger('click');
+        expect(window.localStorage.getItem('deepdeck-pixi:watch-dock-collapsed')).toBe('true');
+        // Clicking anywhere on the folded pill unfolds it.
+        await reopened.get('.pixi-actions').trigger('click');
+        expect(reopened.get('.pixi-actions').classes()).not.toContain('pixi-dock-collapsed');
+        reopened.unmount();
+    });
+
+    test('the scoreboard colours come from the same seat palette as the boards', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const style = wrapper.get('.pixi-game-prototype').attributes('style');
+        expect(style).toContain('--seat-a: #e0703c');
+        expect(style).toContain('--seat-b: #4aa8ff');
+        wrapper.unmount();
+    });
+
+    test('player mode has no watch dock handle and never folds its actions', () => {
+        window.localStorage.setItem('deepdeck-pixi:watch-dock-collapsed', 'true');
+        const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene() } });
+        expect(wrapper.find('.pixi-dock-handle').exists()).toBe(false);
+        expect(wrapper.get('.pixi-actions').classes()).not.toContain('pixi-dock-collapsed');
+        wrapper.unmount();
+    });
+
     test('spectator toggles hide the hands and switch cinema mode', async () => {
+        window.localStorage.setItem('deepdeck-pixi:watch-dock-collapsed', 'false');
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
         const hands = wrapper.get('.pixi-toggle-hands');
         expect(hands.attributes('aria-pressed')).toBe('true');
