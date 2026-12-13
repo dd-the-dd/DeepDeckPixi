@@ -1,0 +1,278 @@
+import { describe, expect, test } from 'vitest';
+import {
+    PIXI_PHASE_TRACK,
+    pixiAttackArrow,
+    pixiBoardProjection,
+    pixiBoardQuad,
+    pixiBoardRows,
+    pixiCardTypeCategory,
+    pixiDashedQuadratic,
+    pixiHandFanB,
+    pixiHandHoverLift,
+    pixiManaIcons,
+    pixiManaSymbolUrl,
+    pixiOpponentHandFan,
+    pixiPassLabel,
+    pixiPermanentGroups,
+    pixiPhaseTrackStates,
+    pixiPhaseTrackStep,
+    pixiPileOffset,
+    pixiPlayerAvatarUrl,
+    pixiScryfallImageVariant,
+    pixiTableLayout,
+    pixiZoneFilters,
+} from './PixiTableLayout.mjs';
+
+const land = (id, overrides = {}) => ({ id, imageUrl: '/mountain.jpg', kind: 'land', name: 'Mountain', ...overrides });
+
+describe('phase track', () => {
+    test('shows only five Arena-like steps', () => {
+        expect(PIXI_PHASE_TRACK.map(step => step.id)).toEqual(['upkeep', 'main', 'combat', 'main2', 'end']);
+    });
+
+    test.each([
+        ['untap', 'upkeep'],
+        ['upkeep', 'upkeep'],
+        ['draw', 'upkeep'],
+        ['main', 'main'],
+        ['attack', 'combat'],
+        ['blockers', 'combat'],
+        ['damageOrder', 'combat'],
+        ['combat', 'combat'],
+        ['secondMain', 'main2'],
+        ['main2', 'main2'],
+        ['end', 'end'],
+        ['discard', 'end'],
+        ['mulligan', ''],
+        ['', ''],
+    ])('maps the projected phase %s to %s', (phase, step) => {
+        expect(pixiPhaseTrackStep(phase)).toBe(step);
+    });
+
+    test('marks earlier steps done and the current one now', () => {
+        expect(pixiPhaseTrackStates('blockers').map(step => step.state))
+            .toEqual(['done', 'done', 'now', 'next', 'next']);
+        expect(pixiPhaseTrackStates('mulligan').every(step => step.state === 'next')).toBe(true);
+    });
+
+    test('names what passing priority does from the visible phase', () => {
+        expect(pixiPassLabel({ localActive: true, phase: 'main' })).toBe('Aller au combat');
+        expect(pixiPassLabel({ localActive: true, phase: 'secondMain' })).toBe('Fin du tour');
+        expect(pixiPassLabel({ localActive: false, phase: 'main' })).toBe('Passer');
+        expect(pixiPassLabel({ localActive: true, phase: 'main', stackCount: 1 })).toBe('Résoudre');
+        expect(pixiPassLabel({ labels: { passPriority: 'Pass' }, phase: 'end' })).toBe('Pass');
+    });
+});
+
+describe('identical permanents', () => {
+    test('stack identical lands and tokens with a count', () => {
+        const groups = pixiPermanentGroups([
+            land('a'), land('b'), land('c', { tapped: true }), land('d'),
+            land('e', { imageUrl: '/forest.jpg', name: 'Forest' }),
+            { id: 't1', kind: 'creature', name: 'Human', raw: { isToken: true } },
+            { id: 't2', kind: 'creature', name: 'Human', raw: { isToken: true } },
+        ]);
+        expect(groups.map(group => [group.cards.map(card => card.id), group.count])).toEqual([
+            [['a', 'b', 'd'], 3],
+            [['c'], 1],
+            [['e'], 1],
+            [['t1', 't2'], 2],
+        ]);
+    });
+
+    test('never stack nontoken creatures or cards that matter individually', () => {
+        const groups = pixiPermanentGroups([
+            { id: 'c1', kind: 'creature', name: 'Goyf' },
+            { id: 'c2', kind: 'creature', name: 'Goyf' },
+            land('a'),
+            land('b', { counters: { charge: 1 } }),
+            land('c', { selectionOrder: 1 }),
+            land('d', { attachedTo: 'x' }),
+            land('e'),
+            land('f', { targetable: true }),
+            { attachedTo: 'g', id: 'aura', kind: 'other', name: 'Aura' },
+            land('g'),
+            land('h'),
+        ], { excludeIds: new Set(['h']) });
+        expect(groups.map(group => group.count)).toEqual([1, 1, 2, 1, 1, 1, 1, 1, 1, 1]);
+        expect(groups[2].cards.map(card => card.id)).toEqual(['a', 'e']);
+    });
+
+    test('offsets two cards under the top of a pile and hides the rest', () => {
+        expect(pixiPileOffset(0)).toEqual({ visible: true, x: -0, y: 0 });
+        expect(pixiPileOffset(2, 5)).toEqual({ visible: true, x: -10, y: 10 });
+        expect(pixiPileOffset(3).visible).toBe(false);
+    });
+});
+
+describe('tilted boards', () => {
+    const projection = { hingeY: 400, originX: 500, perspective: 1400, tiltDeg: 16 };
+
+    test('keeps the hinge line and shrinks and converges the far side', () => {
+        const project = pixiBoardProjection(projection);
+        expect(project(200, 400)).toEqual({ scale: 1, x: 200, y: 400 });
+        const far = project(200, 0);
+        expect(far.scale).toBeLessThan(1);
+        expect(far.x).toBeGreaterThan(200);
+        expect(far.y).toBeGreaterThan(0);
+        // Matches CSS perspective(1400px) rotateX(16deg) with the origin on the hinge.
+        const depth = -400 * Math.sin(16 * Math.PI / 180);
+        expect(far.scale).toBeCloseTo(1400 / (1400 - depth), 10);
+    });
+
+    test('brings the near side of a board hinged on top toward the viewer', () => {
+        const project = pixiBoardProjection({ ...projection, tiltDeg: 8 });
+        expect(project(500, 600).scale).toBeGreaterThan(1);
+    });
+
+    test('draws a trapezoid mat narrower at the back', () => {
+        const [topLeft, topRight, bottomRight, bottomLeft] = pixiBoardQuad({
+            projection, x0: 100, x1: 900, y0: 0, y1: 400,
+        });
+        expect(topRight.x - topLeft.x).toBeLessThan(bottomRight.x - bottomLeft.x);
+        expect(bottomLeft).toEqual({ x: 100, y: 400 });
+    });
+
+    test('puts lands behind creatures on both sides', () => {
+        const base = { creatureHeight: 100, gap: 10, landHeight: 60, x0: 0, x1: 800, y0: 0, y1: 400 };
+        const opponent = pixiBoardRows({ ...base, side: 'opponent' });
+        expect(opponent.creatures.y1).toBe(400);
+        expect(opponent.lands.y1).toBeLessThan(opponent.creatures.y0);
+        const local = pixiBoardRows({ ...base, side: 'local' });
+        expect(local.creatures.y0).toBe(0);
+        expect(local.lands.y0).toBeGreaterThan(local.creatures.y1);
+        expect(local.lands.cardHeight).toBe(60);
+    });
+});
+
+describe('table layout', () => {
+    test('two players: smaller, more tilted opponent board above yours', () => {
+        const layout = pixiTableLayout({ height: 1000, width: 1600 });
+        const [opponent] = layout.opponents;
+        expect(layout.opponents).toHaveLength(1);
+        expect(opponent.compact).toBe(false);
+        expect(opponent.board.projection.tiltDeg).toBe(16);
+        expect(layout.local.board.projection.tiltDeg).toBe(8);
+        expect(opponent.board.creatureHeight).toBeLessThan(layout.local.board.creatureHeight);
+        expect(opponent.board.y1).toBeLessThan(layout.local.board.y0);
+        expect(layout.prompt.y).toBeGreaterThan(opponent.board.y1);
+        expect(layout.prompt.y).toBeLessThan(layout.local.board.y0);
+        // The hand fan starts below your lands.
+        expect(layout.local.board.y0 + 1.1 * 10 + layout.local.board.creatureHeight + layout.local.board.landHeight)
+            .toBeLessThan(1000 - 120);
+        expect(layout.dividers).toEqual([]);
+    });
+
+    test('four players: three compact seats in three columns, yours unchanged in place', () => {
+        const two = pixiTableLayout({ height: 1000, width: 1600 });
+        const four = pixiTableLayout({ height: 1000, opponentCount: 3, width: 1600 });
+        expect(four.opponents).toHaveLength(3);
+        expect(four.opponents.every(opponent => opponent.compact)).toBe(true);
+        expect(four.local.board.y0).toBe(two.local.board.y0);
+        expect(four.local.avatar).toEqual(two.local.avatar);
+        const columns = four.opponents.map(opponent => opponent.column);
+        for (let index = 1; index < columns.length; index += 1) {
+            expect(columns[index].x0).toBeGreaterThan(columns[index - 1].x1);
+        }
+        for (const opponent of four.opponents) {
+            expect(opponent.avatar.x).toBeGreaterThan(opponent.column.x0);
+            expect(opponent.hand.centerX).toBeGreaterThan(opponent.avatar.x);
+            expect(opponent.hand.centerX).toBeLessThan(opponent.column.x1);
+            expect(opponent.board.creatureHeight).toBeLessThan(two.opponents[0].board.creatureHeight);
+        }
+        expect(four.dividers).toHaveLength(2);
+    });
+
+    test('boards stop before an open drawer', () => {
+        const layout = pixiTableLayout({ drawerWidth: 400, height: 1000, width: 1600 });
+        expect(layout.local.board.x1).toBeLessThanOrEqual(1600 - 400);
+        expect(layout.opponents[0].board.x1).toBeLessThanOrEqual(1600 - 400);
+        const four = pixiTableLayout({ drawerWidth: 400, height: 1000, opponentCount: 3, width: 1600 });
+        expect(four.opponents.at(-1).column.x1).toBeLessThanOrEqual(1600 - 400);
+    });
+});
+
+describe('hands', () => {
+    test('fans your hand symmetrically along the bottom edge, partly off-screen', () => {
+        const fan = pixiHandFanB({ bottom: 1000, cardWidth: 130, centerX: 800, count: 5, spacing: 86 });
+        expect(fan).toHaveLength(5);
+        expect(fan[2].x).toBeCloseTo(800);
+        expect(fan[2].rotation).toBeCloseTo(0);
+        expect(fan[0].rotation).toBeLessThan(0);
+        expect(fan[0].x + fan[4].x).toBeCloseTo(1600);
+        // The middle card's bottom edge hangs below the screen.
+        expect(fan[2].y + fan[2].cardHeight / 2).toBeGreaterThan(1000);
+        expect(fan[0].y).toBeGreaterThan(fan[2].y);
+    });
+
+    test('tightens a crowded hand to the available width', () => {
+        const fan = pixiHandFanB({ bottom: 1000, cardWidth: 130, centerX: 800, count: 15, maxWidth: 900, spacing: 86 });
+        const span = fan.at(-1).x - fan[0].x;
+        expect(span).toBeLessThanOrEqual(900);
+        expect(Math.abs(fan[0].rotation)).toBeLessThan(7 * 6 * Math.PI / 180);
+    });
+
+    test('lifts a hovered card by most of its width and zooms it', () => {
+        expect(pixiHandHoverLift(130)).toEqual({ lift: 90, scale: 1.3 });
+    });
+
+    test('mirrors the opponent hand: card backs hanging from the top edge', () => {
+        const fan = pixiOpponentHandFan({ backWidth: 90, centerX: 800, count: 4 });
+        expect(fan).toHaveLength(4);
+        expect(fan[0].x + fan[3].x).toBeCloseTo(1600);
+        expect(fan[0].rotation).toBeGreaterThan(0);
+        expect(fan[3].rotation).toBeLessThan(0);
+        for (const back of fan) {
+            expect(back.y).toBeGreaterThan(-90);
+            expect(back.y).toBeLessThan(90);
+        }
+        expect(pixiOpponentHandFan({ backWidth: 90, centerX: 0, count: 0 })).toEqual([]);
+    });
+});
+
+describe('attack arrows', () => {
+    test('stop outside the attacked portrait so the life total stays visible', () => {
+        const arrow = pixiAttackArrow({ from: { x: 500, y: 600 }, targetRadius: 50, to: { x: 100, y: 100 } });
+        const distance = Math.hypot(arrow.end.x - 100, arrow.end.y - 100);
+        expect(distance).toBeCloseTo(82);
+        expect(arrow.start).toEqual({ x: 500, y: 600 });
+    });
+
+    test('dash the curve', () => {
+        const dashes = pixiDashedQuadratic({ control: { x: 50, y: 0 }, end: { x: 100, y: 0 }, start: { x: 0, y: 0 } }, 10, 6);
+        expect(dashes.length).toBe(7);
+        const first = dashes[0];
+        expect(first.at(-1).x - first[0].x).toBeCloseTo(10);
+        expect(dashes[1][0].x - first.at(-1).x).toBeCloseTo(6);
+        expect(dashes.at(-1).at(-1).x).toBeCloseTo(100);
+    });
+});
+
+describe('seat details', () => {
+    test('uses the real Scryfall mana symbols', () => {
+        expect(pixiManaSymbolUrl('r')).toBe('https://svgs.scryfall.io/card-symbols/R.svg');
+        expect(pixiManaSymbolUrl('')).toBe('');
+        const { hidden, icons } = pixiManaIcons([{ amount: 2, symbol: 'R' }, { amount: 1, symbol: 'C' }], 2);
+        expect(icons.map(icon => icon.symbol)).toEqual(['R', 'R']);
+        expect(hidden).toBe(1);
+    });
+
+    test('groups zone cards by type for the viewer filters', () => {
+        expect(pixiCardTypeCategory('Legendary Creature — Human')).toBe('creature');
+        expect(pixiCardTypeCategory('Artifact Creature — Construct')).toBe('creature');
+        expect(pixiCardTypeCategory('Land — Urza’s Saga')).toBe('land');
+        expect(pixiCardTypeCategory('Instant')).toBe('instant');
+        expect(pixiCardTypeCategory('')).toBe('other');
+        expect(pixiZoneFilters([{ typeLine: 'Instant' }, { typeLine: 'Land' }])).toEqual(['all', 'land', 'instant']);
+        expect(pixiZoneFilters([{ typeLine: 'Instant' }])).toEqual([]);
+    });
+
+    test('takes a portrait from the host or the commander art', () => {
+        expect(pixiPlayerAvatarUrl({ avatarUrl: '/me.png' })).toBe('/me.png');
+        expect(pixiPlayerAvatarUrl({
+            zones: [{ cards: [{ imageUrl: 'https://cards.scryfall.io/normal/front/a/b/ab.jpg' }], id: 'commandZone' }],
+        })).toBe('https://cards.scryfall.io/art_crop/front/a/b/ab.jpg');
+        expect(pixiPlayerAvatarUrl({})).toBe('');
+        expect(pixiScryfallImageVariant('/other.jpg', 'large')).toBe('/other.jpg');
+    });
+});

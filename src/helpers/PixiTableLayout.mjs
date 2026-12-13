@@ -1,0 +1,458 @@
+/**
+ * Geometry of the "direction B" match table (docs/design/table-b-mockup.html):
+ * a dark felt, two tilted battlefields, a fanned hand along the bottom edge,
+ * the opponents' card backs hanging from the top edge, player seats with a
+ * round portrait and an Arena-like five-step phase track.
+ *
+ * Everything here is pure presentation. No function computes a game value:
+ * stats, counters, legal actions and the phase itself come from the Engine.
+ */
+
+const DEG = Math.PI / 180;
+
+/** The five Arena-like steps of the phase track, with the Engine phases each one covers. */
+export const PIXI_PHASE_TRACK = Object.freeze([
+    Object.freeze({ id: 'upkeep', icon: 'upkeep', phases: Object.freeze(['untap', 'upkeep', 'draw']) }),
+    Object.freeze({ id: 'main', icon: 'main', phases: Object.freeze(['main', 'precombatMain']) }),
+    Object.freeze({
+        id: 'combat',
+        icon: 'attack',
+        phases: Object.freeze([
+            'beginningOfCombat',
+            'combat',
+            'attack',
+            'blockers',
+            'damageOrder',
+            'firstStrikeDamage',
+            'combatDamage',
+            'endOfCombat',
+        ]),
+    }),
+    Object.freeze({ id: 'main2', icon: 'main', phases: Object.freeze(['main2', 'secondMain', 'postcombatMain']) }),
+    Object.freeze({ id: 'end', icon: 'end', phases: Object.freeze(['end', 'endStep', 'discard', 'cleanup']) }),
+]);
+
+/** Track step id for a projected Engine phase, or '' outside the turn structure (mulligan…). */
+export function pixiPhaseTrackStep(phase) {
+    return PIXI_PHASE_TRACK.find(step => step.phases.includes(phase))?.id ?? '';
+}
+
+/** Each track step marked done, now or next for the current phase. */
+export function pixiPhaseTrackStates(phase) {
+    const current = PIXI_PHASE_TRACK.findIndex(step => step.phases.includes(phase));
+    return PIXI_PHASE_TRACK.map((step, index) => ({
+        id: step.id,
+        icon: step.icon,
+        state: current < 0 ? 'next' : index < current ? 'done' : index === current ? 'now' : 'next',
+    }));
+}
+
+/**
+ * Label of the big contextual button when it passes priority. It only names
+ * what passing does from the visible phase; the Engine still decides.
+ */
+export function pixiPassLabel({ phase = '', stackCount = 0, localActive = false, labels = {} } = {}) {
+    if (stackCount > 0) {
+        return labels.resolve ?? 'Résoudre';
+    }
+    const step = pixiPhaseTrackStep(phase);
+    if (localActive && step === 'main') {
+        return labels.goToCombat ?? 'Aller au combat';
+    }
+    if (localActive && step === 'main2') {
+        return labels.endTurn ?? 'Fin du tour';
+    }
+    return labels.passPriority ?? 'Passer';
+}
+
+function isToken(card) {
+    return Boolean(card?.token ?? card?.raw?.isToken);
+}
+
+function hasCounters(card) {
+    const counters = card?.counters;
+    if (typeof counters === 'number') {
+        return counters > 0;
+    }
+    return Boolean(counters && Object.values(counters).some(value => Number(value) > 0));
+}
+
+/**
+ * Groups identical lands and tokens into piles shown once with an "×N"
+ * badge. A card stays alone when anything makes it individually relevant:
+ * counters, an attachment (either way), a selection rank, a combat role
+ * (`excludeIds`) or a different interaction state.
+ */
+export function pixiPermanentGroups(cards = [], { excludeIds = new Set() } = {}) {
+    const hosts = new Set(cards.map(card => card?.attachedTo).filter(Boolean));
+    const groups = [];
+    const byKey = new Map();
+    for (const card of cards) {
+        const stackable = (card?.kind === 'land' || isToken(card)) &&
+            !hasCounters(card) &&
+            !card.attachedTo &&
+            !hosts.has(card.id) &&
+            !(Number(card.selectionOrder) > 0) &&
+            !excludeIds.has(card.id);
+        const key = stackable
+            ? JSON.stringify([
+                card.kind,
+                card.name ?? '',
+                card.imageUrl ?? '',
+                Boolean(card.tapped),
+                Boolean(card.faceDown),
+                Boolean(card.actionable),
+                Boolean(card.targetable),
+                card.stats ?? card.raw?.stats ?? '',
+            ])
+            : null;
+        const existing = key ? byKey.get(key) : null;
+        if (existing) {
+            existing.cards.push(card);
+            existing.count += 1;
+            continue;
+        }
+        const group = { cards: [card], count: 1, key: key ?? `single:${card.id}` };
+        if (key) byKey.set(key, group);
+        groups.push(group);
+    }
+    return groups;
+}
+
+/** Offset of the n-th card under the top of a pile, like a small fanned stack. */
+export function pixiPileOffset(depth, unit = 4) {
+    const shown = Math.min(depth, 2);
+    return { x: -shown * unit, y: shown * unit, visible: depth <= 2 };
+}
+
+/**
+ * CSS-style `perspective(p) rotateX(tilt)` of a board plane hinged on the
+ * horizontal line `hingeY`: flat board coordinates to screen coordinates and
+ * a uniform scale. Cards are drawn upright at that scale (never keystoned),
+ * which keeps their text sharp while rows recede and converge for real.
+ */
+export function pixiBoardProjection({ originX, hingeY, tiltDeg, perspective }) {
+    const angle = tiltDeg * DEG;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return (x, y) => {
+        const distance = y - hingeY;
+        const depth = distance * sin;
+        const scale = perspective / Math.max(1, perspective - depth);
+        return {
+            scale,
+            x: originX + (x - originX) * scale,
+            y: hingeY + distance * cos * scale,
+        };
+    };
+}
+
+/** The four screen corners of a projected board, for its felt mat. */
+export function pixiBoardQuad(board) {
+    const project = pixiBoardProjection(board.projection);
+    return [
+        project(board.x0, board.y0),
+        project(board.x1, board.y0),
+        project(board.x1, board.y1),
+        project(board.x0, board.y1),
+    ].map(({ x, y }) => ({ x, y }));
+}
+
+/**
+ * Flat rows of a board, in board coordinates. Lands always sit behind the
+ * creatures: at the top of an opponent's board (far from you), at the
+ * bottom of yours.
+ */
+export function pixiBoardRows(board) {
+    const { x0, x1, y0, creatureHeight, landHeight, gap } = board;
+    if (board.side === 'opponent') {
+        const creaturesY1 = board.y1;
+        const creaturesY0 = creaturesY1 - creatureHeight;
+        const landsY1 = creaturesY0 - gap;
+        return {
+            creatures: { x0, x1, y0: creaturesY0, y1: creaturesY1, cardHeight: creatureHeight },
+            lands: { x0, x1, y0: landsY1 - landHeight, y1: landsY1, cardHeight: landHeight },
+        };
+    }
+    const creaturesY1 = y0 + creatureHeight;
+    return {
+        creatures: { x0, x1, y0, y1: creaturesY1, cardHeight: creatureHeight },
+        lands: { x0, x1, y0: creaturesY1 + gap, y1: creaturesY1 + gap + landHeight, cardHeight: landHeight },
+    };
+}
+
+function board({ side, x0, x1, y0, y1, tiltDeg, perspective, creatureHeight, landHeight, gap }) {
+    return {
+        creatureHeight,
+        gap,
+        landHeight,
+        projection: {
+            hingeY: side === 'opponent' ? y1 : y0,
+            originX: (x0 + x1) / 2,
+            perspective,
+            tiltDeg,
+        },
+        side,
+        x0,
+        x1,
+        y0,
+        y1,
+    };
+}
+
+/**
+ * Pixel geometry of the whole table for a viewport. One opponent gives the
+ * two-player table; two or more give one column per opponent across the
+ * top, each with a compact seat and a smaller tilted board. The local
+ * player's board, hand and seat do not move between the two.
+ *
+ * `drawerWidth` is the width the open "Pile · journal" drawer covers on the
+ * right; boards stop before it.
+ */
+export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth = 0 }) {
+    const vw = width / 100;
+    const vh = height / 100;
+    const multi = opponentCount >= 2;
+    const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
+    const localX0 = 14 * vw;
+    const localX1 = Math.max(localX0 + 20 * vw, Math.min(84 * vw, rightLimit));
+    const local = {
+        avatar: { radius: 4.75 * vh, x: 1.6 * vw + 4.75 * vh, y: height - 2.2 * vh - 4.75 * vh },
+        board: board({
+            creatureHeight: (multi ? 13.5 : 14.5) * vh,
+            gap: 1.1 * vh,
+            landHeight: (multi ? 9 : 9.5) * vh,
+            perspective: height * 1.78,
+            side: 'local',
+            tiltDeg: 8,
+            x0: localX0,
+            x1: localX1,
+            y0: 51 * vh,
+            y1: 76 * vh,
+        }),
+        hand: { cardWidth: 13 * vh, centerX: width / 2, spacing: 8.6 * vh, bottom: height },
+    };
+    let opponents;
+    if (!multi) {
+        opponents = [{
+            avatar: { radius: 4.75 * vh, x: 1.6 * vw + 4.75 * vh, y: 2.2 * vh + 4.75 * vh },
+            board: board({
+                creatureHeight: 12.5 * vh,
+                gap: 1.1 * vh,
+                landHeight: 8.4 * vh,
+                perspective: height * 1.55,
+                side: 'opponent',
+                tiltDeg: 16,
+                x0: localX0,
+                x1: localX1,
+                y0: 2 * vh,
+                y1: 46 * vh,
+            }),
+            compact: false,
+            hand: { backWidth: 9 * vh, centerX: width / 2 },
+        }];
+    } else {
+        const left = 11 * vw;
+        const right = Math.max(left + 30 * vw, Math.min(79 * vw, rightLimit));
+        const gap = vw;
+        const columnWidth = (right - left - gap * (opponentCount - 1)) / opponentCount;
+        opponents = Array.from({ length: opponentCount }, (_, index) => {
+            const x0 = left + index * (columnWidth + gap);
+            const x1 = x0 + columnWidth;
+            return {
+                avatar: { radius: 3.2 * vh, x: x0 + 2 * vw + 3.2 * vh, y: 1.2 * vh + 3.2 * vh },
+                board: board({
+                    creatureHeight: 8.6 * vh,
+                    gap: 0.8 * vh,
+                    landHeight: 5.8 * vh,
+                    perspective: height * 1.11,
+                    side: 'opponent',
+                    tiltDeg: 16,
+                    x0,
+                    x1,
+                    y0: 9.5 * vh,
+                    y1: 43.5 * vh,
+                }),
+                column: { x0, x1 },
+                compact: true,
+                hand: { backWidth: 5.2 * vh, centerX: x0 + columnWidth * 0.77 },
+            };
+        });
+    }
+    return {
+        dividers: multi
+            ? opponents.slice(1).map(opponent => opponent.column.x0 - vw / 2)
+            : [],
+        local,
+        middleY: 48.5 * vh,
+        opponents,
+        prompt: { x: width / 2, y: 48 * vh },
+    };
+}
+
+const CARD_RATIO = 88 / 63;
+
+/**
+ * The local hand: a fan along the bottom edge, partly off-screen, each card
+ * turning around a pivot far under the screen. Crowded hands tighten both
+ * the spacing and the angle to stay inside `maxWidth`.
+ */
+export function pixiHandFanB({ count, centerX, bottom, cardWidth, spacing, maxWidth = Infinity }) {
+    if (count <= 0) return [];
+    const unit = cardWidth / 13;
+    const cardHeight = cardWidth * CARD_RATIO;
+    const pivotY = bottom + 16 * unit;
+    const radius = (16 + 3.08) * unit;
+    const spanFor = step => (count - 1) * step + 2 * radius * Math.sin(((count - 1) / 2) * 6 * (step / spacing) * DEG);
+    let step = spacing;
+    for (let pass = 0; pass < 4 && count > 1 && spanFor(step) > maxWidth - cardWidth; pass += 1) {
+        step *= Math.max(0, maxWidth - cardWidth) / spanFor(step);
+    }
+    const angleStep = 6 * Math.min(1, step / spacing);
+    return Array.from({ length: count }, (_, index) => {
+        const offset = index - (count - 1) / 2;
+        const rotation = offset * angleStep * DEG;
+        return {
+            cardHeight,
+            rotation,
+            x: centerX + offset * step + radius * Math.sin(rotation),
+            y: pivotY - radius * Math.cos(rotation),
+        };
+    });
+}
+
+/** Lift of a hovered hand card along its own axis, in screen pixels, and its zoom. */
+export function pixiHandHoverLift(cardWidth) {
+    return { lift: (9 / 13) * cardWidth, scale: 1.3 };
+}
+
+/** Mirrored fan of card backs hanging from the top edge, centred on `centerX`. */
+export function pixiOpponentHandFan({ count, centerX, backWidth }) {
+    if (count <= 0) return [];
+    const cardHeight = backWidth * CARD_RATIO;
+    const pivotY = -0.58 * backWidth - 1.2 * cardHeight;
+    const radius = -pivotY + (-0.58 * backWidth + cardHeight / 2);
+    const step = count > 9 ? 0.55 * 9 / count : 0.55;
+    const angle = count > 9 ? 9 * 9 / count : 9;
+    return Array.from({ length: count }, (_, index) => {
+        const offset = index - (count - 1) / 2;
+        const rotation = -offset * angle * DEG;
+        return {
+            rotation,
+            x: centerX + offset * step * backWidth - radius * Math.sin(rotation),
+            y: pivotY + radius * Math.cos(rotation),
+        };
+    });
+}
+
+/**
+ * An attack arrow from the attacker's top edge toward a player portrait,
+ * ending outside the portrait's ring so it never covers the life total.
+ */
+export function pixiAttackArrow({ from, to, targetRadius = 0, bend = { x: 40, y: 20 } }) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const stop = Math.min(length * 0.8, targetRadius * 1.64);
+    const end = { x: to.x - (dx / length) * stop, y: to.y - (dy / length) * stop };
+    const control = { x: (from.x + end.x) / 2 + bend.x, y: (from.y + end.y) / 2 + bend.y };
+    const angle = Math.atan2(end.y - control.y, end.x - control.x);
+    return { angle, control, end, start: { ...from } };
+}
+
+/** Dashes along a quadratic curve, each one a polyline of points. */
+export function pixiDashedQuadratic({ start, control, end }, dash = 10, gap = 6) {
+    const samples = 64;
+    const points = Array.from({ length: samples + 1 }, (_, index) => {
+        const t = index / samples;
+        const u = 1 - t;
+        return {
+            x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+            y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
+        };
+    });
+    const dashes = [];
+    let drawing = true;
+    let left = dash;
+    let cursor = points[0];
+    let current = [cursor];
+    for (let index = 1; index < points.length; index += 1) {
+        const target = points[index];
+        let span = Math.hypot(target.x - cursor.x, target.y - cursor.y);
+        while (span > 1e-9) {
+            const take = Math.min(span, left);
+            const ratio = take / span;
+            const next = { x: cursor.x + (target.x - cursor.x) * ratio, y: cursor.y + (target.y - cursor.y) * ratio };
+            if (drawing) current.push(next);
+            cursor = next;
+            span -= take;
+            left -= take;
+            if (left <= 1e-9) {
+                if (drawing) dashes.push(current);
+                drawing = !drawing;
+                left = drawing ? dash : gap;
+                current = [cursor];
+            }
+        }
+    }
+    if (drawing && current.length > 1) dashes.push(current);
+    return dashes;
+}
+
+/** Scryfall mana symbol image for an Engine mana symbol such as "R" or "C". */
+export function pixiManaSymbolUrl(symbol) {
+    const clean = String(symbol ?? '').toUpperCase().replace(/[^A-Z0-9/]/gu, '').replace('/', '');
+    return clean ? `https://svgs.scryfall.io/card-symbols/${clean}.svg` : '';
+}
+
+/** One icon per mana in the pool, capped; the rest becomes a "+N" count. */
+export function pixiManaIcons(mana = [], cap = 8) {
+    const icons = [];
+    let hidden = 0;
+    for (const entry of mana) {
+        const amount = Math.max(0, Math.floor(Number(entry?.amount) || 0));
+        for (let index = 0; index < amount; index += 1) {
+            if (icons.length < cap) {
+                icons.push({ key: `${entry.symbol}-${index}`, symbol: String(entry.symbol).toUpperCase(), url: pixiManaSymbolUrl(entry.symbol) });
+            } else {
+                hidden += 1;
+            }
+        }
+    }
+    return { hidden, icons };
+}
+
+const TYPE_ORDER = ['land', 'creature', 'planeswalker', 'battle', 'instant', 'sorcery', 'artifact', 'enchantment'];
+
+/** Coarse card type used by the graveyard/exile viewer filters. */
+export function pixiCardTypeCategory(typeLine = '') {
+    const text = String(typeLine).toLowerCase();
+    return TYPE_ORDER.find(type => new RegExp(`\\b${type}\\b`, 'u').test(text)) ?? 'other';
+}
+
+/** Filter chips for a zone's cards: "all" then each category present, in a fixed order. */
+export function pixiZoneFilters(cards = []) {
+    const present = new Set(cards.map(card => pixiCardTypeCategory(card?.typeLine ?? card?.raw?.typeLine)));
+    const categories = [...TYPE_ORDER, 'other'].filter(type => present.has(type));
+    return categories.length > 1 ? ['all', ...categories] : [];
+}
+
+/** Scryfall image at another size (art_crop, large…); other URLs pass through. */
+export function pixiScryfallImageVariant(url, variant) {
+    const text = String(url ?? '');
+    return /scryfall\.io\/|\/api\/scryfall-images\//u.test(text)
+        ? text.replace(/\/(small|normal|large|png|art_crop|border_crop)\//u, `/${variant}/`)
+        : text;
+}
+
+/**
+ * Portrait of a seat: the host's `avatarUrl`, else the art of the player's
+ * commander, else none (the seat then shows the player's initial).
+ */
+export function pixiPlayerAvatarUrl(player = {}) {
+    if (player.avatarUrl) return player.avatarUrl;
+    const commandCards = (player.zones ?? []).find(zone => zone.id === 'commandZone')?.cards ?? [];
+    const commander = (player.battlefield ?? []).find(card => card.commander) ?? commandCards[0];
+    const url = commander?.imageUrl ?? commander?.raw?.imageUrl ?? '';
+    return url ? pixiScryfallImageVariant(url, 'art_crop') : '';
+}
