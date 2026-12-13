@@ -13,6 +13,7 @@
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
+    :style="seatColorVars"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
@@ -522,6 +523,19 @@
       </template>
     </div>
 
+    <!-- Whose board is whose: a name tag in the seat colour at each board's
+         outer edge. Spectators only: players already read names on the plates. -->
+    <span
+      v-for="tag in viewMode === 'spectator' ? boardTags : []"
+      :key="tag.id"
+      class="pixi-board-tag"
+      :class="`pixi-board-tag-${tag.side}`"
+      :data-player-id="tag.id"
+      :data-seat="tag.key"
+      :style="{ left: `${Math.round(tag.x)}px`, top: `${Math.round(tag.y)}px`, '--seat-color': tag.color }"
+      aria-hidden="true"
+    >{{ tag.name }}</span>
+
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
       <div v-if="letterboxOn" class="pixi-letterbox-bar top" aria-hidden="true" />
@@ -732,7 +746,9 @@ import {
 import {
     pixiEvaluation,
     pixiHandZoneCastables,
+    PIXI_SEAT_COLORS,
     pixiScoreboard,
+    pixiSeatBoards,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
@@ -846,6 +862,9 @@ const settingsOpen = ref(false);
 const previewCard = ref(null);
 // Pixel geometry of the table, shared by the canvas and the DOM seats.
 const tableLayout = ref(null);
+// Name tags at each board's outer edge, in that player's seat colour.
+const boardTags = ref([]);
+const seatColorVars = Object.fromEntries(Object.entries(PIXI_SEAT_COLORS).map(([key, color]) => [`--seat-${key}`, color]));
 
 // One table, two view modes (`scene.viewMode`): a mode only switches the
 // overlay layers; the battlefield, cards, arrows, phases, zone viewer and
@@ -2009,15 +2028,24 @@ function buildScene() {
     renderLiveScene();
 }
 
-// Felt mats under each tilted board, and the column dividers of a 4-player table.
-function drawTable(layout, height) {
+// Felt mats under each tilted board, rimmed in their player's seat colour,
+// and the column dividers of a 4-player table.
+function drawTable(layout, height, seatBoards = []) {
     backgroundLayer.clear();
-    const boards = [layout.local.board, ...layout.opponents.map(opponent => opponent.board)];
-    for (const board of boards) {
-        const quad = pixiBoardQuad(board);
-        backgroundLayer.lineStyle(1, 0xc9a24a, 0.13);
-        backgroundLayer.beginFill(0xffffff, 0.022);
-        backgroundLayer.drawPolygon(quad.flatMap(point => [point.x, point.y]));
+    const boards = seatBoards.length
+        ? seatBoards
+        : [layout.local.board, ...layout.opponents.map(opponent => opponent.board)].map(board => ({ board, seat: null }));
+    for (const { board, seat } of boards) {
+        const points = pixiBoardQuad(board).flatMap(point => [point.x, point.y]);
+        const color = seat ? Number.parseInt(seat.color.slice(1), 16) : 0xc9a24a;
+        if (seat) {
+            // A soft outer glow under a thin tinted rim: a reminder, not a highlight.
+            backgroundLayer.lineStyle(7, color, 0.045);
+            backgroundLayer.drawPolygon(points);
+        }
+        backgroundLayer.lineStyle(seat ? 1.5 : 1, color, seat ? 0.26 : 0.13);
+        backgroundLayer.beginFill(seat ? color : 0xffffff, seat ? 0.022 : 0.022);
+        backgroundLayer.drawPolygon(points);
         backgroundLayer.endFill();
     }
     for (const x of layout.dividers) {
@@ -2247,7 +2275,12 @@ function layoutScene() {
         }
     });
     layoutLinkedExileViews();
-    drawTable(layout, height);
+    const seatBoards = pixiSeatBoards([
+        ...(localEntry ? [{ board: layout.local.board, player: localEntry.player }] : []),
+        ...opponents.map((entry, index) => ({ board: layout.opponents[index]?.board, player: entry.player })),
+    ], allPlayers.value);
+    boardTags.value = seatBoards.map(seat => seat.tag).filter(Boolean);
+    drawTable(layout, height, seatBoards);
     drawCombat();
 }
 
@@ -4256,6 +4289,43 @@ button {
     max-width: 96cqw;
     transform: translateX(-50%);
 }
+
+/* Board name tags: small, in the seat colour, at the board's outer corner. */
+.pixi-board-tag {
+    position: absolute;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: .6cqh;
+    max-width: 18cqw;
+    padding: .25cqh .9cqh;
+    border: 1px solid color-mix(in srgb, var(--seat-color) 45%, transparent);
+    border-radius: 1cqh;
+    background: rgb(12 14 18 / 72%);
+    color: var(--seat-color);
+    font-size: max(10px, 1.25cqh);
+    font-weight: 700;
+    letter-spacing: .03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: .85;
+    pointer-events: none;
+}
+
+.pixi-board-tag::before {
+    content: '';
+    flex: none;
+    width: .9cqh;
+    min-width: 6px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--seat-color);
+}
+
+/* Bottom board: just under its near-left corner; the others: just above their far-left corner. */
+.pixi-board-tag-local { transform: translate(0, 35%); }
+.pixi-board-tag-opponent { transform: translate(0, -115%); }
 
 /* The watch dock: one dark-glass bar, every control the same height. */
 .pixi-actions.pixi-spectator-controls {

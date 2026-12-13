@@ -6,6 +6,9 @@ import {
     pixiHandZoneCastables,
     pixiScoreboard,
     PIXI_CINEMA_STACK_LIMIT,
+    PIXI_SEAT_COLORS,
+    pixiSeatBoards,
+    pixiSeatColors,
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
@@ -281,5 +284,39 @@ describe('stack showcase', () => {
     test('is a player-mode layer; the spectator spotlight replaces it', () => {
         expect(pixiTableLayers('player').stackCard).toBe(true);
         expect(pixiTableLayers('spectator').stackCard).toBe(false);
+    });
+});
+
+describe('seat colours', () => {
+    const board = (side, y0) => ({
+        creatureHeight: 100, gap: 10, landHeight: 60, side, x0: 100, x1: 900, y0, y1: y0 + 170,
+        projection: { hingeY: side === 'local' ? y0 : y0 + 170, originX: 500, perspective: 1500, tiltDeg: 10 },
+    });
+
+    test('a duel colours each board like its scoreboard side', () => {
+        const players = [{ id: 'opp', name: 'Naya Energy Pilot' }, { id: 'me', local: true, name: 'Legacy pilot' }];
+        const scoreboard = pixiScoreboard({ players });
+        const colors = pixiSeatColors(players);
+        expect(colors.get(scoreboard.a.id)).toEqual({ color: PIXI_SEAT_COLORS.a, key: 'a' });
+        expect(colors.get(scoreboard.b.id)).toEqual({ color: PIXI_SEAT_COLORS.b, key: 'b' });
+        const seats = pixiSeatBoards([
+            { board: board('local', 500), player: players[1] },
+            { board: board('opponent', 200), player: players[0] },
+        ], players);
+        expect(seats.map(seat => [seat.player.id, seat.tag.key, seat.tag.color])).toEqual([
+            ['me', 'a', '#e0703c'],
+            ['opp', 'b', '#4aa8ff'],
+        ]);
+        // Tags sit at the outer edge: below the middle for the bottom board, above it for the other.
+        expect(seats[0].tag.y).toBeGreaterThan(seats[1].tag.y);
+        expect(seats[0].tag).toMatchObject({ name: 'Legacy pilot', side: 'local' });
+    });
+
+    test('four players get four distinct seat colours, the local seat first', () => {
+        const players = ['p1', 'p2', 'p3', 'p4'].map((id, index) => ({ id, local: index === 2, name: id }));
+        const colors = pixiSeatColors(players);
+        expect([...colors.entries()].map(([id, seat]) => [id, seat.key])).toEqual([['p3', 'a'], ['p1', 'b'], ['p2', 'c'], ['p4', 'd']]);
+        expect(new Set([...colors.values()].map(seat => seat.color)).size).toBe(4);
+        expect(pixiSeatBoards([{ board: board('opponent', 100), player: { id: 'ghost' } }], players)[0].tag).toBeNull();
     });
 });

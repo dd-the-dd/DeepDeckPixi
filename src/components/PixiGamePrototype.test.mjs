@@ -870,6 +870,14 @@ describe('view modes', () => {
         reopened.unmount();
     });
 
+    test('the scoreboard colours come from the same seat palette as the boards', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
+        const style = wrapper.get('.pixi-game-prototype').attributes('style');
+        expect(style).toContain('--seat-a: #e0703c');
+        expect(style).toContain('--seat-b: #4aa8ff');
+        wrapper.unmount();
+    });
+
     test('player mode has no watch dock handle and never folds its actions', () => {
         window.localStorage.setItem('deepdeck-pixi:watch-dock-collapsed', 'true');
         const wrapper = mount(PixiGamePrototype, { props: { scene: duelScene() } });
