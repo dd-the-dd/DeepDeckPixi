@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
     PIXI_TABLE_LAYERS,
+    pixiStackShowcase,
     pixiEvaluation,
     pixiHandZoneCastables,
     pixiScoreboard,
@@ -206,5 +207,22 @@ describe('spectator events', () => {
         expect(events.statDeltas).toEqual([{ cardId: 'drc', power: 2, toughness: 2 }]);
         expect(events.exiled).toEqual([{ cardId: 'construct', name: 'Construct' }]);
         expect(events.caption).toEqual({ side: 'b', tag: 'DÉGÂTS', text: 'Bêta perd 3' });
+    });
+});
+
+describe('stack showcase', () => {
+    test('shows the top object large and the next ones small, counting the rest', () => {
+        const items = ['e', 'd', 'c', 'b', 'a', 'z'].map(id => ({ id }));
+        const showcase = pixiStackShowcase(items, { maxBelow: 3 });
+        expect(showcase.top).toEqual({ id: 'e' });
+        expect(showcase.below.map(item => item.id)).toEqual(['d', 'c', 'b']);
+        expect(showcase.hidden).toBe(2);
+        expect(pixiStackShowcase([])).toEqual({ below: [], hidden: 0, top: null });
+        expect(pixiStackShowcase([{ id: 'x' }])).toEqual({ below: [], hidden: 0, top: { id: 'x' } });
+    });
+
+    test('is a player-mode layer; the spectator spotlight replaces it', () => {
+        expect(pixiTableLayers('player').stackCard).toBe(true);
+        expect(pixiTableLayers('spectator').stackCard).toBe(false);
     });
 });

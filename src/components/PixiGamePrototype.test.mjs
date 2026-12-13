@@ -360,6 +360,37 @@ describe('Pixi game controls', () => {
         }
     });
 
+    test('shows the top stack object as a large card on the table, the others smaller below.', async () => {
+        const item = (id, extra = {}) => ({ detail: `${id} text`, id, imageUrl: `/${id}.jpg`, name: id, type: 'INSTANT', ...extra });
+        // Scene stacks list the bottom object first.
+        const scene = { ...liveScene(), stack: [item('Ponder'), item('Counterspell'), item('Lightning Bolt', { targetable: true })] };
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        const showcase = wrapper.get('.pixi-stack-showcase');
+        const top = showcase.get('.pixi-stack-showcase-top');
+        expect(top.get('img').attributes('src')).toBe('/Lightning Bolt.jpg');
+        expect(top.text()).toContain('Lightning Bolt');
+        expect(top.classes()).toContain('targetable');
+        expect(showcase.findAll('.pixi-stack-showcase-below img').map(img => img.attributes('alt')))
+            .toEqual(['Counterspell', 'Ponder']);
+        // The large card is outside the stack/log drawer, and drawn larger than its entries.
+        expect(wrapper.find('.pixi-drawer .pixi-stack-showcase').exists()).toBe(false);
+
+        await top.trigger('click');
+        expect(wrapper.emitted('stack-click')[0][0].id).toBe('Lightning Bolt');
+
+        // Hovering a smaller entry shows it in the large slot.
+        await showcase.findAll('.pixi-stack-showcase-below button')[0].trigger('mouseenter');
+        expect(wrapper.get('.pixi-stack-showcase-top img').attributes('src')).toBe('/Counterspell.jpg');
+        await showcase.findAll('.pixi-stack-showcase-below button')[0].trigger('mouseleave');
+        expect(wrapper.get('.pixi-stack-showcase-top img').attributes('src')).toBe('/Lightning Bolt.jpg');
+
+        await wrapper.setProps({ scene: { ...scene, stack: [] } });
+        expect(wrapper.find('.pixi-stack-showcase').exists()).toBe(false);
+        await wrapper.setProps({ scene: { ...scene, viewMode: 'spectator' } });
+        expect(wrapper.find('.pixi-stack-showcase').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
     test('shows the activated ability text on a Pixi stack item.', () => {
         const scene = liveScene();
         scene.stack = [{
