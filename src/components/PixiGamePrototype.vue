@@ -8,7 +8,6 @@
       'pixi-table-multi': multiOpponent,
       'pixi-drawer-open': drawerOpen && layers.drawer,
       [`pixi-view-${viewMode}`]: true,
-      'pixi-letterbox': letterboxOn,
       'pixi-spectator-duel': spectatorDuel,
     }"
     :data-mode="mode"
@@ -189,7 +188,7 @@
         >
           <span
             class="pixi-sb-portrait"
-            :style="side.avatarUrl ? { backgroundImage: `url(&quot;${side.avatarUrl}&quot;)` } : {}"
+            :style="side.avatarUrl ? { backgroundImage: `url(&quot;${domImageUrl(side.avatarUrl)}&quot;)` } : {}"
           >{{ side.avatarUrl ? '' : playerInitial(side) }}</span>
           <span class="pixi-sb-who">
             <strong class="pixi-sb-name">
@@ -317,7 +316,7 @@
           >
             <img
               class="pixi-stack-art"
-              :src="item.imageUrl || magicCardBackUrl"
+              :src="domImageUrl(item.imageUrl || magicCardBackUrl)"
               :alt="item.name"
             >
             <span class="pixi-stack-text">
@@ -373,7 +372,7 @@
         :title="stackFocus.detail || stackFocus.name"
         @click="handleStackClick(stackFocus)"
       >
-        <img :src="stackFocus.imageUrl || magicCardBackUrl" :alt="stackFocus.name">
+        <img :src="domImageUrl(stackFocus.imageUrl || magicCardBackUrl)" :alt="stackFocus.name">
         <em v-if="stackFocus.count > 1" class="pixi-stack-count">×{{ stackFocus.count }}</em>
         <span class="pixi-stack-showcase-caption">
           <strong>{{ stackFocus.name }}</strong>
@@ -391,14 +390,14 @@
           @mouseenter="stackFocusId = item.id"
           @mouseleave="stackFocusId = null"
         >
-          <img :src="item.imageUrl || magicCardBackUrl" :alt="item.name">
+          <img :src="domImageUrl(item.imageUrl || magicCardBackUrl)" :alt="item.name">
         </button>
         <span v-if="stackShowcase.hidden" class="pixi-stack-showcase-more">+{{ stackShowcase.hidden }}</span>
       </div>
     </section>
 
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
-      <img :src="previewCard.imageUrl" alt="">
+      <img :src="domImageUrl(previewCard.imageUrl)" alt="">
     </div>
 
     <div
@@ -431,16 +430,6 @@
           @click="toggleSpectatorHands"
         >
           {{ labels.spectatorHands }}
-        </button>
-        <button
-          v-if="layers.cinematic"
-          type="button"
-          class="pixi-spectator-toggle pixi-toggle-cinema"
-          :class="{ on: letterboxOn }"
-          :aria-pressed="letterboxOn ? 'true' : 'false'"
-          @click="toggleCinema"
-        >
-          {{ labels.cinemaMode }}
         </button>
       </template>
       <template v-if="!layers.actions" />
@@ -552,8 +541,6 @@
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
-      <div v-if="letterboxOn" class="pixi-letterbox-bar top" aria-hidden="true" />
-      <div v-if="letterboxOn" class="pixi-letterbox-bar bottom" aria-hidden="true" />
       <!-- Casts are the only centre beats: the stack grows with each one. -->
       <div
         v-if="castShow"
@@ -569,7 +556,7 @@
           :class="{ newest: card === castNewest, fresh: card.isNew }"
           :style="{ '--glow': sideColor(card.side), '--cast-size': card === castNewest ? castShow.size : castShow.olderSize }"
         >
-          <img class="pixi-cast-art" :src="pixiScryfallImageVariant(card.imageUrl, 'large') || magicCardBackUrl" alt="">
+          <img class="pixi-cast-art" :src="domImageUrl(card.imageUrl || magicCardBackUrl)" alt="">
           <span v-if="card.caster" class="pixi-cast-caster">
             <i class="pixi-cast-portrait" :style="casterPortraitStyle(card.caster)">{{ casterAvatarUrl(card.caster) ? '' : playerInitial(card.caster) }}</i>
             <b>{{ card.caster.name }}</b>
@@ -581,7 +568,7 @@
           <img
             v-if="castNewest.target.imageUrl"
             class="pixi-cast-target"
-            :src="pixiScryfallImageVariant(castNewest.target.imageUrl, 'large')"
+            :src="domImageUrl(castNewest.target.imageUrl)"
             alt=""
           >
           <span v-else class="pixi-cast-target-player">{{ castNewest.target.name }}</span>
@@ -622,7 +609,7 @@
             >
               <span class="pixi-sbi-label">{{ row[0] === 'out' ? labels.captions.sideboardOut : labels.captions.sideboardIn }}</span>
               <figure v-for="card in row[1]" :key="card.name" class="pixi-sbi-card">
-                <img :src="pixiScryfallImageVariant(card.imageUrl, 'normal') || magicCardBackUrl" :alt="card.name">
+                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
                 <figcaption>{{ row[0] === 'out' ? '−' : '+' }}{{ card.count }} {{ card.name }}</figcaption>
               </figure>
             </div>
@@ -635,7 +622,7 @@
         :key="flight.id"
         class="pixi-snap"
         :class="`pixi-snap-${flight.kind}`"
-        :src="flight.imageUrl || magicCardBackUrl"
+        :src="domImageUrl(flight.imageUrl || magicCardBackUrl)"
         :style="{
           left: `${Math.round(flight.x)}px`,
           top: `${Math.round(flight.y)}px`,
@@ -742,7 +729,7 @@
             @mouseenter="emitCardHover(card)"
             @mouseleave="leaveCardHover"
           >
-            <img :src="card.imageUrl || magicCardBackUrl" :alt="card.name">
+            <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
             <span>{{ card.name }}</span>
             <small v-if="card.linkedTo">Exil lié</small>
           </button>
@@ -795,7 +782,6 @@ import {
     pixiPhaseTrackStep,
     pixiPileOffset,
     pixiPlayerAvatarUrl,
-    pixiScryfallImageVariant,
     pixiTableLayout,
     pixiZoneFilters,
 } from '../helpers/PixiTableLayout.mjs';
@@ -934,11 +920,7 @@ const layers = computed(() => pixiTableLayers(viewMode.value, {
     playerCount: (activeScene.value.players ?? []).length,
 }));
 const spectatorHandsChoice = ref(null);
-const cinemaChoice = ref(null);
 const handsShown = computed(() => spectatorHandsChoice.value ?? layers.value.handsVisible);
-const letterboxOn = computed(() => {
-    return layers.value.cinematic && Boolean(cinemaChoice.value ?? layers.value.letterbox);
-});
 const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.value.scoreboard);
 // Cinematic layer state, driven by what changed between two host scenes.
 const tableRoot = ref(null);
@@ -1247,6 +1229,11 @@ function pixiImageUrl(url) {
         // Let the image loader report malformed or unsupported URLs normally.
     }
     return url;
+}
+// Every card image the page shows (canvas and DOM) goes through the host's
+// image cache, at the size the board already loaded, so a card is fetched once.
+function domImageUrl(url) {
+    return url ? pixiImageUrl(url) : '';
 }
 function loadDecodedImage(url) {
     return new Promise((resolve, reject) => {
@@ -1614,7 +1601,7 @@ function showPreview(card) {
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
         : '';
     previewCard.value = props.cardPreview && url
-        ? { imageUrl: pixiScryfallImageVariant(url, 'large'), name: card.name ?? '' }
+        ? { imageUrl: url, name: card.name ?? '' }
         : null;
 }
 
@@ -2329,7 +2316,7 @@ function layoutScene() {
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
     const duel = spectatorDuel.value && opponents.length === 1;
     const layout = duel
-        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, letterbox: letterboxOn.value, width })
+        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, width })
         : pixiTableLayout({
             drawerWidth: drawerCoverWidth(width),
             height,
@@ -2557,7 +2544,7 @@ function playerAvatarUrl(player) {
 
 function avatarStyle(player) {
     const url = playerAvatarUrl(player);
-    return url ? { backgroundImage: `url("${url}")` } : {};
+    return url ? { backgroundImage: `url("${domImageUrl(url)}")` } : {};
 }
 
 function playerInitial(player) {
@@ -2776,7 +2763,7 @@ watch(
     { deep: true, flush: 'post' },
 );
 
-watch([drawerOpen, letterboxOn, handsShown], () => layoutScene(), { flush: 'post' });
+watch([drawerOpen, handsShown], () => layoutScene(), { flush: 'post' });
 
 // --- Spectator layers -----------------------------------------------------
 const px = value => `${Math.round(value)}px`;
@@ -2839,9 +2826,6 @@ function setDockCollapsed(value) {
         // Private mode or storage disabled: the choice lasts for this page only.
     }
 }
-function toggleCinema() {
-    cinemaChoice.value = !letterboxOn.value;
-}
 
 let previousEventScene = activeScene.value;
 let cinematicSerial = 0;
@@ -2883,7 +2867,7 @@ function casterAvatarUrl(caster) {
 }
 function casterPortraitStyle(caster) {
     const url = casterAvatarUrl(caster);
-    return url ? { backgroundImage: `url("${url}")` } : {};
+    return url ? { backgroundImage: `url("${domImageUrl(url)}")` } : {};
 }
 // The centre of a player's portrait on screen: the scoreboard portrait in a
 // spectated duel, the seat avatar otherwise.
@@ -2908,7 +2892,7 @@ function sceneCardImage(scene, cardId) {
 function showLifeDrop(delta, reduced) {
     const portrait = portraitPosition(delta.playerId);
     if (!portrait) return;
-    // Keep the big number clear of the top edge and the letterbox bar.
+    // Keep the big number clear of the top edge.
     const height = tableRoot.value?.getBoundingClientRect().height ?? 0;
     const position = { x: portrait.x, y: Math.max(portrait.y, height * 0.15) };
     const drop = { from: delta.from, id: (cinematicSerial += 1), playerId: delta.playerId, shown: reduced ? delta.to : delta.from, to: delta.to, ...position };
@@ -4577,19 +4561,6 @@ button {
     .pixi-spectator-toggle::before { transition: none; }
 }
 
-.pixi-letterbox-bar {
-    position: absolute;
-    right: 0;
-    left: 0;
-    z-index: 30;
-    height: 5.5cqh;
-    background: #000;
-    animation: pixi-fade-in .6s ease-out;
-    pointer-events: none;
-}
-
-.pixi-letterbox-bar.top { top: 0; }
-.pixi-letterbox-bar.bottom { bottom: 0; }
 
 /* Between-games sideboard interlude (cinema only). */
 .pixi-sbi {
@@ -4739,7 +4710,6 @@ button {
     overflow: hidden;
 }
 
-.pixi-letterbox .pixi-cast-rail { top: 15cqh; max-height: 68cqh; }
 
 .pixi-cast-card {
     position: relative;
@@ -4915,7 +4885,6 @@ button {
     animation: pixi-lower-in .4s ease-out;
 }
 
-.pixi-letterbox .pixi-lower-third { bottom: 11cqh; }
 
 .pixi-lower-tag {
     display: flex;
