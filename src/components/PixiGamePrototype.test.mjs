@@ -738,13 +738,15 @@ describe('direction B seats and zones', () => {
         wrapper.unmount();
     });
 
-    test('previews a hovered stack item in large and lets hosts turn the preview off', async () => {
+    test('previews a hovered stack item through the host image cache, at the size the board loaded, and lets hosts turn the preview off', async () => {
         const scene = seatScene();
         scene.stack = [{ card: { id: 'x', imageUrl: 'https://cards.scryfall.io/normal/front/a/b/ab.jpg' }, id: 's', name: 'Bolt', type: 'spell' }];
         const wrapper = mount(PixiGamePrototype, { props: { scene } });
         await wrapper.get('.pixi-stack-item').trigger('mouseenter');
         expect(wrapper.get('.pixi-card-preview img').attributes('src'))
-            .toBe('https://cards.scryfall.io/large/front/a/b/ab.jpg');
+            .toBe('/api/scryfall-images/normal/front/a/b/ab.jpg');
+        // The stack card on the table uses the same cached file.
+        expect(wrapper.findAll('img').map(img => img.attributes('src')).filter(src => /cards\.scryfall\.io/.test(src ?? ''))).toEqual([]);
         await wrapper.get('.pixi-stack-item').trigger('mouseleave');
         expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
         expect(wrapper.emitted('card-leave')).toHaveLength(1);
@@ -856,13 +858,13 @@ describe('view modes', () => {
         expect(dock().classes()).toContain('pixi-dock-collapsed');
         expect(handle().attributes('aria-expanded')).toBe('false');
         expect(handle().attributes('aria-label')).toBe('Afficher les commandes');
-        expect(wrapper.find('.pixi-toggle-cinema').exists()).toBe(false);
+        expect(wrapper.find('.pixi-toggle-hands').exists()).toBe(false);
         // Host controls stay mounted while folded (sound keeps playing).
         expect(wrapper.find('.pixi-extension-controls').exists()).toBe(true);
         await handle().trigger('click');
         expect(dock().classes()).not.toContain('pixi-dock-collapsed');
         expect(handle().attributes('aria-expanded')).toBe('true');
-        expect(wrapper.find('.pixi-toggle-cinema').exists()).toBe(true);
+        expect(wrapper.find('.pixi-toggle-hands').exists()).toBe(true);
         expect(window.localStorage.getItem('deepdeck-pixi:watch-dock-collapsed')).toBe('false');
         wrapper.unmount();
 
@@ -892,17 +894,15 @@ describe('view modes', () => {
         wrapper.unmount();
     });
 
-    test('spectator toggles hide the hands and switch cinema mode', async () => {
+    test('spectator hides the hands on demand and never letterboxes the table', async () => {
         window.localStorage.setItem('deepdeck-pixi:watch-dock-collapsed', 'false');
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
         const hands = wrapper.get('.pixi-toggle-hands');
         expect(hands.attributes('aria-pressed')).toBe('true');
         await hands.trigger('click');
         expect(hands.attributes('aria-pressed')).toBe('false');
+        expect(wrapper.find('.pixi-toggle-cinema').exists()).toBe(false);
         expect(wrapper.find('.pixi-letterbox-bar').exists()).toBe(false);
-        await wrapper.get('.pixi-toggle-cinema').trigger('click');
-        expect(wrapper.findAll('.pixi-letterbox-bar')).toHaveLength(2);
-        expect(wrapper.get('.pixi-game-prototype').classes()).toContain('pixi-letterbox');
     });
 
     test('a cast plays in the right rail with its caster portrait; a deeper stack shows each caster', async () => {
