@@ -7,6 +7,7 @@ export { default as DecklistDrawer } from './components/broadcast/DecklistDrawer
 export { default as IntroVersus } from './components/broadcast/IntroVersus.vue';
 export { default as LowerThird } from './components/broadcast/LowerThird.vue';
 export { default as OutroSummary } from './components/broadcast/OutroSummary.vue';
+export { default as PixiBroadcastStage } from './components/broadcast/PixiBroadcastStage.vue';
 export { default as PlanTracker } from './components/broadcast/PlanTracker.vue';
 export { default as Stinger } from './components/broadcast/Stinger.vue';
 export { default as TopThree } from './components/broadcast/TopThree.vue';

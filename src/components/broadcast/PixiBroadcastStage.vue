@@ -1,0 +1,285 @@
+<template>
+  <div
+    class="pixi-broadcast-stage"
+    :class="{ 'is-directed': directed, 'is-portrait': resolved.format === '9:16' }"
+    :data-frame="displayFrame"
+  >
+    <div class="pixi-broadcast-stage__camera" :style="cameraStyle">
+      <PixiGame
+        v-bind="$attrs"
+        :scene="displayScene"
+        :match-context="matchContext"
+        :labels="labels"
+        @broadcast-cue="forwardCue"
+      />
+    </div>
+    <div
+      v-if="directed && resolved.momentum && scorebug"
+      class="pixi-broadcast-stage__scorebug"
+      role="status"
+    >
+      {{ scorebug }}
+    </div>
+    <BroadcastLayer
+      v-if="directed"
+      v-model:decklist-player-id="decklistPlayerId"
+      class="pixi-broadcast-stage__overlay"
+      :cues="activeCues"
+      :match-context="matchContext"
+      :settings="resolved"
+      :players="overlayPlayers"
+      :labels="labels"
+      :analysis="analysis"
+    />
+  </div>
+</template>
+
+<script setup>
+/**
+ * The broadcast stage: the table plus the director (contract 3) and its
+ * overlays. The same component serves replays and live games:
+ * - replay: the host passes every frame as `scenes` and drives `frameIndex`;
+ *   the director sees the whole game.
+ * - live: the host passes each new `scene`; when the settings direct anything,
+ *   the stage shows the game `bufferFrames` behind the newest frame (like a TV
+ *   delay) so the director can anticipate, and advances on its own clock.
+ * With the spectator preset (no direction) the stage is the plain table.
+ *
+ * Events: `broadcast-cue` (sound and tension cues, contract 4),
+ * `update:playbackRate` (the director's time-lapse rate for the shown frame)
+ * and `hold` (milliseconds the host should hold the frame for a full-screen
+ * shot: cold open, intro).
+ */
+import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch } from 'vue';
+import PixiGame from '../PixiGamePrototype.vue';
+import BroadcastLayer from './BroadcastLayer.vue';
+import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
+import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
+import { pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
+
+defineOptions({ inheritAttrs: false });
+
+const props = defineProps({
+    /** Replay: every frame as a table scene, in order. */
+    scenes: { type: Array, default: null },
+    /** Replay: the frame the host shows. */
+    frameIndex: { type: Number, default: 0 },
+    /** Live: the newest scene (each frame a new object). */
+    scene: { type: Object, default: null },
+    /** Live: false pauses the stage's own clock. */
+    playing: { type: Boolean, default: true },
+    matchContext: { type: Object, default: null },
+    /** A preset name, a settings object or `{ preset, ...overrides }`. */
+    settings: { type: [String, Object], default: 'spectator' },
+    labels: { type: Object, default: () => ({}) },
+    /** Live delay in frames; default from the settings (bufferMs / frameMs). */
+    bufferFrames: { type: Number, default: null },
+});
+const emit = defineEmits(['broadcast-cue', 'hold', 'update:playbackRate']);
+
+/** How long a cue stays on screen when the director gives no duration. */
+const DEFAULT_CUE_MS = Object.freeze({
+    caster: 4500, coldOpen: 2500, focus: 2400, intro: 7000, lowerThird: 4000, outro: Infinity, stinger: 900,
+});
+const SIGNAL_KINDS = new Set(['sound', 'tension']);
+const SHOT_KINDS = new Set(['coldOpen', 'intro']);
+
+const replay = computed(() => Array.isArray(props.scenes));
+const resolved = computed(() => resolveBroadcastSettings(props.settings));
+const directed = computed(() => {
+    const value = resolved.value;
+    return ['coldOpen', 'intro', 'casters', 'lowerThirds', 'stingers', 'timelapse', 'outro', 'music']
+        .some(key => value[key]);
+});
+
+const director = shallowRef(null);
+const liveScenes = shallowRef([]);
+const liveFrame = ref(0);
+const activeCues = ref([]);
+const camera = ref(null);
+const decklistPlayerId = ref(null);
+const analysis = shallowRef(null);
+let cueSerial = 0;
+let lastFrame = -1;
+let clock = null;
+let holdUntil = 0;
+
+function buildDirector() {
+    const next = createBroadcastDirector({
+        bufferFrames: props.bufferFrames ?? undefined,
+        context: props.matchContext?.status === 'ready' ? props.matchContext : null,
+        labels: props.labels,
+        mode: replay.value ? 'replay' : 'live',
+        settings: resolved.value,
+    });
+    if (replay.value) next.setScenes(toRaw(props.scenes).map(scene => toRaw(scene)));
+    else for (const scene of liveScenes.value) next.pushScene(scene);
+    director.value = next;
+    analysis.value = replay.value ? next.analysis() : null;
+    activeCues.value = [];
+    lastFrame = -1;
+}
+
+watch(() => [props.matchContext, resolved.value, props.labels, props.bufferFrames, replay.value], buildDirector);
+watch(() => props.scenes, () => { if (replay.value) buildDirector(); });
+watch(() => props.scene, value => {
+    const scene = toRaw(value);
+    if (replay.value || !scene || scene === liveScenes.value.at(-1)) return;
+    liveScenes.value = [...liveScenes.value, scene];
+    director.value?.pushScene(scene);
+    if (!directed.value) liveFrame.value = liveScenes.value.length - 1;
+}, { immediate: true });
+buildDirector();
+
+/** The frame on screen: the host's in replay, the delayed clock live. */
+const displayFrame = computed(() => {
+    if (replay.value) return Math.max(0, Math.min(props.frameIndex, (props.scenes?.length ?? 1) - 1));
+    return Math.max(0, Math.min(liveFrame.value, liveScenes.value.length - 1));
+});
+const displayScene = computed(() => {
+    const frames = replay.value ? props.scenes : liveScenes.value;
+    return frames?.[displayFrame.value] ?? props.scene ?? null;
+});
+
+const overlayPlayers = computed(() => (displayScene.value?.players ?? []).map(player => ({
+    color: player.color, id: player.id, life: player.life, name: player.name,
+})));
+
+const scorebug = computed(() => {
+    if (!director.value || displayFrame.value > director.value.readyFrame()) return '';
+    return director.value.momentumAt(displayFrame.value)?.text ?? '';
+});
+
+function cueDuration(cue) {
+    return Number.isFinite(cue.durationMs) ? cue.durationMs : DEFAULT_CUE_MS[cue.kind] ?? 3000;
+}
+
+function prune(now = Date.now()) {
+    const kept = activeCues.value.filter(entry => entry.expiresAt > now);
+    if (kept.length !== activeCues.value.length) activeCues.value = kept;
+}
+
+function focusCamera(cue, now) {
+    const players = displayScene.value?.players ?? [];
+    let playerId = cue.playerId ?? null;
+    if (!playerId && cue.cardId) {
+        playerId = players.find(player => (player.battlefield ?? []).some(card => card.id === cue.cardId))?.id ?? null;
+    }
+    const { a } = pixiSpectatorSeats(players);
+    const bottom = !playerId || (a && playerId === a.id);
+    camera.value = {
+        origin: bottom ? '50% 68%' : '50% 32%',
+        until: now + cueDuration(cue),
+        zoom: Math.min(1.35, Math.max(1, Number(cue.zoom) || 1.15)),
+    };
+}
+
+function playFrame(frame) {
+    const current = director.value;
+    if (!current || frame > current.readyFrame()) return;
+    const now = Date.now();
+    if (frame < lastFrame) activeCues.value = [];
+    if (frame !== lastFrame + 1 && frame > lastFrame) {
+        // A seek forward: only the target frame's cues, no replay of skipped ones.
+        activeCues.value = [];
+    }
+    lastFrame = frame;
+    prune(now);
+    const added = [];
+    for (const cue of current.cuesAt(frame)) {
+        if (SIGNAL_KINDS.has(cue.kind)) {
+            emit('broadcast-cue', cue);
+            continue;
+        }
+        if (cue.kind === 'focus') {
+            focusCamera(cue, now);
+            continue;
+        }
+        if (SHOT_KINDS.has(cue.kind)) {
+            const ms = cueDuration(cue);
+            holdUntil = Math.max(holdUntil, now + ms);
+            emit('hold', ms);
+        }
+        cueSerial += 1;
+        added.push({ ...cue, expiresAt: now + cueDuration(cue), id: cue.id ?? `cue-${cueSerial}` });
+    }
+    if (added.length) activeCues.value = [...activeCues.value, ...added];
+    emit('update:playbackRate', current.playbackRateAt(frame));
+}
+
+watch(displayFrame, frame => playFrame(frame), { immediate: true });
+
+const cameraStyle = computed(() => {
+    const shot = camera.value;
+    if (!shot || !directed.value) return null;
+    return { transform: `scale(${shot.zoom})`, transformOrigin: shot.origin };
+});
+
+/** Live clock: advance the delayed frame; also expires cues and camera moves. */
+function tick() {
+    const now = Date.now();
+    prune(now);
+    if (camera.value && camera.value.until <= now) camera.value = null;
+    if (replay.value || !directed.value || !props.playing || now < holdUntil) return;
+    const current = director.value;
+    if (!current || liveFrame.value >= current.readyFrame()) return;
+    const rate = current.playbackRateAt(liveFrame.value) || 1;
+    const due = (current.settings.frameMs ?? 900) / rate;
+    if (!tick.last || now - tick.last >= due) {
+        tick.last = now;
+        liveFrame.value += 1;
+    }
+}
+clock = setInterval(tick, 100);
+onBeforeUnmount(() => clearInterval(clock));
+
+function forwardCue(cue) {
+    emit('broadcast-cue', cue);
+}
+
+defineExpose({ director, displayFrame });
+</script>
+
+<style scoped>
+.pixi-broadcast-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+.pixi-broadcast-stage__camera {
+    position: absolute;
+    inset: 0;
+    transition: transform 700ms cubic-bezier(.2, .8, .2, 1), transform-origin 0s;
+    will-change: transform;
+}
+.pixi-broadcast-stage__overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.pixi-broadcast-stage__overlay :deep(button),
+.pixi-broadcast-stage__overlay :deep([role="dialog"]) {
+    pointer-events: auto;
+}
+.pixi-broadcast-stage__scorebug {
+    position: absolute;
+    /* Below the table's turn pill and win bar. */
+    top: 168px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: min(70%, 720px);
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: rgba(8, 10, 13, .9);
+    border: 1px solid rgba(255, 255, 255, .12);
+    color: #ebe7dd;
+    font: 600 15px/1.3 Inter, "Segoe UI", system-ui, sans-serif;
+    text-align: center;
+    pointer-events: none;
+    z-index: 5;
+}
+@media (prefers-reduced-motion: reduce) {
+    .pixi-broadcast-stage__camera { transition: none; }
+}
+</style>
