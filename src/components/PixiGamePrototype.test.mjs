@@ -1191,3 +1191,79 @@ describe('spectator broadcast table', () => {
         wrapper.unmount();
     });
 });
+
+describe('spectated table of three or four players', () => {
+    const seat = (id, name, extra = {}) => ({ battlefield: [], hand: [], id, life: 20, name, zones: [{ cards: [], count: 40, id: 'library' }], ...extra });
+    function fourScene(overrides = {}) {
+        return {
+            ...liveScene(),
+            phase: 'main',
+            players: [
+                seat('b', 'Bêta', { hand: [{ id: 'h1', imageUrl: '/bolt.jpg', knownToViewer: true, name: 'Lightning Bolt' }] }),
+                seat('a', 'Alpha', { active: true, local: true }),
+                seat('c', 'Jules', { hasLost: true, life: 0 }),
+                seat('d', 'Inès'),
+            ],
+            turn: { number: 7 },
+            viewMode: 'spectator',
+            ...overrides,
+        };
+    }
+    const deck = name => ({ answers: [], archetype: null, deckName: name, main: [], plans: [], sideboard: [], top: [{ imageUrl: '/x.jpg', name: 'X', reason: '' }] });
+
+    test('switches to the quadrant table, with every seat compact and its library shown', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: fourScene() } });
+        expect(wrapper.classes()).toContain('pixi-spectator-multi');
+        expect(wrapper.findAll('.pixi-player-hud.pixi-seat-compact')).toHaveLength(4);
+        expect(wrapper.get('[data-player-id="a"] [data-zone="library"]').text()).toContain('40');
+        // Spectators read hands face up: no card backs hanging from the top edge.
+        expect(wrapper.find('.pixi-hand-count').exists()).toBe(false);
+    });
+
+    test('a duel and player mode keep their own layouts', () => {
+        const duel = fourScene();
+        duel.players = duel.players.slice(0, 2);
+        expect(mount(PixiGamePrototype, { props: { mode: 'replay', scene: duel } }).classes()).not.toContain('pixi-spectator-multi');
+        const player = fourScene({ viewMode: 'player' });
+        expect(mount(PixiGamePrototype, { props: { scene: player } }).classes()).not.toContain('pixi-spectator-multi');
+    });
+
+    test('greys an eliminated seat\'s plate and keeps the others', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: fourScene() } });
+        expect(wrapper.get('.pixi-player-hud[data-player-id="c"]').classes()).toContain('pixi-seat-out');
+        expect(wrapper.get('.pixi-player-hud[data-player-id="d"]').classes()).not.toContain('pixi-seat-out');
+        // An even table: nobody leads the momentum estimate, no threat.
+        expect(wrapper.find('.pixi-seat-threat').exists()).toBe(false);
+    });
+
+    test('rims the clear momentum leader as the threat', () => {
+        const scene = fourScene();
+        const big = n => ({ id: `d${n}`, kind: 'creature', name: 'Construct', raw: { currentPower: 6, currentToughness: 6 } });
+        scene.players[3].battlefield = [big(1), big(2), big(3)];
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene } });
+        expect(wrapper.get('.pixi-player-hud[data-player-id="d"]').classes()).toContain('pixi-seat-threat');
+        expect(wrapper.findAll('.pixi-seat-threat')).toHaveLength(1);
+    });
+
+    test('puts each deck, with its list button and top three, inside the seat plate', async () => {
+        const matchContext = { favourite: null, players: { a: deck('Temur Saga'), b: deck('Boros Humains') }, status: 'ready' };
+        const wrapper = mount(PixiGamePrototype, { props: { matchContext, mode: 'replay', scene: fourScene() } });
+        expect(wrapper.find('.pixi-deck-panel').exists()).toBe(false);
+        const plate = wrapper.get('.pixi-player-hud[data-player-id="b"] .pixi-seat-deck');
+        expect(plate.get('.pixi-deck-name').text()).toBe('Boros Humains');
+        expect(plate.findAll('.pixi-deck-thumb')).toHaveLength(1);
+        expect(wrapper.find('.pixi-player-hud[data-player-id="d"] .pixi-seat-deck').exists()).toBe(false);
+        await plate.get('.pixi-deck-list-button').trigger('click');
+        expect(wrapper.get('.pixi-decklist').attributes('data-player-id')).toBe('b');
+    });
+
+    test('names stack kinds in plain words and drops the engine kind from names', () => {
+        const scene = fourScene({
+            stack: [{ controllerId: 'a', id: 's1', imageUrl: '/drc.jpg', name: 'Dragon’s Rage Channeler - triggeredAbility', type: 'triggeredAbility' }],
+        });
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene } });
+        const text = wrapper.get('.pixi-stack-card-fan').text();
+        expect(text).toContain('Capacité déclenchée');
+        expect(text).not.toContain('triggeredAbility');
+    });
+});

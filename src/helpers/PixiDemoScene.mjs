@@ -110,7 +110,7 @@ function withStats(value, power, toughness, keywords = [], grantedKeywords = [])
 }
 
 /**
- * A two- or four-player table in the declare-attackers step, like the
+ * A two-, three- or four-player table in the declare-attackers step, like the
  * mockup. `viewMode: 'spectator'` gives the broadcast sample: both hands
  * known, deck lines and a sample win probability.
  */
@@ -169,7 +169,7 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
             withStats(card('adeline', { tapped: true }), 3, 4, ['vigilance']),
             ...many('human', 2).map(value => withStats(value, 1, 1)),
         ],
-        hand: spectator && players < 4
+        hand: spectator
             ? ['bolt', 'solitude', 'thalia', 'plains'].map(key => card(key, { knownToViewer: true }))
             : backs(4),
         handCount: 4,
@@ -187,21 +187,26 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
         ],
     };
     const opponents = [mathilde];
-    if (players >= 4) {
+    // Spectators see every hand face up.
+    const known = keys => keys.map(key => card(key, { knownToViewer: true }));
+    if (players >= 3) {
         opponents.push({
             avatarUrl: pixiDemoImageUrl('solitude', 'art_crop'),
-            battlefield: [...many('island', 5), withStats(card('esper'), 0, 3), withStats(card('solitude'), 3, 2)],
-            hand: backs(6),
+            battlefield: [...many('island', 5), withStats(card('esper'), 0, 3), withStats(card('solitude'), 3, 2, ['lifelink'])],
+            hand: spectator ? known(['ponder', 'consider', 'island', 'solitude', 'bolt', 'ponder']) : backs(6),
             handCount: 6,
             id: 'jules',
             life: 24,
             local: false,
             name: 'Jules',
             zones: [zone('library', [], 44), zone('graveyard', [card('island')]), zone('exile', [card('solitude')])],
-        }, {
+        });
+    }
+    if (players >= 4) {
+        opponents.push({
             avatarUrl: pixiDemoImageUrl('goyf', 'art_crop'),
-            battlefield: [...many('forest', 4), card('foothills'), withStats(card('goyf'), 4, 5)],
-            hand: backs(2),
+            battlefield: [...many('forest', 4), card('foothills'), withStats(card('goyf'), 4, 5, ['trample'])],
+            hand: spectator ? known(['goyf', 'forest']) : backs(2),
             handCount: 2,
             id: 'ines',
             life: 11,

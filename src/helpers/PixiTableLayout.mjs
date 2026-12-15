@@ -362,6 +362,65 @@ export function pixiAttackArrow({ from, to, targetRadius = 0, bend = { x: 40, y:
     return { angle, control, end, start: { ...from } };
 }
 
+/**
+ * Where an attack on a player lands on a spectated table: the point of
+ * that player's board edge nearest to the attacker (`rect` in screen
+ * pixels), pulled `inset` pixels inside so the arrow head sits on the rim.
+ */
+export function pixiBoardEdgePoint(rect, from, inset = 0) {
+    const clampX = Math.min(rect.x1, Math.max(rect.x0, from.x));
+    const clampY = Math.min(rect.y1, Math.max(rect.y0, from.y));
+    const inside = clampX === from.x && clampY === from.y;
+    if (!inside) {
+        // Outside: the nearest boundary point is the clamped point.
+        const onVertical = clampX === rect.x0 || clampX === rect.x1;
+        const onHorizontal = clampY === rect.y0 || clampY === rect.y1;
+        const x = onVertical && !onHorizontal ? clampX + (clampX === rect.x0 ? inset : -inset) : clampX;
+        const y = onHorizontal ? clampY + (clampY === rect.y0 ? inset : -inset) : clampY;
+        return { x, y };
+    }
+    const distances = [
+        { d: from.x - rect.x0, point: { x: rect.x0 + inset, y: from.y } },
+        { d: rect.x1 - from.x, point: { x: rect.x1 - inset, y: from.y } },
+        { d: from.y - rect.y0, point: { x: from.x, y: rect.y0 + inset } },
+        { d: rect.y1 - from.y, point: { x: from.x, y: rect.y1 - inset } },
+    ];
+    return distances.reduce((best, entry) => (entry.d < best.d ? entry : best)).point;
+}
+
+/**
+ * An attack on a player of a quadrant table, as a quadratic curve
+ * (`start`, `control`, `end`, `angle` of the head). It starts on the
+ * attacker's edge that faces the table's middle line. When the defender
+ * sits in the same row, it ends on the defender's middle-facing edge, on
+ * the attacker's side, and the curve dips toward the middle line, under
+ * both rows of creatures; otherwise it ends at the nearest point of the
+ * defender's board. `rect` is the defender's board in screen pixels.
+ */
+export function pixiQuadrantAttackPath({ from, halfHeight, middleY, rect, dip = 16 }) {
+    const upper = from.y < middleY;
+    const start = { x: from.x, y: from.y + (upper ? halfHeight : -halfHeight) };
+    const rectUpper = (rect.y0 + rect.y1) / 2 < middleY;
+    let end;
+    let control;
+    if (rectUpper === upper) {
+        const width = rect.x1 - rect.x0;
+        const x = Math.min(rect.x1 - width * 0.15, Math.max(rect.x0 + width * 0.15, start.x));
+        end = { x, y: upper ? rect.y1 - 6 : rect.y0 + 6 };
+        const low = upper ? Math.max(start.y, end.y) + dip : Math.min(start.y, end.y) - dip;
+        control = { x: (start.x + end.x) / 2, y: low };
+    } else {
+        end = pixiBoardEdgePoint(rect, start, 6);
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const bend = Math.min(40, length * 0.12);
+        control = { x: (start.x + end.x) / 2 - (dy / length) * bend, y: (start.y + end.y) / 2 + (dx / length) * bend };
+    }
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 8) return null;
+    return { angle: Math.atan2(end.y - control.y, end.x - control.x), control, end, start };
+}
+
 /** Dashes along a quadratic curve, each one a polyline of points. */
 export function pixiDashedQuadratic({ start, control, end }, dash = 10, gap = 6) {
     const samples = 64;

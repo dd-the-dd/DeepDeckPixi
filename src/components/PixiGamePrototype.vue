@@ -9,6 +9,7 @@
       'pixi-drawer-open': drawerOpen && layers.drawer,
       [`pixi-view-${viewMode}`]: true,
       'pixi-spectator-duel': spectatorDuel,
+      'pixi-spectator-multi': spectatorMulti,
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
@@ -164,6 +165,39 @@
               {{ chip.label }} <b>{{ chip.count }}</b>
             </component>
           </div>
+          <!-- Three or four spectated players: the deck in the plate itself. -->
+          <section
+            v-if="spectatorMulti && deckPanels[player.id]"
+            class="pixi-seat-deck"
+            data-broadcast-slot="deck-plate"
+            :data-player-id="player.id"
+          >
+            <header class="pixi-deck-head">
+              <strong class="pixi-deck-name" :title="deckPanels[player.id].deckName">{{ deckPanels[player.id].deckName }}</strong>
+              <button
+                type="button"
+                class="pixi-deck-list-button"
+                :aria-expanded="decklistPlayerId === player.id ? 'true' : 'false'"
+                @click="toggleDecklist(player.id)"
+              >
+                {{ labels.deck.decklist }}
+              </button>
+            </header>
+            <div v-if="deckPanels[player.id].top.length" class="pixi-seat-deck-top" data-broadcast-slot="top-three" :aria-label="labels.deck.topThree">
+              <figure
+                v-for="(card, index) in deckPanels[player.id].top"
+                :key="card.name"
+                class="pixi-deck-thumb"
+                :class="`status-${card.status}`"
+                :title="`${index + 1}. ${card.name}${card.reason ? ` — ${card.reason}` : ''} (${pieceStatusLabel(card.status)})`"
+                @mouseenter="showPreview(card)"
+                @mouseleave="previewCard = null"
+              >
+                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+                <b>{{ index + 1 }}</b>
+              </figure>
+            </div>
+          </section>
         </div>
       </div>
     </template>
@@ -227,6 +261,46 @@
         <small v-if="panel.plan.cuts.length" class="pixi-deck-cut">✂ {{ panel.plan.cuts.map(cut => cut.card).join(', ') }}</small>
       </div>
     </section>
+
+    <!-- Three or four players: the turn order around the table's centre,
+         the active seat highlighted, eliminated seats dimmed. -->
+    <div
+      v-if="turnRing"
+      class="pixi-turn-ring"
+      :style="turnRing.style"
+      role="group"
+      :aria-label="labels.table.turnOrder"
+      data-broadcast-slot="turn-ring"
+    >
+      <svg class="pixi-turn-ring-track" viewBox="-50 -50 100 100" aria-hidden="true">
+        <circle r="41" />
+        <path d="M 28.99 -28.99 A 41 41 0 0 1 38.53 14.02" />
+        <path d="M -28.99 28.99 A 41 41 0 0 1 -38.53 -14.02" />
+        <path class="pixi-turn-ring-head" d="M 38.53 14.02 l -5.2 -4.4 m 5.2 4.4 l 2.2 -6.3" />
+        <path class="pixi-turn-ring-head" d="M -38.53 -14.02 l 5.2 4.4 m -5.2 -4.4 l -2.2 6.3" />
+      </svg>
+      <span
+        v-for="seat in turnRing.seats"
+        :key="seat.id"
+        class="pixi-turn-ring-seat"
+        :class="{ active: seat.active, out: seat.eliminated }"
+        :style="seat.style"
+        :title="seat.name"
+        :data-player-id="seat.id"
+      >{{ seat.glyph }}</span>
+      <div class="pixi-turn-ring-center">
+        <small v-if="turnRing.turn">{{ labels.turn }} {{ turnRing.turn }}</small>
+        <strong v-if="turnRing.active" :style="{ color: turnRing.active.color }">{{ turnRing.active.name }}</strong>
+      </div>
+    </div>
+    <span
+      v-for="tag in quadrantTags"
+      :key="`${tag.kind}-${tag.id}`"
+      class="pixi-quadrant-tag"
+      :class="[`pixi-quadrant-tag-${tag.kind}`, `corner-${tag.corner}`]"
+      :style="tag.style"
+      :data-player-id="tag.id"
+    >{{ tag.text }}</span>
 
     <!-- The whole decklist of a spectated player. -->
     <aside
@@ -443,7 +517,7 @@
             <span class="pixi-stack-text">
               <strong>{{ item.name }}</strong>
               <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
-              <span>{{ item.type === 'TRIGGER' ? 'Triggered ability' : item.type }}</span>
+              <span>{{ stackKindLabel(item) }}</span>
               <small>{{ item.detail }}</small>
             </span>
           </button>
@@ -716,7 +790,7 @@
           :key="card.id"
           class="pixi-cast-card"
           :class="{ newest: card === castNewest, fresh: card.isNew }"
-          :style="{ '--glow': sideColor(card.side), '--cast-size': card === castNewest ? castShow.size : castShow.olderSize }"
+          :style="{ '--glow': seatGlow(card.caster?.id, card.side), '--cast-size': card === castNewest ? castShow.size : castShow.olderSize }"
         >
           <img class="pixi-cast-art" :src="domImageUrl(card.imageUrl || magicCardBackUrl)" alt="">
           <span v-if="card.caster" class="pixi-cast-caster">
@@ -726,7 +800,7 @@
         </div>
         <span v-if="castShow.hidden" class="pixi-cast-more">+{{ castShow.hidden }}</span>
         <template v-if="castNewest?.target">
-          <span class="pixi-cast-arrow" :style="{ color: sideColor(castNewest.side) }">➜</span>
+          <span class="pixi-cast-arrow" :style="{ color: seatGlow(castNewest.caster?.id, castNewest.side) }">➜</span>
           <img
             v-if="castNewest.target.imageUrl"
             class="pixi-cast-target"
@@ -754,7 +828,7 @@
             :key="entry.playerId"
             class="pixi-sbi-player"
             :data-player-id="entry.playerId"
-            :style="{ '--glow': sideColor(entry.side) }"
+            :style="{ '--glow': seatGlow(entry.playerId, entry.side) }"
           >
             <div class="pixi-sbi-plate">
               <i class="pixi-sbi-portrait" :style="casterPortraitStyle({ id: entry.playerId, name: entry.name })">{{ casterAvatarUrl({ id: entry.playerId, name: entry.name }) ? '' : playerInitial({ name: entry.name }) }}</i>
@@ -819,7 +893,7 @@
         v-if="caption"
         :key="caption.key"
         class="pixi-lower-third"
-        :style="{ '--glow': sideColor(caption.side) }"
+        :style="{ '--glow': seatGlow(caption.playerId, caption.side) }"
         role="status"
       >
         <span class="pixi-lower-tag">{{ caption.tag }}</span>
@@ -911,6 +985,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
     Application,
+    ColorMatrixFilter,
     Container,
     Graphics,
     MIPMAP_MODES,
@@ -944,6 +1019,7 @@ import {
     pixiPhaseTrackStep,
     pixiPileOffset,
     pixiPlayerAvatarUrl,
+    pixiQuadrantAttackPath,
     pixiTableLayout,
     pixiZoneFilters,
 } from '../helpers/PixiTableLayout.mjs';
@@ -959,9 +1035,16 @@ import {
     pixiSpectatorEvents,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
+    pixiSpectatorMultiLayout,
     pixiSpectatorSeats,
+    pixiStackItemName,
+    pixiStackKindLabel,
     pixiStackShowcase,
+    pixiEliminationTurns,
+    pixiPlayerEliminated,
     pixiTableLayers,
+    pixiThreatPlayerId,
+    pixiTurnRing,
     pixiViewMode,
 } from '../helpers/PixiTableModes.mjs';
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
@@ -972,6 +1055,7 @@ import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStop
 import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
 import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
+import { estimateMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
@@ -1231,6 +1315,8 @@ const displayOpponents = computed(() => {
     return displayPlayers.value.filter(player => player.id !== localPlayer.value?.id);
 });
 const multiOpponent = computed(() => displayOpponents.value.length >= 2);
+// A spectated table of three or four players: one equal quadrant per seat.
+const spectatorMulti = computed(() => viewMode.value === 'spectator' && multiOpponent.value && displayPlayers.value.length <= 4);
 const summarizedPlayers = computed(() => {
     const visibleIds = new Set(displayPlayers.value.map(player => player.id));
     return allPlayers.value.filter(player => !visibleIds.has(player.id));
@@ -1250,7 +1336,8 @@ const inspectedZone = computed(() => {
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
 // Zones list their oldest card first; the viewer shows the newest first.
 const zoneCardsNewestFirst = computed(() => [...(inspectedZone.value?.zone.cards ?? [])].reverse());
-const displayStackItems = computed(() => groupStackItems(activeScene.value.stack ?? []));
+const displayStackItems = computed(() => groupStackItems((activeScene.value.stack ?? [])
+    .map(item => (item?.name ? { ...item, name: pixiStackItemName(item.name) } : item))));
 const stackItemsTopFirst = computed(() => [...displayStackItems.value].reverse());
 // The stack beside the board: the top object large enough to read, the rest small.
 const stackShowcase = computed(() => pixiStackShowcase(stackItemsTopFirst.value, { maxBelow: 4 }));
@@ -1260,7 +1347,7 @@ const stackFocus = computed(() => {
     return stackShowcase.value.below.find(item => item.id === stackFocusId.value) ?? stackShowcase.value.top;
 });
 function stackKindLabel(item) {
-    return item?.type === 'TRIGGER' ? 'Triggered ability' : item?.type ?? '';
+    return pixiStackKindLabel(item, labels.value.stackKinds);
 }
 const displayStatus = computed(() => activeScene.value.status ?? '');
 const promptVisible = computed(() => Boolean(displayStatus.value));
@@ -2361,7 +2448,7 @@ function renderLiveScene() {
         }
         for (const view of playerHandViews) {
             view.inLocalHand = Boolean(player.local) && layers.value.handFan;
-            view.hangsFromTop = !player.local && !spectatorDuel.value;
+            view.hangsFromTop = !player.local && !spectatorDuel.value && !spectatorMulti.value;
         }
         if (player.local) {
             handViews = playerHandViews;
@@ -2447,6 +2534,7 @@ function buildScene() {
 // and the column dividers of a 4-player table.
 function drawTable(layout, height, seatBoards = []) {
     backgroundLayer.clear();
+    if (layout.multi) drawQuadrants(layout);
     const boards = seatBoards.length
         ? seatBoards
         : [layout.local.board, ...layout.opponents.map(opponent => opponent.board)].map(board => ({ board, seat: null }));
@@ -2467,6 +2555,41 @@ function drawTable(layout, height, seatBoards = []) {
         backgroundLayer.lineStyle(1, 0xc9a24a, 0.22);
         backgroundLayer.moveTo(x, height * 0.08);
         backgroundLayer.lineTo(x, height * 0.44);
+    }
+}
+
+// Spectated table of three or four: each quadrant tinted in its seat
+// colour; the active seat's rim glows, an eliminated seat is greyed, the
+// leading threat gets a red outer rim.
+function drawQuadrants(layout) {
+    const colors = pixiSeatColors(allPlayers.value);
+    for (const seat of layout.seats) {
+        const player = playerById(seat.playerId);
+        if (!player) continue;
+        const color = Number.parseInt((colors.get(player.id)?.color ?? '#9aa3ad').slice(1), 16);
+        const out = pixiPlayerEliminated(player);
+        const { x0, x1, y0, y1 } = seat.rect;
+        const radius = 16;
+        if (out) {
+            backgroundLayer.lineStyle(1.5, 0x5b6470, 0.45);
+            backgroundLayer.beginFill(0x05070a, 0.55);
+        } else {
+            backgroundLayer.lineStyle(player.active ? 2.5 : 1.5, color, player.active ? 0.95 : 0.32);
+            backgroundLayer.beginFill(color, player.active ? 0.07 : 0.035);
+        }
+        backgroundLayer.drawRoundedRect(x0, y0, x1 - x0, y1 - y0, radius);
+        backgroundLayer.endFill();
+        if (player.active && !out) {
+            // A soft inner glow along the active rim.
+            for (const [inset, alpha] of [[4, 0.16], [9, 0.08], [15, 0.04]]) {
+                backgroundLayer.lineStyle(6, color, alpha);
+                backgroundLayer.drawRoundedRect(x0 + inset, y0 + inset, x1 - x0 - 2 * inset, y1 - y0 - 2 * inset, Math.max(4, radius - inset));
+            }
+        }
+        if (threatPlayerId.value === player.id && !out) {
+            backgroundLayer.lineStyle(2, 0xff4d5e, 0.9);
+            backgroundLayer.drawRoundedRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8, radius + 4);
+        }
     }
 }
 
@@ -2681,9 +2804,15 @@ function layoutScene() {
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
     const duel = spectatorDuel.value && opponents.length === 1;
+    const multi = spectatorMulti.value && opponents.length >= 2;
     const layout = duel
         ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, width })
-        : pixiTableLayout({
+        : multi ? pixiSpectatorMultiLayout({
+            drawerWidth: drawerCoverWidth(width),
+            height,
+            players: livePlayerViews.map(entry => ({ id: entry.player.id, local: entry === localEntry })),
+            width,
+        }) : pixiTableLayout({
             drawerWidth: drawerCoverWidth(width),
             height,
             opponentCount: opponents.length,
@@ -2692,13 +2821,15 @@ function layoutScene() {
     tableLayout.value = layout;
     livePlayerAnchors = new Map();
     // Every portrait first: attackers lean toward the player they attack.
-    if (localEntry) livePlayerAnchors.set(localEntry.player.id, layout.local.avatar);
+    // A quadrant table aims at the defender's board instead of a corner.
+    const anchorOf = seat => (multi ? boardCenterAnchor(seat.board) : seat.avatar);
+    if (localEntry) livePlayerAnchors.set(localEntry.player.id, anchorOf(layout.local));
     opponents.forEach((entry, index) => {
-        if (layout.opponents[index]) livePlayerAnchors.set(entry.player.id, layout.opponents[index].avatar);
+        if (layout.opponents[index]) livePlayerAnchors.set(entry.player.id, anchorOf(layout.opponents[index]));
     });
     if (localEntry) {
         layoutBoard(localEntry, layout.local.board, width);
-        if (duel) {
+        if (duel || multi) {
             layoutSpectatorHand(localEntry.handViews, layout.local.hand);
         } else {
             layoutLocalHand(localEntry.handViews, layout.local.hand, width, height);
@@ -2707,7 +2838,7 @@ function layoutScene() {
     opponents.forEach((entry, index) => {
         const seat = layout.opponents[index];
         layoutBoard(entry, seat.board, width);
-        if (duel) {
+        if (duel || multi) {
             layoutSpectatorHand(entry.handViews, seat.hand);
         } else {
             layoutOpponentHand(entry.handViews, seat.hand);
@@ -2718,7 +2849,8 @@ function layoutScene() {
         ...(localEntry ? [{ board: layout.local.board, player: localEntry.player }] : []),
         ...opponents.map((entry, index) => ({ board: layout.opponents[index]?.board, player: entry.player })),
     ], allPlayers.value);
-    boardTags.value = seatBoards.map(seat => seat.tag).filter(Boolean);
+    // The quadrant plates already name each seat.
+    boardTags.value = multi ? [] : seatBoards.map(seat => seat.tag).filter(Boolean);
     livePlayerBoardEdges = new Map(seatBoards.map(({ board, player }) => {
         const quad = pixiBoardQuad(board);
         const ys = quad.map(point => point.y);
@@ -2727,10 +2859,38 @@ function layoutScene() {
             x0: Math.min(...xs),
             x1: Math.max(...xs),
             y: board.side === 'local' ? Math.min(...ys) : Math.max(...ys),
+            y0: Math.min(...ys),
+            y1: Math.max(...ys),
         }];
     }));
+    // An eliminated player's board stays visible, greyed out.
+    for (const entry of livePlayerViews) {
+        const out = multi && pixiPlayerEliminated(entry.player);
+        for (const view of [...entry.permanentViews, ...entry.handViews, ...(entry.zoneViews ?? [])]) {
+            view.alpha = out ? 0.42 : 1;
+            view.filters = out ? [eliminatedFilter()] : null;
+        }
+    }
     drawTable(layout, height, seatBoards);
     drawCombat();
+}
+
+function boardCenterAnchor(board) {
+    const quad = pixiBoardQuad(board);
+    return {
+        radius: 0,
+        x: quad.reduce((sum, point) => sum + point.x, 0) / quad.length,
+        y: quad.reduce((sum, point) => sum + point.y, 0) / quad.length,
+    };
+}
+
+let greyFilter = null;
+function eliminatedFilter() {
+    if (!greyFilter) {
+        greyFilter = new ColorMatrixFilter();
+        greyFilter.desaturate();
+    }
+    return greyFilter;
 }
 
 function layoutLinkedExileViews() {
@@ -2798,6 +2958,11 @@ function drawCombat() {
         // Spectators: an attack on a player ends at the near edge of that
         // player's board, never across the board to a corner portrait.
         const edge = !targetCard && viewMode.value === 'spectator' ? livePlayerBoardEdges.get(link.targetPlayerId) : null;
+        if (edge && tableLayout.value?.multi) {
+            // Quadrants: to the defender's board edge, under the cards.
+            drawQuadrantAttack(source, edge, tableLayout.value.middleY, color);
+            continue;
+        }
         const anchor = edge
             ? { radius: 0, x: Math.min(edge.x1, Math.max(edge.x0, source.targetX)), y: edge.y }
             : livePlayerAnchors.get(link.targetPlayerId);
@@ -2832,6 +2997,37 @@ function drawCombat() {
         ]);
         combatLayer.endFill();
     }
+}
+
+// Quadrant table: an attack leaves the attacker's middle-facing edge and
+// lands on the defender's board edge. Along the same row it dips through
+// the gap between the boards, never across the cards in between.
+function drawQuadrantAttack(source, rect, middleY, color) {
+    const plan = pixiQuadrantAttackPath({
+        from: { x: source.targetX, y: source.targetY },
+        halfHeight: viewHalfExtent(source),
+        middleY,
+        rect,
+    });
+    if (!plan) return;
+    combatLayer.lineStyle(4, color, 0.85);
+    for (const dash of pixiDashedQuadratic(plan)) {
+        combatLayer.moveTo(dash[0].x, dash[0].y);
+        for (const point of dash.slice(1)) combatLayer.lineTo(point.x, point.y);
+    }
+    const size = 16;
+    const { angle, end } = plan;
+    combatLayer.lineStyle(0);
+    combatLayer.beginFill(color, 0.92);
+    combatLayer.drawPolygon([
+        end.x + Math.cos(angle) * size * 0.6,
+        end.y + Math.sin(angle) * size * 0.6,
+        end.x + Math.cos(angle + 2.5) * size * 0.6,
+        end.y + Math.sin(angle + 2.5) * size * 0.6,
+        end.x + Math.cos(angle - 2.5) * size * 0.6,
+        end.y + Math.sin(angle - 2.5) * size * 0.6,
+    ]);
+    combatLayer.endFill();
 }
 
 function updateAnimations() {
@@ -2884,7 +3080,12 @@ function updateAnimations() {
 }
 
 function seatCompact(player) {
-    return !player.local && multiOpponent.value;
+    return spectatorMulti.value || (!player.local && multiOpponent.value);
+}
+
+function multiSeat(player) {
+    const layout = tableLayout.value;
+    return layout?.multi ? layout.seats.find(seat => seat.playerId === player?.id) ?? null : null;
 }
 
 function seatClasses(player) {
@@ -2893,6 +3094,8 @@ function seatClasses(player) {
         'pixi-player-hud-opponent': !player.local,
         'pixi-player-hud-targetable': Boolean(player.targetable),
         'pixi-seat-compact': seatCompact(player),
+        'pixi-seat-out': spectatorMulti.value && pixiPlayerEliminated(player),
+        'pixi-seat-threat': threatPlayerId.value === player.id,
     };
 }
 
@@ -2908,6 +3111,21 @@ function seatStyle(player) {
     const avatar = seatAvatar(player);
     const index = allPlayers.value.indexOf(player);
     const seat = pixiSeatColors(allPlayers.value).get(player.id);
+    const quadrant = multiSeat(player);
+    if (quadrant && avatar) {
+        // A plate in the quadrant's outer column, against its outer edge.
+        const { plate } = quadrant;
+        const height = app?.screen.height ?? 0;
+        return {
+            '--pixi-player-accent': playerAccent(player, index),
+            ...(seat ? { '--seat-color': seat.color } : {}),
+            '--av': `${Math.round(avatar.radius * 2)}px`,
+            bottom: plate.anchor === 'bottom' ? px(height - plate.y) : 'auto',
+            left: px(plate.x),
+            top: plate.anchor === 'top' ? px(plate.y) : 'auto',
+            width: px(plate.width),
+        };
+    }
     return {
         '--pixi-player-accent': playerAccent(player, index),
         ...(seat ? { '--seat-color': seat.color } : {}),
@@ -2948,7 +3166,7 @@ function handCount(player) {
 // Library, graveyard, exile (and a command zone holding cards) as seat chips.
 function zoneChips(player) {
     const zones = player?.zones ?? [];
-    const order = seatCompact(player)
+    const order = seatCompact(player) && !spectatorMulti.value
         ? ['graveyard', 'exile', 'commandZone']
         : ['library', 'graveyard', 'exile', 'commandZone'];
     const shortLabels = {
@@ -3191,6 +3409,10 @@ const spectatorHandLabels = computed(() => {
         }];
     });
 });
+// A player's own seat colour (any number of seats), else the duel side's.
+function seatGlow(playerId, side) {
+    return (playerId && pixiSeatColors(allPlayers.value).get(playerId)?.color) || sideColor(side);
+}
 function sideColor(side) {
     return side === 'a' ? 'var(--seat-a)' : side === 'b' ? 'var(--seat-b)' : 'var(--gold)';
 }
@@ -3222,19 +3444,21 @@ function setDockCollapsed(value) {
 // a minimal version; each block carries `data-broadcast-slot` so the
 // overlay components (DecklistDrawer, TopThree, PlanTracker) can replace it.
 const deckPanels = computed(() => {
-    if (!layers.value.matchContext || !spectatorDuel.value || !pixiMatchContextReady(props.matchContext)) return {};
+    if (!layers.value.matchContext || !(spectatorDuel.value || spectatorMulti.value) || !pixiMatchContextReady(props.matchContext)) return {};
     return Object.fromEntries(allPlayers.value.flatMap(player => {
         const panel = pixiDeckPanel(props.matchContext, activeScene.value, player.id);
         return panel ? [[player.id, panel]] : [];
     }));
 });
-const deckPanelList = computed(() => allPlayers.value
+// Quadrant plates carry their own compact deck block.
+const deckPanelList = computed(() => (spectatorMulti.value ? [] : allPlayers.value)
     .filter(player => deckPanels.value[player.id])
     .map(player => ({ panel: deckPanels.value[player.id], player })));
 function deckPanelStyle(player) {
     const avatar = seatAvatar(player);
     const height = tableLayout.value ? app?.screen.height ?? 0 : 0;
     if (!avatar || !height) return {};
+
     const gap = avatar.radius * 0.45;
     return player.local
         ? { bottom: px(height - (avatar.y - avatar.radius) + gap), left: px(avatar.x - avatar.radius) }
@@ -3292,9 +3516,65 @@ const storyRows = computed(() => storyEntries.value.map((entry, index) => {
     return { entry, turnHeader: entry.turn && entry.turn !== previous?.turn ? entry.turn : null };
 }));
 function storyEntryStyle(entry) {
-    const side = entry.playerId ? pixiSpectatorSeats(allPlayers.value).a?.id === entry.playerId ? 'a' : 'b' : '';
-    return { '--glow': sideColor(side) };
+    // Each entry wears its player's own seat colour (any number of seats).
+    const seat = entry.playerId ? pixiSeatColors(allPlayers.value).get(entry.playerId) : null;
+    return { '--glow': seat?.color ?? sideColor('') };
 }
+
+// --- Three or four players: turn ring, eliminations, the threat ---------
+const eliminationTurns = ref({});
+watch(() => activeScene.value, scene => {
+    eliminationTurns.value = pixiEliminationTurns(scene?.players ?? [], scene?.turn?.number, eliminationTurns.value);
+}, { immediate: true });
+// The player to watch: the clear leader of the director's momentum
+// estimate (Contract 3), among the players still in.
+const threatPlayerId = computed(() => {
+    if (!spectatorMulti.value) return null;
+    const context = pixiMatchContextReady(props.matchContext) ? props.matchContext : null;
+    return pixiThreatPlayerId(estimateMomentum(activeScene.value, context).byPlayer, allPlayers.value);
+});
+const turnRing = computed(() => {
+    const layout = tableLayout.value;
+    if (!spectatorMulti.value || !layout?.multi) return null;
+    const ring = pixiTurnRing(allPlayers.value, layout.seats, { turn: activeScene.value.turn?.number });
+    const { radius, x, y } = layout.ring;
+    return {
+        ...ring,
+        seats: ring.seats.map(seat => ({
+            ...seat,
+            style: {
+                '--seat-color': seat.color,
+                left: `${50 + Math.cos(seat.angle) * 41}%`,
+                top: `${50 + Math.sin(seat.angle) * 41}%`,
+            },
+        })),
+        style: { height: px(radius * 2), left: px(x - radius), top: px(y - radius), width: px(radius * 2) },
+    };
+});
+// "Out · turn N" across each eliminated quadrant, and the threat tag.
+const quadrantTags = computed(() => {
+    const layout = tableLayout.value;
+    if (!spectatorMulti.value || !layout?.multi) return [];
+    return layout.seats.flatMap(seat => {
+        const player = playerById(seat.playerId);
+        if (!player) return [];
+        const out = pixiPlayerEliminated(player);
+        if (!out && threatPlayerId.value !== player.id) return [];
+        const turn = eliminationTurns.value[player.id];
+        const { x0, x1, y0, y1 } = seat.rect;
+        return [{
+            id: player.id,
+            kind: out ? 'out' : 'threat',
+            style: out
+                ? { left: px((x0 + x1) / 2), top: px((y0 + y1) / 2) }
+                : { left: px((seat.board.x0 + seat.board.x1) / 2), top: px(seat.slot.startsWith('t') ? y1 - 8 : y0 + 8) },
+            corner: seat.slot.startsWith('t') ? 'upper' : 'lower',
+            text: out
+                ? [labels.value.table.eliminated, turn ? `${labels.value.turn.toLowerCase()} ${turn}` : ''].filter(Boolean).join(' · ')
+                : labels.value.table.threat,
+        }];
+    });
+});
 // The last life change of each player stays on their plate until the next one.
 const lastLifeChange = ref({});
 
@@ -3599,7 +3879,7 @@ onMounted(async () => {
         resolution: Math.min(window.devicePixelRatio || 1, 2),
     });
     app.view.classList.add('pixi-game-webgl-view');
-    app.view.setAttribute('aria-label', 'Battlefield rendu par PixiJS WebGL');
+    app.view.setAttribute('aria-label', labels.value.table.canvas);
     canvasHost.value.appendChild(app.view);
     buildScene();
     app.ticker.add(updateAnimations);
@@ -4271,6 +4551,9 @@ button {
     top: 12cqh;
     right: 2cqw;
     width: min(32cqh, 24cqw);
+    /* Opaque: nothing under it (the stack list) shows through while it loads. */
+    border-radius: 4.75% / 3.4%;
+    background: #11151b;
     pointer-events: none;
     animation: pixi-fade-in .12s ease-out;
 }
@@ -5813,6 +6096,197 @@ button {
     background: rgb(0 0 0 / 55%);
 }
 
+/* ---- Three or four spectated players: quadrants, plates, turn ring ---- */
+.pixi-spectator-multi .pixi-player-hud {
+    display: grid;
+    grid-template-columns: var(--av) minmax(0, 1fr);
+    align-items: center;
+    gap: .8cqh 1.2cqh;
+    box-sizing: border-box;
+    padding: 1cqh 1.1cqh 1.1cqh;
+    border: 1px solid color-mix(in srgb, var(--seat-color, var(--gold)) 30%, var(--line));
+    border-radius: 16px;
+    background: linear-gradient(160deg, rgb(22 27 34 / 92%), rgb(14 17 22 / 90%));
+    box-shadow: inset .35cqh 0 0 var(--seat-color, var(--gold)), 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.pixi-spectator-multi .pixi-player-identity { display: contents; }
+.pixi-spectator-multi .pixi-seat-out { opacity: .6; filter: grayscale(.85); }
+.pixi-spectator-multi .pixi-seat-threat { box-shadow: inset .35cqh 0 0 var(--seat-color, var(--gold)), 0 0 0 2px #ff4d5e, 0 8px 24px rgb(0 0 0 / 45%); }
+
+.pixi-spectator-multi .pixi-plate,
+.pixi-spectator-multi .pixi-plate.turn,
+.pixi-spectator-multi .pixi-plate.prio {
+    flex-wrap: wrap;
+    gap: .5cqh .8cqh;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+}
+
+.pixi-spectator-multi .pixi-plate-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: max(14px, 2cqh);
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.pixi-spectator-multi .pixi-tag { font-size: max(11px, 1.2cqh); }
+
+.pixi-spectator-multi .pixi-zone-chips,
+.pixi-spectator-multi .pixi-mana-pool,
+.pixi-spectator-multi .pixi-commander-damages { grid-column: 1 / -1; }
+
+.pixi-spectator-multi .pixi-zone-chips { gap: .5cqh; font-size: max(12px, 1.35cqh); }
+
+.pixi-seat-deck {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: .7cqh;
+    padding-top: .8cqh;
+    border-top: 1px solid var(--line);
+}
+
+.pixi-seat-deck .pixi-deck-head { align-items: center; }
+
+.pixi-seat-deck .pixi-deck-name {
+    min-width: 0;
+    font-size: max(13px, 1.6cqh);
+    line-height: 1.15;
+    white-space: normal;
+}
+
+.pixi-seat-deck-top {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .6cqh;
+}
+
+.pixi-turn-ring {
+    position: absolute;
+    z-index: 6;
+    border-radius: 50%;
+    background: radial-gradient(circle, #161b22 0 60%, rgb(14 17 22 / 94%) 61% 100%);
+    box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 55%);
+    pointer-events: none;
+}
+
+.pixi-turn-ring-track { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pixi-turn-ring-track circle { fill: none; stroke: rgb(255 255 255 / 10%); stroke-width: 1.2; }
+
+.pixi-turn-ring-track path {
+    fill: none;
+    stroke: rgb(255 255 255 / 30%);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.4;
+}
+
+.pixi-turn-ring-seat {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 3.4cqh;
+    min-width: 22px;
+    height: 3.4cqh;
+    min-height: 22px;
+    border: 2px solid var(--seat-color);
+    border-radius: 50%;
+    background: #0e1116;
+    color: var(--seat-color);
+    font-size: max(12px, 1.6cqh);
+    font-weight: 800;
+    line-height: 1;
+    transform: translate(-50%, -50%);
+}
+
+.pixi-turn-ring-seat.active {
+    width: 4.8cqh;
+    height: 4.8cqh;
+    background: var(--seat-color);
+    color: #0e1116;
+    font-size: max(15px, 2.2cqh);
+    box-shadow: 0 0 0 3px #0e1116, 0 0 2cqh var(--seat-color);
+}
+
+.pixi-turn-ring-seat.active::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+    border: 2px solid transparent;
+    border-top-color: var(--seat-color);
+    border-radius: 50%;
+    animation: pixi-spin 2.4s linear infinite;
+}
+
+.pixi-turn-ring-seat.out { opacity: .35; filter: grayscale(1); }
+
+.pixi-turn-ring-center {
+    position: absolute;
+    inset: 24%;
+    display: grid;
+    place-content: center;
+    gap: .3cqh;
+    text-align: center;
+}
+
+.pixi-turn-ring-center small {
+    color: var(--muted);
+    font-size: max(12px, 1.4cqh);
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.pixi-turn-ring-center strong {
+    overflow: hidden;
+    font-size: max(14px, 2cqh);
+    font-weight: 800;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+}
+
+.pixi-quadrant-tag {
+    position: absolute;
+    z-index: 8;
+    font-weight: 800;
+    letter-spacing: .06em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.pixi-quadrant-tag-out {
+    padding: .7cqh 1.8cqh;
+    border-radius: 8px;
+    background: #d6324a;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 55%);
+    color: #fff;
+    font-size: max(18px, 2.6cqh);
+    text-transform: uppercase;
+    transform: translate(-50%, -50%) rotate(-8deg);
+}
+
+.pixi-quadrant-tag-threat {
+    padding: .35cqh 1.2cqh;
+    border: 1px solid #ff4d5e;
+    border-radius: 8px;
+    background: rgb(40 10 16 / 92%);
+    color: #ff8a96;
+    font-size: max(13px, 1.5cqh);
+    text-transform: uppercase;
+}
+
+.pixi-quadrant-tag-threat::before { content: "⚠ "; }
+.pixi-quadrant-tag-threat.corner-upper { transform: translate(-50%, -100%); }
+.pixi-quadrant-tag-threat.corner-lower { transform: translate(-50%, 0); }
+
 @media (prefers-reduced-motion: reduce) {
     .pixi-game-canvas.pixi-camera-a,
     .pixi-game-canvas.pixi-camera-b { transform: none; }
@@ -5829,6 +6303,7 @@ button {
     .pixi-sbi,
     .pixi-sbi-player,
     .pixi-decklist,
+    .pixi-turn-ring-seat.active::after,
     .pixi-story-entry { animation: none; }
 }
 </style>

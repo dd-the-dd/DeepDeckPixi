@@ -12,9 +12,16 @@ import {
     pixiSeatColors,
     pixiSideboardInterlude,
     pixiSpectatorEvents,
+    pixiEliminationTurns,
+    pixiPlayerEliminated,
     pixiSpectatorHandRow,
     pixiSpectatorLayout,
+    pixiSpectatorMultiLayout,
+    pixiStackItemName,
+    pixiStackKindLabel,
     pixiTableLayers,
+    pixiThreatPlayerId,
+    pixiTurnRing,
     pixiViewMode,
 } from './PixiTableModes.mjs';
 import { pixiBoardProjection } from './PixiTableLayout.mjs';
@@ -201,7 +208,7 @@ describe('spectator events', () => {
             target: { cardId: 'construct', imageUrl: '', name: 'Construct' },
         })]);
         expect(events.snaps).toEqual([]);
-        expect(events.caption).toEqual({ side: 'b', tag: 'SORT', text: 'Bêta lance Swords to Plowshares sur Construct' });
+        expect(events.caption).toEqual({ playerId: 'b', side: 'b', tag: 'SORT', text: 'Bêta lance Swords to Plowshares sur Construct' });
         expect(events.actingPlayerId).toBe('b');
     });
 
@@ -246,7 +253,7 @@ describe('spectator events', () => {
         const events = pixiSpectatorEvents(previous, next);
         expect(events.snaps).toEqual([{ destroyedIds: [], kind: 'hit', sourceCardId: 'drc', targetPlayerId: 'b' }]);
         expect(events.lifeDeltas).toEqual([{ delta: -3, from: 18, playerId: 'b', side: 'b', to: 15 }]);
-        expect(events.caption).toEqual({ side: 'b', tag: 'DÉGÂTS', text: 'Bêta perd 3' });
+        expect(events.caption).toEqual({ playerId: 'b', side: 'b', tag: 'DÉGÂTS', text: 'Bêta perd 3' });
         expect(events.stackCast).toBeNull();
     });
 
@@ -387,5 +394,138 @@ describe('pixiAttackLean', () => {
     test('falls back to the table middle without a target', () => {
         expect(pixiAttackLean({ x: 1, y: 1 }, null, -1, 12)).toEqual({ x: 0, y: -12 });
         expect(pixiAttackLean({ x: 1, y: 1 }, { x: 1, y: 1 }, 1, 12)).toEqual({ x: 0, y: 12 });
+    });
+});
+
+describe('spectated table of three or four players', () => {
+    const four = [{ id: 'b' }, { id: 'a', local: true }, { id: 'c' }, { id: 'd' }];
+    const overlaps = (r, q) => r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1;
+
+    test('gives four players equal quadrants, clockwise in turn order', () => {
+        const layout = pixiSpectatorMultiLayout({ width: 1920, height: 1080, players: four, drawerWidth: 340 });
+        expect(layout.multi).toBe(true);
+        expect(layout.seats.map(seat => [seat.playerId, seat.slot])).toEqual([['b', 'tl'], ['a', 'tr'], ['c', 'br'], ['d', 'bl']]);
+        const sizes = layout.seats.map(({ rect }) => [Math.round(rect.x1 - rect.x0), Math.round(rect.y1 - rect.y0)]);
+        expect(new Set(sizes.map(String)).size).toBe(1);
+        for (const [index, seat] of layout.seats.entries()) {
+            for (const other of layout.seats.slice(index + 1)) expect(overlaps(seat.rect, other.rect)).toBe(false);
+            expect(seat.rect.x1).toBeLessThanOrEqual(1920 - 340);
+        }
+        // pixiTableLayout's shape: the local seat, then the others in order.
+        expect(layout.local.playerId).toBe('a');
+        expect(layout.opponents.map(seat => seat.playerId)).toEqual(['b', 'c', 'd']);
+    });
+
+    test('keeps each board, hand and plate inside its quadrant, creatures toward the middle', () => {
+        for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 720]]) {
+            const layout = pixiSpectatorMultiLayout({ width, height, players: four, drawerWidth: Math.min(width * 0.22, 340) });
+            for (const seat of layout.seats) {
+                const { board, hand, plate, rect } = seat;
+                const upper = seat.slot.startsWith('t');
+                expect(board.x0).toBeGreaterThanOrEqual(rect.x0);
+                expect(board.x1).toBeLessThanOrEqual(rect.x1);
+                expect(board.y0).toBeGreaterThanOrEqual(rect.y0);
+                expect(board.y1).toBeLessThanOrEqual(rect.y1);
+                expect(board.side).toBe(upper ? 'opponent' : 'local');
+                const handTop = hand.bottom - hand.cardWidth * 88 / 63;
+                expect(handTop).toBeGreaterThanOrEqual(rect.y0);
+                expect(hand.bottom).toBeLessThanOrEqual(rect.y1);
+                // The hand row sits on the outer edge, clear of the board.
+                if (upper) expect(hand.bottom).toBeLessThan(board.y0);
+                else expect(handTop).toBeGreaterThan(board.y1);
+                // The plate column is beside the board, not over it.
+                expect(plate.x + plate.width <= board.x0 + 0.01 || plate.x >= board.x1 - 0.01).toBe(true);
+                // The board stops short of the centre ring.
+                const near = upper ? board.y1 : board.y0;
+                expect(Math.abs(near - layout.ring.y)).toBeGreaterThan(layout.ring.radius * 0.75);
+            }
+        }
+    });
+
+    test('creatures stay legible: at least 11 % of the height at 1080p and 900p', () => {
+        for (const [width, height] of [[1920, 1080], [1600, 900]]) {
+            const layout = pixiSpectatorMultiLayout({ width, height, players: four, drawerWidth: 340 });
+            for (const seat of layout.seats) {
+                expect(seat.board.creatureHeight).toBeGreaterThanOrEqual(height * 0.11);
+                expect(seat.board.landHeight).toBeCloseTo(seat.board.creatureHeight * 0.62);
+                expect(seat.hand.cardWidth * 88 / 63).toBeGreaterThanOrEqual(height * 0.09);
+            }
+        }
+    });
+
+    test('three players: two quadrants on top, one wide board below the ring', () => {
+        const three = [{ id: 'a', local: true }, { id: 'b' }, { id: 'c' }];
+        const layout = pixiSpectatorMultiLayout({ width: 1600, height: 900, players: three });
+        expect(layout.seats.map(seat => seat.slot)).toEqual(['tl', 'tr', 'b']);
+        const wide = layout.seats[2];
+        expect(wide.rect.x1 - wide.rect.x0).toBeGreaterThan(1.9 * (layout.seats[0].rect.x1 - layout.seats[0].rect.x0));
+        // The wide board's creatures are centred under the ring: a full radius clear.
+        expect(wide.board.y0 - layout.ring.y).toBeGreaterThan(layout.ring.radius);
+    });
+
+    test('hand rows overlap more when crowded, inside their width', () => {
+        const row = pixiSpectatorHandRow({ count: 8, x: 0, bottom: 300, cardWidth: 60, step: 45, maxWidth: 270 });
+        expect(row.at(-1).x + 30).toBeLessThanOrEqual(270.001);
+        const loose = pixiSpectatorHandRow({ count: 2, x: 0, bottom: 300, cardWidth: 60, step: 45, maxWidth: 270 });
+        expect(loose[1].x - loose[0].x).toBe(45);
+    });
+
+    test('the turn ring lists seats in turn order with the active and eliminated ones', () => {
+        const players = [
+            { id: 'b', name: 'Bêta' },
+            { active: true, id: 'a', local: true, name: 'Alpha' },
+            { hasLost: true, id: 'c', name: 'Jules' },
+            { id: 'd', name: 'Inès', raw: { hasLost: false } },
+        ];
+        const layout = pixiSpectatorMultiLayout({ width: 1920, height: 1080, players });
+        const ring = pixiTurnRing(players, layout.seats, { turn: 7 });
+        expect(ring.turn).toBe(7);
+        expect(ring.active.id).toBe('a');
+        expect(ring.seats.map(seat => seat.id)).toEqual(['b', 'a', 'c', 'd']);
+        expect(ring.seats.find(seat => seat.id === 'c').eliminated).toBe(true);
+        // Seat a is the scoreboard's seat a (local): amber diamond.
+        expect(ring.seats.find(seat => seat.id === 'a')).toMatchObject({ color: PIXI_SEAT_COLORS.a, glyph: '◆' });
+        // Each dot points toward its own quadrant.
+        const tl = ring.seats.find(seat => seat.id === 'b').angle;
+        expect(Math.cos(tl)).toBeLessThan(0);
+        expect(Math.sin(tl)).toBeLessThan(0);
+    });
+
+    test('reads eliminations from the host and remembers the turn they were first seen', () => {
+        expect(pixiPlayerEliminated({ hasLost: true })).toBe(true);
+        expect(pixiPlayerEliminated({ raw: { hasLost: true } })).toBe(true);
+        expect(pixiPlayerEliminated({ life: 0 })).toBe(false);
+        const first = pixiEliminationTurns([{ id: 'a' }, { hasLost: true, id: 'b' }], 6, {});
+        expect(first).toEqual({ b: 6 });
+        expect(pixiEliminationTurns([{ hasLost: true, id: 'b' }], 9, first)).toEqual({ b: 6 });
+        expect(pixiEliminationTurns([{ eliminatedTurn: 4, hasLost: true, id: 'b' }], 9, first)).toEqual({ b: 4 });
+        // Back in the game (seeking a replay backwards): forgotten.
+        expect(pixiEliminationTurns([{ id: 'b' }], 3, first)).toEqual({});
+    });
+
+    test('the threat is the clear momentum leader among those still in, else nobody', () => {
+        const players = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { hasLost: true, id: 'd' }];
+        expect(pixiThreatPlayerId(null, players)).toBeNull();
+        expect(pixiThreatPlayerId({ a: 0.5, b: 0.25, c: 0.25 }, players)).toBe('a');
+        expect(pixiThreatPlayerId({ a: 0.36, b: 0.32, c: 0.32 }, players)).toBeNull();
+        expect(pixiThreatPlayerId({ a: 0.2, b: 0.2, c: 0.2, d: 0.9 }, players)).toBeNull();
+        // A duel has no "threat n°1".
+        expect(pixiThreatPlayerId({ a: 0.9, b: 0.1 }, players.slice(0, 2))).toBeNull();
+    });
+});
+
+describe('stack object names and kinds', () => {
+    test('drops the engine kind a host appended to the name', () => {
+        expect(pixiStackItemName('Dragon’s Rage Channeler - triggeredAbility')).toBe('Dragon’s Rage Channeler');
+        expect(pixiStackItemName('Lightning Bolt')).toBe('Lightning Bolt');
+        expect(pixiStackItemName('Fire - Ice')).toBe('Fire - Ice');
+    });
+    test('names the kind in plain words through the labels', () => {
+        const labels = { activatedAbility: 'Capacité activée', spell: 'Sort', triggeredAbility: 'Capacité déclenchée' };
+        expect(pixiStackKindLabel({ type: 'TRIGGER' }, labels)).toBe('Capacité déclenchée');
+        expect(pixiStackKindLabel({ type: 'triggeredAbility' }, labels)).toBe('Capacité déclenchée');
+        expect(pixiStackKindLabel({ type: 'activatedAbility' }, labels)).toBe('Capacité activée');
+        expect(pixiStackKindLabel({ type: 'spell' }, labels)).toBe('Sort');
+        expect(pixiStackKindLabel({ type: 'Emblem' }, labels)).toBe('Emblem');
     });
 });
