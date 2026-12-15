@@ -1473,3 +1473,23 @@ describe('spectator beginner pass', () => {
         expect(wrapper.find('.pixi-coach-line').exists()).toBe(false);
     });
 });
+
+describe('four-player coach line', () => {
+    const seat = (id, name, extra = {}) => ({ battlefield: [], hand: [], id, life: 20, name, zones: [], ...extra });
+    const frame = stack => ({
+        ...liveScene(),
+        phase: 'main',
+        players: [seat('a', 'Alpha', { active: true, local: true }), seat('b', 'Bêta'), seat('c', 'Jules'), seat('d', 'Inès')],
+        stack,
+        turn: { number: 2 },
+        viewMode: 'spectator',
+    });
+
+    test('leads the story rail instead of covering a hand on the table', async () => {
+        const frames = [frame([]), frame([{ controllerId: 'a', id: 's1', name: 'Bolt', type: 'spell' }])];
+        const wrapper = mount(PixiGamePrototype, { props: { history: frames, level: 'beginner', mode: 'replay', scene: frames[1] } });
+        await nextTick();
+        expect(wrapper.find('.pixi-spectator-why').exists()).toBe(false);
+        expect(wrapper.get('.pixi-story .pixi-coach-rail').text().length).toBeGreaterThan(0);
+    });
+});

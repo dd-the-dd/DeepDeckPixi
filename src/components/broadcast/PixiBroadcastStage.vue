@@ -78,7 +78,7 @@ import { preloadBroadcastImages } from './broadcastImages.mjs';
 import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
 import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
 import { pixiSeatColors, pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
-import { CAMERA_LIMITS, pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
+import { CAMERA_LIMITS, pixiBroadcastSafeArea, pixiCameraClip, pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
 
 defineOptions({ inheritAttrs: false });
 
@@ -263,12 +263,15 @@ function focusCamera(cue, now) {
     if (resolved.value.format === '9:16') return;
     const table = game.value;
     const bounds = cue.cardId ? table?.getCardBounds?.(cue.cardId) : null;
-    let shot = pixiCameraShot(bounds);
+    const element = table?.$el;
+    const width = bounds?.viewport?.width ?? element?.clientWidth ?? 0;
+    const height = bounds?.viewport?.height ?? element?.clientHeight ?? 0;
+    if (!width || !height) return;
+    // The zoomed board stays inside the safe area (critique 3, issue 3):
+    // the focus card is framed inside it, and the table clips the rest.
+    const safe = pixiBroadcastSafeArea(height);
+    let shot = pixiCameraShot(bounds ? { ...bounds, insets: safe } : null);
     if (!shot) {
-        const element = table?.$el;
-        const width = element?.clientWidth ?? 0;
-        const height = element?.clientHeight ?? 0;
-        if (!width || !height) return;
         const players = displayScene.value?.players ?? [];
         let playerId = cue.playerId ?? null;
         if (!playerId && cue.cardId) {
@@ -279,21 +282,24 @@ function focusCamera(cue, now) {
         }
         const { a } = pixiSpectatorSeats(players);
         const bottom = !playerId || (a && playerId === a.id);
-        // Frame that player's half of the table, which ends above the overlay
-        // band (200 px at 1080p), at the minimum zoom.
-        const inset = Math.round(height * 200 / 1080);
-        const half = (height - inset) / 2;
+        // Frame the middle of that player's half of the safe area, narrow
+        // enough for the minimum zoom to fit.
+        const top = safe.top;
+        const half = (height - safe.bottom - top) / 2;
+        const span = (width - safe.left - safe.right) / 1.25;
         shot = pixiCameraShot({
             height: half,
-            insets: { bottom: inset },
+            insets: safe,
             viewport: { height, width },
-            width: width * 0.6,
-            x: width * 0.2,
-            y: bottom ? half : 0,
+            width: span,
+            x: (width - span) / 2,
+            y: bottom ? top + half : top,
         });
         if (shot) shot.zoom = CAMERA_LIMITS.min;
     }
-    camera.value = { ...shot, until: now + cueDuration(cue) };
+    if (!shot) return;
+    const clip = pixiCameraClip(shot, { height, width }, safe);
+    camera.value = { ...shot, clip, until: now + cueDuration(cue) };
 }
 
 /**
@@ -406,7 +412,7 @@ const history = computed(() => (replay.value && !directed.value
 const cameraShot = computed(() => {
     const shot = camera.value;
     if (!shot || !directed.value) return null;
-    return { x: shot.x, y: shot.y, zoom: shot.zoom };
+    return { clip: shot.clip ?? null, x: shot.x, y: shot.y, zoom: shot.zoom };
 });
 
 /** Live clock: advance the delayed frame; also expires cues and camera moves. */
