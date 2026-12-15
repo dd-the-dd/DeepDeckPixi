@@ -38,6 +38,10 @@ export interface PixiLabels {
     counters: string;
     exitToMenu: string;
     liveHint: string;
+    /** Tag of a linked-exile card in the zone viewer (en: "Linked exile"). */
+    linkedExile: string;
+    /** Linked-exile pile badge (en: "LINKED"). */
+    linkedExileShort: string;
     log: string;
     logEmpty: string;
     localBattlefield: string;
