@@ -213,21 +213,22 @@ const momentum = computed(() => {
 });
 
 /**
- * The table's scene: when directed, its win bar shows the director's
- * momentum for seat a unless the host gave its own evaluation; at game over
- * the result (100/0) always wins.
+ * The table's scene: when directed, the win bar shows the director's
+ * momentum series for seat a, the same series as the intro odds and the
+ * outro chart, so the three never disagree. A host estimate is replaced;
+ * only an AI evaluation (`evaluationSource: 'ai'`) is kept, until the result
+ * (100/0) is known. A frame without a director value has no bar, never a
+ * frozen number.
  */
 const tableScene = computed(() => {
     const scene = displayScene.value;
+    if (!scene || !directed.value) return scene;
     const bar = momentum.value;
-    if (!scene || !directed.value || !bar?.byPlayer) return scene;
-    const hostValue = Number(scene.evaluation);
-    const hostGave = scene.evaluation !== null && scene.evaluation !== undefined && Number.isFinite(hostValue);
-    if (hostGave && !bar.final) return scene;
+    if (scene.evaluationSource === 'ai' && !bar?.final) return scene;
     const { a } = pixiSpectatorSeats(scene.players ?? []);
-    const share = a ? bar.byPlayer[a.id] : undefined;
-    if (!Number.isFinite(share)) return scene;
-    return { ...scene, evaluation: share, evaluationSource: bar.final ? 'result' : (scene.evaluationSource ?? 'estimate') };
+    const share = a && bar?.byPlayer ? bar.byPlayer[a.id] : undefined;
+    if (!Number.isFinite(share)) return { ...scene, evaluation: null, evaluationSource: null };
+    return { ...scene, evaluation: share, evaluationSource: bar.final ? 'result' : 'estimate' };
 });
 
 const overlayPlayers = computed(() => {

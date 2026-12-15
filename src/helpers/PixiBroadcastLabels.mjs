@@ -88,6 +88,8 @@ export const defaultBroadcastLabels = Object.freeze({
     typicalWin: 'Gagne en moyenne',
     versus: 'VS',
     outroWins: '{name} gagne',
+    // Outro chart: the 50 % reference line.
+    momentumEven: 'équilibre',
 });
 
 /** Fills `{key}` placeholders of a label; unknown keys stay as written. */

@@ -265,7 +265,8 @@ export function broadcastWinBar(
 export function explainMomentum(
     scene: PixiScene | null,
     context?: BroadcastMatchContext,
-    options?: { labels?: PixiLabelOverrides | Record<string, string> },
+    /** `byPlayer`: the shares the win bar shows (the director's series); the leader is read on them. */
+    options?: { byPlayer?: Record<string, number> | null; labels?: PixiLabelOverrides | Record<string, string> },
 ): {
     leaderId: string | null;
     text: string;

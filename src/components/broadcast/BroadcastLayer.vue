@@ -37,6 +37,7 @@
         :match-context="matchContext"
         :show-top="current.topThree"
         :show-plan="current.plan"
+        :opening="momentum[0]?.byPlayer ?? null"
         :format="current.format"
         :labels="labels"
       />

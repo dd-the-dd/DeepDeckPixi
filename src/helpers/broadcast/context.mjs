@@ -23,6 +23,27 @@ export function deckLabel(context, scene, playerId) {
     return deckOf(context, playerId)?.deckName || playerName(scene, playerId);
 }
 
+/** Deck first, pilot second ("Temur Saga (Alpha)"); the player alone without a deck. */
+export function deckAndPilot(context, scene, playerId, template = '{deck} ({player})') {
+    const deck = deckOf(context, playerId)?.deckName;
+    const player = playerName(scene, playerId);
+    if (!deck || !player || deck === player) return deck || player;
+    return template.replace('{deck}', deck).replace('{player}', player);
+}
+
+/**
+ * The context favourite as a starting momentum: its win rate for its player,
+ * the rest shared evenly. Null without a ready favourite seated in the scene.
+ */
+export function favouritePrior(context, ids) {
+    const favourite = readyContext(context)?.favourite;
+    const rate = Number(favourite?.winRate);
+    if (!favourite || !Number.isFinite(rate) || !ids.includes(favourite.playerId) || ids.length < 2) return null;
+    const clamped = Math.min(1, Math.max(0, rate));
+    const rest = Math.round(((1 - clamped) / (ids.length - 1)) * 1e6) / 1e6;
+    return Object.fromEntries(ids.map(id => [id, id === favourite.playerId ? clamped : rest]));
+}
+
 const plansOf = deck => (Array.isArray(deck?.plans) ? deck.plans : []);
 const share = plan => (Number.isFinite(Number(plan?.share)) ? Number(plan.share) : 0);
 
