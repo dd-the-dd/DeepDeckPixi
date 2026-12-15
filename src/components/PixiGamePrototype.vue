@@ -3926,7 +3926,7 @@ function pixiLifeDropPosition(portrait, { width, height }) {
     // small so the orb ends above the deck plate's title.
     const tall = height > width;
     const side = 48;
-    const top = tall ? 48 : 24;
+    const top = tall ? 48 : 12;
     return {
         x: clamp(portrait.x, side + radius, width - side - radius - deltaWidth),
         y: clamp(portrait.y, top + radius, height - top - radius),
