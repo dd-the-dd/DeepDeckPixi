@@ -4,7 +4,6 @@ import {
     broadcastLabels,
     cardStats,
     creatures,
-    formatText,
     lands,
     listNames,
     playerById,
@@ -51,12 +50,12 @@ export function narrateEvents(previous, next, events, { context = null, highligh
     const name = id => playerName(next, id);
     const deck = id => deckLabel(context, next, id);
     const duel = players(next).length <= 2;
-    const say = (full, terse, values) => formatText(beginner || !terse ? full : terse, values);
+    const say = (full, terse, values) => text.format(beginner || !terse ? full : terse, values);
     const planDetail = (playerId, cardName) => {
         const plan = plansWithPiece(context, playerId, cardName)[0];
         if (!plan) return null;
         const progress = planProgress(context, next, playerId, [cardName]).find(entry => entry.plan === plan);
-        return formatText(text.detailPlanPiece, {
+        return text.format(text.detailPlanPiece, {
             deck: deck(playerId),
             found: progress?.found ?? 1,
             plan: plan.label ?? '',
@@ -67,8 +66,8 @@ export function narrateEvents(previous, next, events, { context = null, highligh
         const key = keyCardInfo(context, playerId, cardName);
         if (!key) return planDetail(playerId, cardName);
         return key.reason
-            ? formatText(text.detailKeyCard, { deck: deck(playerId), reason: key.reason })
-            : formatText(text.detailKeyCardPlain, { deck: deck(playerId) });
+            ? text.format(text.detailKeyCard, { deck: deck(playerId), reason: key.reason })
+            : text.format(text.detailKeyCardPlain, { deck: deck(playerId) });
     };
 
     const entries = [];
@@ -107,7 +106,7 @@ export function narrateEvents(previous, next, events, { context = null, highligh
         case 'turnStart': {
             const player = playerById(next, event.playerId);
             return {
-                detail: player ? formatText(text.detailTurn, {
+                detail: player ? text.format(text.detailTurn, {
                     hand: Number(player.handCount ?? player.hand?.length ?? 0),
                     player: name(event.playerId),
                     power: creatures(player).reduce((sum, card) => sum + Math.max(0, cardStats(card).power), 0),
@@ -119,15 +118,15 @@ export function narrateEvents(previous, next, events, { context = null, highligh
         case 'land':
             return {
                 detail: planDetail(event.playerId, event.card.name) ?? (event.fromHand
-                    ? formatText(text.detailLandDrop, { lands: lands(playerById(next, event.playerId)).length, player: name(event.playerId) })
+                    ? text.format(text.detailLandDrop, { lands: lands(playerById(next, event.playerId)).length, player: name(event.playerId) })
                     : null),
-                text: formatText(event.fromHand ? text.playsLand : text.enters, { card: event.card.name, player: name(event.playerId) }),
+                text: text.format(event.fromHand ? text.playsLand : text.enters, { card: event.card.name, player: name(event.playerId) }),
             };
         case 'enter':
             if (event.viaStack) return null;
             return {
                 detail: keyDetail(event.playerId, event.card.name),
-                text: formatText(text.enters, { card: event.card.name, player: name(event.playerId) }),
+                text: text.format(text.enters, { card: event.card.name, player: name(event.playerId) }),
             };
         case 'cast': {
             if (!event.spell) return null;
@@ -142,9 +141,9 @@ export function narrateEvents(previous, next, events, { context = null, highligh
         case 'counter':
             return {
                 cardName: event.source.name,
-                detail: formatText(text.detailCounter, { card: event.target.name }),
+                detail: text.format(text.detailCounter, { card: event.target.name }),
                 imageUrl: event.source.imageUrl,
-                text: formatText(text.countered, { card: event.target.name, source: event.source.name }),
+                text: text.format(text.countered, { card: event.target.name, source: event.source.name }),
             };
         case 'leave': {
             const values = { card: event.card.name, player: name(event.playerId), source: event.by?.name ?? '' };
@@ -153,14 +152,14 @@ export function narrateEvents(previous, next, events, { context = null, highligh
                     .reduce((best, card) => Math.max(best, cardStats(card).power), 0);
                 const biggest = event.card.creature && event.card.power > 0 && event.card.power >= threat;
                 return {
-                    detail: biggest ? formatText(text.detailRemoval, values) : event.to === 'exile' ? text.detailExiled : null,
+                    detail: biggest ? text.format(text.detailRemoval, values) : event.to === 'exile' ? text.detailExiled : null,
                     text: say(event.to === 'exile' ? text.removedExile : text.removed, text.removedTerse, values),
                 };
             }
-            if (event.combat) return { detail: null, text: formatText(text.diesInCombat, values) };
+            if (event.combat) return { detail: null, text: text.format(text.diesInCombat, values) };
             if (!event.card.creature) return null;
             const template = event.to === 'exile' ? text.exiled : event.to === 'hand' ? text.bounced : text.dies;
-            return { detail: null, text: formatText(template, values) };
+            return { detail: null, text: text.format(template, values) };
         }
         case 'attack': {
             const attackers = listNames(event.attackers.map(card => card.name), text.and);
@@ -170,10 +169,10 @@ export function narrateEvents(previous, next, events, { context = null, highligh
             const detailValues = { count: estimate.blockers, defender: name(event.defenderId), life: after };
             let detail = null;
             if (event.defenderId) {
-                if (estimate.life > 0 && estimate.damage >= estimate.life) detail = formatText(text.detailLethal, detailValues);
-                else if (estimate.blockers === 0) detail = formatText(text.detailNoBlocker, detailValues);
-                else if (estimate.blockers === 1) detail = formatText(text.detailOneBlocker, detailValues);
-                else detail = formatText(text.detailBlockers, detailValues);
+                if (estimate.life > 0 && estimate.damage >= estimate.life) detail = text.format(text.detailLethal, detailValues);
+                else if (estimate.blockers === 0) detail = text.format(text.detailNoBlocker, detailValues);
+                else if (estimate.blockers === 1) detail = text.format(text.detailOneBlocker, detailValues);
+                else detail = text.format(text.detailBlockers, detailValues);
             }
             return {
                 cardName: event.attackers[0]?.name ?? '',
@@ -189,7 +188,7 @@ export function narrateEvents(previous, next, events, { context = null, highligh
                 detail: null,
                 imageUrl: event.blocker.imageUrl,
                 ref: event.blocker.id,
-                text: formatText(text.blocks, { attacker: event.attacker.name, blocker: event.blocker.name }),
+                text: text.format(text.blocks, { attacker: event.attacker.name, blocker: event.blocker.name }),
             };
         case 'life': {
             const values = {
@@ -201,7 +200,7 @@ export function narrateEvents(previous, next, events, { context = null, highligh
             const facing = Math.round(incomingPower(next, event.playerId));
             const detail = event.delta > 0
                 ? text.detailGain
-                : event.to > 0 && facing >= event.to ? formatText(text.detailLifeLow, { ...values, power: facing }) : null;
+                : event.to > 0 && facing >= event.to ? text.format(text.detailLifeLow, { ...values, power: facing }) : null;
             const source = event.by?.name ?? '';
             const full = event.delta > 0 ? text.gains : event.combat ? text.combatDamage : source ? text.lossFrom : text.loses;
             return {
@@ -216,9 +215,9 @@ export function narrateEvents(previous, next, events, { context = null, highligh
             const left = players(next).filter(player => !player.hasLost && !player.raw?.hasLost && Number(player.life) > 0).length;
             return {
                 cardName: '',
-                detail: duel ? null : formatText(text.detailPlayersLeft, { count: left }),
+                detail: duel ? null : text.format(text.detailPlayersLeft, { count: left }),
                 imageUrl: '',
-                text: formatText(text.eliminated, { player: name(event.playerId) }),
+                text: text.format(text.eliminated, { player: name(event.playerId) }),
             };
         }
         case 'gameOver':
@@ -227,7 +226,7 @@ export function narrateEvents(previous, next, events, { context = null, highligh
                 detail: null,
                 imageUrl: '',
                 ref: 'end',
-                text: event.winnerId ? formatText(text.wins, { player: name(event.winnerId) }) : text.drawGame,
+                text: event.winnerId ? text.format(text.wins, { player: name(event.winnerId) }) : text.drawGame,
             };
         default:
             return null;

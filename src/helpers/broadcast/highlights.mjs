@@ -4,7 +4,6 @@ import {
     broadcastLabels,
     clamp01,
     creatures,
-    formatText,
     isTapped,
     playerById,
     playerName,
@@ -83,8 +82,8 @@ export function transitionHighlights(previous, next, events, { context = null, l
             targetCardName: target.name,
             targetPlayerId: target.playerId,
             text: share > 0
-                ? formatText(text.highlightLineCut, { deck: deck(target.playerId), share: percent(share) })
-                : formatText(text.highlightLineCutPlain, { deck: deck(target.playerId), plan: plan.label ?? '' }),
+                ? text.format(text.highlightLineCut, { deck: deck(target.playerId), share: percent(share) })
+                : text.format(text.highlightLineCutPlain, { deck: deck(target.playerId), plan: plan.label ?? '' }),
         }));
         return true;
     };
@@ -103,7 +102,7 @@ export function transitionHighlights(previous, next, events, { context = null, l
                 playerId: event.playerId,
                 rank: key.rank,
                 reason: key.reason,
-                text: formatText(text.highlightKeyCard, { card: event.card.name, deck: deck(event.playerId) }),
+                text: text.format(text.highlightKeyCard, { card: event.card.name, deck: deck(event.playerId) }),
             }));
         } else if (event.type === 'counter') {
             cut(eventIndex, { ...event.source, playerId: event.playerId }, event.target);
@@ -121,7 +120,7 @@ export function transitionHighlights(previous, next, events, { context = null, l
                 eventIndex,
                 imageUrl: blocker.imageUrl ?? '',
                 playerId: blockerPlayer?.id ?? null,
-                text: formatText(text.highlightBigBlock, { attacker: event.card.name, blocker: blocker.name ?? '' }),
+                text: text.format(text.highlightBigBlock, { attacker: event.card.name, blocker: blocker.name ?? '' }),
             }));
         } else if (event.type === 'attack' && event.defenderId) {
             const estimate = approximateUnblockedDamage(next, event);
@@ -137,7 +136,7 @@ export function transitionHighlights(previous, next, events, { context = null, l
                 imageUrl: lead?.imageUrl ?? '',
                 playerId: event.playerId,
                 targetPlayerId: event.defenderId,
-                text: formatText(text.highlightLethal, { player: name(event.defenderId) }),
+                text: text.format(text.highlightLethal, { player: name(event.defenderId) }),
             }));
         } else if (event.type === 'life' && !outIds.has(event.playerId) && !gameOver) {
             const loss = -event.delta;
@@ -147,7 +146,7 @@ export function transitionHighlights(previous, next, events, { context = null, l
                     ...momentum,
                     eventIndex,
                     playerId: event.playerId,
-                    text: formatText(text.highlightLifeSwing, { amount: loss, before: event.from, player: name(event.playerId) }),
+                    text: text.format(text.highlightLifeSwing, { amount: loss, before: event.from, player: name(event.playerId) }),
                 }));
             }
         } else if (event.type === 'eliminated' && multiplayer && !gameOver) {
@@ -155,14 +154,14 @@ export function transitionHighlights(previous, next, events, { context = null, l
                 ...momentum,
                 eventIndex,
                 playerId: event.playerId,
-                text: formatText(text.highlightElimination, { player: name(event.playerId) }),
+                text: text.format(text.highlightElimination, { player: name(event.playerId) }),
             }));
         } else if (event.type === 'gameOver') {
             results.push(make('gameWon', 0.95, {
                 ...momentum,
                 eventIndex,
                 playerId: event.winnerId,
-                text: event.winnerId ? formatText(text.highlightGameWon, { player: name(event.winnerId) }) : text.drawGame,
+                text: event.winnerId ? text.format(text.highlightGameWon, { player: name(event.winnerId) }) : text.drawGame,
             }));
         }
     });

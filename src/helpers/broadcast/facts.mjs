@@ -167,11 +167,19 @@ export function startingLife(scene) {
 const resolvedLabels = new WeakMap();
 let defaultBroadcastLabels = null;
 
-/** Labels of the broadcast group: host overrides (whole labels or the group) over the defaults. */
+function withFormat(resolved) {
+    const locale = resolved.locale || 'fr';
+    return Object.assign(resolved, { format: (template, values) => formatText(template, values, locale) });
+}
+
+/**
+ * Labels of the broadcast group: host overrides (whole labels or the group)
+ * over the defaults, plus `format(template, values)` in the labels' locale.
+ */
 export function broadcastLabels(labels) {
     const group = labels?.broadcast ?? labels ?? null;
     if (!group || typeof group !== 'object') {
-        defaultBroadcastLabels ??= { ...defaultPixiLabels.broadcast };
+        defaultBroadcastLabels ??= withFormat({ ...defaultPixiLabels.broadcast });
         return defaultBroadcastLabels;
     }
     const cached = resolvedLabels.get(group);
@@ -180,14 +188,47 @@ export function broadcastLabels(labels) {
     for (const [key, fallback] of Object.entries(defaultPixiLabels.broadcast)) {
         resolved[key] = typeof group[key] === 'string' ? group[key] : fallback;
     }
+    withFormat(resolved);
     resolvedLabels.set(group, resolved);
     return resolved;
 }
 
-export function formatText(template, values = {}) {
-    return String(template ?? '').replace(/\{(\w+)\}/gu, (match, key) => {
-        return values[key] === undefined || values[key] === null ? match : String(values[key]);
-    });
+const pluralRules = new Map();
+
+/** Plural category of a count in a locale ('one', 'other'...); French counts 0 and 1 as singular. */
+export function pluralCategory(count, locale = 'fr') {
+    let rules = pluralRules.get(locale);
+    if (!rules) {
+        try {
+            rules = new Intl.PluralRules(locale);
+        } catch {
+            rules = new Intl.PluralRules('fr');
+        }
+        pluralRules.set(locale, rules);
+    }
+    return rules.select(Number(count));
+}
+
+/** French elision: "d’" before a vowel, "de " otherwise (a mute h is not guessed). */
+export function frenchDe(word) {
+    return /^[aeiouyàâäéèêëîïôöùûüœæ]/iu.test(String(word ?? '').trim()) ? 'd’' : 'de ';
+}
+
+/**
+ * Fills a template. Besides `{key}`, two forms keep captions grammatical:
+ * - `{key|one|other}`: the word matching the count in `key`, by the locale's
+ *   plural rules ("{count} {count|créature|créatures}");
+ * - `{de:key}`: French "de X", or "d’X" before a vowel ("la main {de:player}").
+ */
+export function formatText(template, values = {}, locale = 'fr') {
+    const has = key => values[key] !== undefined && values[key] !== null;
+    return String(template ?? '')
+        .replace(/\{(\w+)\|([^|{}]*)\|([^{}]*)\}/gu, (match, key, one, other) => {
+            if (!has(key)) return match;
+            return pluralCategory(values[key], locale) === 'one' ? one : other;
+        })
+        .replace(/\{de:(\w+)\}/gu, (match, key) => (has(key) ? `${frenchDe(values[key])}${values[key]}` : match))
+        .replace(/\{(\w+)\}/gu, (match, key) => (has(key) ? String(values[key]) : match));
 }
 
 /** "A", "A and B", "A, B and C"; repeated names become "Human ×2". */

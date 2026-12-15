@@ -10,6 +10,7 @@ import {
     resolveBroadcastSettings,
     smoothMomentum,
 } from '../../index.mjs';
+import { formatText, frenchDe, pluralCategory } from './facts.mjs';
 import { createTable, duelContext as context, fourPlayerScenes, longGame, scriptedDuel } from './__fixtures__/scenes.mjs';
 
 const sum = values => Object.values(values).reduce((total, value) => total + value, 0);
@@ -115,7 +116,7 @@ describe('narrateTransition', () => {
         table.give('ana', 'Lightning Bolt');
         table.cast('ana', 'Lightning Bolt', ['eli']).resolve(t => t.setLife('eli', 17));
         const entries = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
-        expect(entries.map(entry => entry.text)).toEqual(['Lightning Bolt inflige 3 à Eli, qui tombe à 17.']);
+        expect(entries.map(entry => entry.text)).toEqual(['Lightning Bolt inflige 3 blessures à Eli, qui tombe à 17.']);
     });
 
     test('host labels translate every template', () => {
@@ -313,7 +314,7 @@ describe('createBroadcastDirector', () => {
         const lines = frames.flatMap((scene, frame) => director.cuesAt(frame).filter(cue => cue.kind === 'caster'));
         expect(lines.some(line => line.role === 'playByPlay')).toBe(true);
         expect(lines.some(line => line.role === 'color')).toBe(true);
-        expect(lines.map(line => line.text)).toContain('Surveillez Swords to Plowshares dans la main de Eli.');
+        expect(lines.map(line => line.text)).toContain('Surveillez Swords to Plowshares dans la main d’Eli.');
         frames.forEach((scene, frame) => {
             const roles = director.cuesAt(frame).filter(cue => cue.kind === 'caster').map(cue => cue.role);
             expect(['', 'playByPlay', 'color', 'playByPlay,color']).toContain(roles.join(','));
@@ -412,5 +413,56 @@ describe('broadcast settings', () => {
         const settings = resolveBroadcastSettings({ format: '9:16', intro: 0, level: 'expert', preset: 'broadcast', timelapseRate: 9 });
         expect(settings).toMatchObject({ format: '9:16', intro: false, level: 'expert', preset: 'broadcast', timelapseRate: 4 });
         expect(resolveBroadcastSettings(settings)).toEqual(settings);
+    });
+});
+
+describe('grammar in templates', () => {
+    test('plural forms follow the locale: French counts 0 and 1 as singular', () => {
+        const template = '{count} {count|créature|créatures}';
+        expect([0, 1, 2, 7].map(count => formatText(template, { count }))).toEqual(['0 créature', '1 créature', '2 créatures', '7 créatures']);
+        const english = '{count} {count|creature|creatures}';
+        expect([0, 1, 2].map(count => formatText(english, { count }, 'en'))).toEqual(['0 creatures', '1 creature', '2 creatures']);
+        expect(pluralCategory(1.5, 'fr')).toBe('one');
+        expect(pluralCategory(1, 'no-such-locale-xx')).toBe('one');
+        expect(formatText('{count|a|b}', {})).toBe('{count|a|b}');
+    });
+
+    test('French elision: "d’" before a vowel, "de" otherwise', () => {
+        expect(['Eli', 'Ana', 'Élodie', 'Boros', 'Yann', 'Hugo'].map(frenchDe)).toEqual(['d’', 'd’', 'd’', 'de ', 'd’', 'de ']);
+        expect(formatText('la main {de:player}', { player: 'Eli' })).toBe('la main d’Eli');
+        expect(formatText('les victoires {de:deck}', { deck: 'Boros' })).toBe('les victoires de Boros');
+    });
+
+    test('count-bearing captions are grammatical for 1 and many', () => {
+        const table = duelTable();
+        table.give('eli', 'Murktide Regent');
+        table.cast('eli', 'Murktide Regent').resolve();
+        table.setLife('ana', 6);
+        table.snap();
+        table.give('ana', 'Lightning Bolt');
+        table.cast('ana', 'Lightning Bolt', ['eli']).resolve(t => t.setLife('eli', 19));
+        const loss = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context })[0];
+        expect(loss.text).toBe('Lightning Bolt inflige 1 blessure à Eli, qui tombe à 19.');
+        const board = duelTable();
+        board.give('eli', 'Murktide Regent');
+        board.cast('eli', 'Murktide Regent').resolve();
+        const explanation = explainMomentum(board.frames.at(-1), context);
+        expect(explanation.text).toBe('Esper mène : 1 créature contre 0, plan « Murktide clock » à 1/1.');
+        const english = { explainLead: '{deck} leads: {reasons}.', locale: 'en', reasonBoard: '{count} {count|creature|creatures} against {other}' };
+        expect(explainMomentum(board.frames.at(-1), null, { labels: english }).text).toBe('Eli leads: 1 creature against 0.');
+    });
+
+    test('no French default caption shows a singular count with a plural noun, or "de" before a vowel', () => {
+        const { frames } = scriptedDuel();
+        const director = createBroadcastDirector({ context, mode: 'replay', settings: 'broadcast' });
+        director.setScenes(frames);
+        const texts = frames.flatMap((scene, frame) => [
+            ...director.narrationAt(frame).flatMap(entry => [entry.text, entry.detail ?? '']),
+            ...director.cuesAt(frame).map(cue => cue.text ?? ''),
+            director.momentumAt(frame).text,
+        ]).join('\n');
+        expect(texts).not.toMatch(/\b[01] (cartes|créatures|terrains|points|blessures|joueurs|bloqueurs)\b/u);
+        expect(texts).not.toMatch(/\bde [AEIOUYÉaeiouyé]/u);
+        expect(texts).toContain('1 terrain pour');
     });
 });

@@ -6,7 +6,6 @@ import {
     broadcastLabels,
     cardStats,
     creatures,
-    formatText,
     handCount,
     isCreature,
     isEliminated,
@@ -146,7 +145,7 @@ export function explainMomentum(scene, context = null, { labels } = {}) {
         reasons.push({ kind: 'lethal', text: text.reasonLethal, weight: 3 });
     }
     if (otherLife > 0 && otherLife <= 7 && lead.life > otherLife) {
-        reasons.push({ kind: 'lowLife', text: formatText(text.reasonLowLife, { life: otherLife, player: deckLabel(context, scene, otherId) }), weight: 2.5 });
+        reasons.push({ kind: 'lowLife', text: text.format(text.reasonLowLife, { life: otherLife, player: deckLabel(context, scene, otherId) }), weight: 2.5 });
     }
     const ownCreatures = creatures(leader).length;
     const otherCreatures = creatures(other).length;
@@ -154,7 +153,7 @@ export function explainMomentum(scene, context = null, { labels } = {}) {
     if (ownCreatures > otherCreatures || powerGap >= 3) {
         reasons.push({
             kind: 'board',
-            text: formatText(text.reasonBoard, { count: ownCreatures, other: otherCreatures }),
+            text: text.format(text.reasonBoard, { count: ownCreatures, other: otherCreatures }),
             weight: 1 + Math.max(0, powerGap) / 5,
         });
     }
@@ -164,15 +163,15 @@ export function explainMomentum(scene, context = null, { labels } = {}) {
     if (plan && plan.found / plan.total >= 0.5) {
         reasons.push({
             kind: 'plan',
-            text: formatText(text.reasonPlan, { found: plan.found, plan: plan.plan.label ?? '', total: plan.total }),
+            text: text.format(text.reasonPlan, { found: plan.found, plan: plan.plan.label ?? '', total: plan.total }),
             weight: 1.2 + planShare(plan.plan),
         });
     }
     if ((lead.hand ?? 0) - (trail.hand ?? 0) >= 2) {
-        reasons.push({ kind: 'cards', text: formatText(text.reasonCards, { count: lead.hand, other: trail.hand }), weight: 0.8 });
+        reasons.push({ kind: 'cards', text: text.format(text.reasonCards, { count: lead.hand, other: trail.hand }), weight: 0.8 });
     }
     if ((lead.life ?? 0) - (trail.life ?? 0) >= 6 && !reasons.some(reason => reason.kind === 'lowLife')) {
-        reasons.push({ kind: 'life', text: formatText(text.reasonLife, { life: lead.life, other: trail.life }), weight: 0.7 });
+        reasons.push({ kind: 'life', text: text.format(text.reasonLife, { life: lead.life, other: trail.life }), weight: 0.7 });
     }
     const top = reasons.sort((left, right) => right.weight - left.weight).slice(0, 2);
     const deck = deckLabel(context, scene, leaderId);
@@ -181,7 +180,7 @@ export function explainMomentum(scene, context = null, { labels } = {}) {
         leaderId,
         reasons: top.map(({ kind, text: reason }) => ({ kind, text: reason })),
         text: top.length
-            ? formatText(text.explainLead, { deck, reasons: top.map(reason => reason.text).join(', ') })
-            : formatText(text.explainLeadPlain, { deck }),
+            ? text.format(text.explainLead, { deck, reasons: top.map(reason => reason.text).join(', ') })
+            : text.format(text.explainLeadPlain, { deck }),
     };
 }

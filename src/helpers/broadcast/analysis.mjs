@@ -5,7 +5,6 @@ import {
     alivePlayers,
     broadcastLabels,
     clamp01,
-    formatText,
     nameKey,
     percent,
     playerName,
@@ -140,7 +139,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
                 momentumBefore: { ...raw, [entry.playerId]: entry.at },
                 playerId: entry.playerId,
                 score: clamp01(0.55 + gain),
-                text: formatText(text.highlightTopdeck, { card: entry.card.name, player: playerName(scene, entry.playerId) }),
+                text: text.format(text.highlightTopdeck, { card: entry.card.name, player: playerName(scene, entry.playerId) }),
             });
             return false;
         });
@@ -164,7 +163,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
                 momentumBefore: smoothedBefore ?? smoothed,
                 playerId: id,
                 score: 0.75,
-                text: formatText(text.highlightComeback, { from: percent(from), player: playerName(scene, id), to: percent(value) }),
+                text: text.format(text.highlightComeback, { from: percent(from), player: playerName(scene, id), to: percent(value) }),
             });
         }
     }
@@ -220,7 +219,7 @@ export function cardOfTheMatch(frames, highlights, context, labels) {
         name: best.cardName,
         playerId: winnerId,
         reason: Math.abs(to - from) >= 0.05
-            ? formatText(text.cardOfTheMatchReason, { from: percent(from), player: deckLabel(context, scene, winnerId), to: percent(to) })
+            ? text.format(text.cardOfTheMatchReason, { from: percent(from), player: deckLabel(context, scene, winnerId), to: percent(to) })
             : best.text,
     };
 }
