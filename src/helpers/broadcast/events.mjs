@@ -4,6 +4,7 @@ import {
     cardImage,
     cardName,
     cardStats,
+    gameOverState,
     handCards,
     isCreature,
     isEliminated,
@@ -281,8 +282,10 @@ export function transitionEvents(previous, next) {
     for (const player of players(next)) {
         if (isEliminated(player) && !wasOut.has(player.id)) events.push({ playerId: player.id, type: 'eliminated' });
     }
-    if (next.outcome && !previous.outcome) {
-        events.push({ playerId: next.outcome.winnerId ?? null, type: 'gameOver', winnerId: next.outcome.winnerId ?? null });
+    // The end: the host's outcome, or one player left standing (whichever comes first).
+    const over = gameOverState(next);
+    if (over.final && !gameOverState(previous).final) {
+        events.push({ playerId: over.winnerId, type: 'gameOver', winnerId: over.winnerId });
     }
     return events;
 }

@@ -1,6 +1,6 @@
 import { coldOpenHighlight, createGameAnalyzer, summarizeFrames } from './analysis.mjs';
-import { broadcastLabels, nameKey, playerName, players, visibleHand } from './facts.mjs';
-import { explainMomentum } from './momentum.mjs';
+import { broadcastLabels, gameOverState, nameKey, playerName, players, visibleHand } from './facts.mjs';
+import { broadcastWinBar, explainMomentum } from './momentum.mjs';
 import { narrateEvents } from './narration.mjs';
 import { resolveBroadcastSettings } from './presets.mjs';
 
@@ -17,9 +17,10 @@ import { resolveBroadcastSettings } from './presets.mjs';
  *
  * Every decision about frame f reads frames up to f + bufferFrames and no
  * further, in both modes, so a replay and a delayed live stream of the same
- * frames get the same cues. The two exceptions need the whole game: the
- * replay cold open (live: only a highlight already in the first buffer) and
- * the outro (live: once the final frame is in).
+ * frames get the same cues. The exceptions: the cold open needs the whole
+ * game, so it is replay only (then the intro moves to frame 1; live puts it
+ * on the first frame seen), and the outro needs the end (live: once the
+ * final frame is in).
  */
 
 /**
@@ -80,6 +81,21 @@ const TAG_BY_KIND = Object.freeze({
 /** Kinds a caster can see coming from a card already in hand. */
 const ANTICIPATED = new Set(['keyCard', 'lineCut', 'topdeck', 'bigBlock']);
 
+/** A caster line sharing this share of its words with the last lower third is dropped. */
+export const CASTER_OVERLAP_MAX = 0.5;
+/** Caster lines held back by a lower third are still said up to this many frames later. */
+const CASTER_STALE_FRAMES = 4;
+
+const words = value => String(value ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Share of the words of `line` that `other` also has (0..1). */
+export function wordOverlap(line, other) {
+    const own = [...new Set(words(line))];
+    if (!own.length) return 0;
+    const theirs = new Set(words(other));
+    return own.filter(word => theirs.has(word)).length / own.length;
+}
+
 export function tensionBand(level) {
     if (level >= 0.75) return 'climax';
     if (level >= 0.4) return 'tension';
@@ -104,27 +120,31 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
         rates = [];
         cues = [];
         starts = [0];
-        memory = { announced: new Set(), band: null, lastStinger: null, leader: null };
+        memory = { announced: new Set(), band: null, lastLowerThird: '', lastStinger: null, leader: null, lowerThirdUntil: -Infinity, coldOpen: null, pending: null };
     }
     reset();
 
     const frames = () => analyzer.frames;
-    const finished = () => !live || Boolean(frames().at(-1)?.scene?.outcome);
+    const finished = () => !live || Boolean(frames().at(-1)?.final);
     const readyFrame = () => (finished() ? frames().length - 1 : frames().length - 1 - horizon);
     const windowEnd = frame => Math.min(frame + horizon, frames().length - 1);
 
+    // Time-lapse: quiet runs at `timelapseRate`; other frames without a
+    // highlight at `activeRate` (1, Short 2: a clip also trims the action);
+    // a highlight and its lead-in always at 1.
     function computeRate(frame) {
         const record = frames()[frame];
-        if (!resolved.timelapse || !record?.quiet) return 1;
+        if (!resolved.timelapse || !record || record.highlights.length) return 1;
         const end = windowEnd(frame);
         const leadIn = Math.min(resolved.leadInFrames, horizon);
         for (let index = frame + 1; index <= Math.min(end, frame + leadIn); index += 1) {
             if (frames()[index].highlights.length) return 1;
         }
+        if (!record.quiet) return resolved.activeRate;
         let run = 1;
         for (let index = frame - 1; index >= 0 && frames()[index].quiet; index -= 1) run += 1;
         for (let index = frame + 1; index <= end && frames()[index].quiet; index += 1) run += 1;
-        return run >= resolved.minDeadFrames ? resolved.timelapseRate : 1;
+        return run >= resolved.minDeadFrames ? resolved.timelapseRate : resolved.activeRate;
     }
 
     function topHighlight(record) {
@@ -132,10 +152,10 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
     }
 
     function coldOpenCue() {
-        const all = live
-            ? frames().slice(0, windowEnd(0) + 1).flatMap(frame => frame.highlights)
-            : frames().flatMap(frame => frame.highlights);
-        const best = coldOpenHighlight(all, resolved.coldOpenThreshold);
+        const best = coldOpenHighlight(frames().flatMap(frame => frame.highlights), {
+            frameCount: frames().length,
+            threshold: resolved.coldOpenThreshold,
+        });
         return best
             ? {
                 cardName: best.cardName,
@@ -143,6 +163,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
                 frame: best.frame,
                 kind: 'coldOpen',
                 playerId: best.playerId,
+                reason: best.kind,
                 tag: text[TAG_BY_KIND[best.kind]] ?? '',
                 text: best.text,
             }
@@ -159,17 +180,15 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
             level: resolved.level,
         });
         const lines = [];
-        // A comeback is a reading of the game, not an event: colour only.
-        const lead = story.find(entry => entry.highlight && entry.highlight.kind === top?.kind && entry.kind !== 'comeback') ??
-            story.find(entry => !['turnStart', 'land', 'comeback'].includes(entry.kind) && entry.text);
+        const lead = story.find(entry => !['turnStart', 'land', 'comeback'].includes(entry.kind) && entry.text);
         if (lead) lines.push({ kind: 'caster', role: 'playByPlay', text: lead.text });
-        let color = null;
-        if (top?.kind === 'gameWon') color = null;
-        else if (top && top.text !== lead?.text) color = top.text;
-        else if (lead?.detail) color = lead.detail;
+        // The colour caster only speaks to add something: a stat or a plan
+        // (a figure in the explanation), the momentum lead, or a card to watch.
+        let color = lead?.detail && /\d/u.test(lead.detail) ? lead.detail : null;
         if (!color && resolved.momentum && top?.kind !== 'gameWon') color = leaderLine(record);
-        if (!color && record.turnChanged) color = anticipation(frame, record);
+        if (!color) color = anticipation(frame, record);
         if (color) lines.push({ kind: 'caster', role: 'color', text: color });
+        // One channel per fact: nothing the last lower third already said.
         return lines;
     }
 
@@ -203,15 +222,25 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
         const record = frames()[frame];
         const rate = rates[frame];
         const out = [];
+        // Replay: cold open on frame 0, then the intro on the next frame, which
+        // the stage plays once the cold open's hold is over: never both at
+        // once. Live (possibly joined mid-game): no cold open, the intro on the
+        // first frame the director sees, whatever its turn.
         if (frame === 0) {
-            const cold = resolved.coldOpen ? coldOpenCue() : null;
-            if (cold) out.push(cold);
-            if (resolved.intro) out.push({ kind: 'intro' });
+            memory.coldOpen = resolved.coldOpen && !live && frames().length > 1 ? coldOpenCue() : null;
+            if (memory.coldOpen) out.push(memory.coldOpen);
+            else if (resolved.intro) out.push({ kind: 'intro' });
+        } else if (frame === 1 && memory.coldOpen && resolved.intro) {
+            out.push({ kind: 'intro' });
         }
         const top = topHighlight(record);
         const notable = top && top.score >= resolved.lowerThirdThreshold ? top : null;
-        // One lower third at a time: a highlight takes the turn's place.
-        if (record.turnChanged && resolved.lowerThirds && record.turn && !notable) {
+        // One lower third at a time: a highlight takes the turn's place, and
+        // the turn card is the weakest one: it gives way to a lower third
+        // still on screen and to caster lines waiting for the band.
+        const bandBusy = starts[frame] < memory.lowerThirdUntil ||
+            (memory.pending && frame - memory.pending.frame <= CASTER_STALE_FRAMES);
+        if (record.turnChanged && resolved.lowerThirds && record.turn && !notable && !bandBusy) {
             const active = record.activePlayerId;
             out.push(lowerThird(
                 active,
@@ -239,7 +268,24 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
             }
             if (resolved.music) out.push({ cue: SOUND_BY_KIND[notable.kind] ?? 'highlight', kind: 'sound' });
         }
-        out.push(...casterLines(frame, record, rate, notable));
+        // The bottom band holds a lower third or the casters, never both.
+        // Lines written while a lower third holds wait for it to leave, and
+        // are dropped once stale (CASTER_STALE_FRAMES).
+        const third = out.find(cue => cue.kind === 'lowerThird');
+        if (third) {
+            memory.lowerThirdUntil = starts[frame] + third.durationMs;
+            memory.lastLowerThird = `${third.tag} ${third.text}`;
+        }
+        const fresh = third ? [] : casterLines(frame, record, rate, notable);
+        if (third || starts[frame] < memory.lowerThirdUntil) {
+            if (fresh.length) memory.pending = { frame, lines: fresh };
+        } else {
+            const waiting = memory.pending && frame - memory.pending.frame <= CASTER_STALE_FRAMES ? memory.pending.lines : [];
+            memory.pending = null;
+            const lines = (fresh.length ? fresh : waiting)
+                .filter(line => wordOverlap(line.text, memory.lastLowerThird) < CASTER_OVERLAP_MAX);
+            out.push(...lines);
+        }
         if (resolved.music) {
             const band = tensionBand(record.tension);
             if (band !== memory.band) {
@@ -247,7 +293,9 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
                 out.push({ kind: 'tension', level: record.tension });
             }
         }
-        if (resolved.outro && frame === frames().length - 1 && record.scene?.outcome && finished()) {
+        // The outro opens on the first frame of the end: the host's outcome,
+        // or one player left standing (the others lost or are at 0 life).
+        if (resolved.outro && record.final && !frames()[frame - 1]?.final) {
             out.push({ kind: 'outro', summary: outroSummary(record) });
         }
         return out;
@@ -255,9 +303,10 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
 
     function outroSummary(record) {
         const analysis = summarizeFrames(frames(), context, resolved, labels);
-        const winnerId = record.scene.outcome.winnerId ?? null;
+        const winnerId = gameOverState(record.scene).winnerId;
         return {
             cardOfTheMatch: analysis.cardOfTheMatch,
+            markers: analysis.markers,
             momentum: analysis.momentum,
             text: winnerId
                 ? text.format(text.outro, { player: playerName(record.scene, winnerId), turn: record.turn })
@@ -293,7 +342,8 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
             const record = frames()[frame];
             if (!record) return null;
             const explanation = explainMomentum(record.scene, context, { labels });
-            return { byPlayer: record.momentum, leaderId: explanation.leaderId, source: 'estimate', text: explanation.text };
+            const bar = broadcastWinBar(record.scene, context, record.momentum);
+            return { byPlayer: bar.byPlayer, final: bar.final, leaderId: explanation.leaderId, source: 'estimate', text: explanation.text };
         },
         /** The story rail of a frame: the narration of the transition into it. */
         narrationAt(frame) {

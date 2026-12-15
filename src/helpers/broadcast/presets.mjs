@@ -11,6 +11,8 @@ export const BROADCAST_SETTING_KEYS = Object.freeze([
 ]);
 
 const TUNING = Object.freeze({
+    // Playback rate of frames that are neither quiet nor near a highlight.
+    activeRate: 1,
     // Live delay: 8 s of frames at the default frame duration.
     bufferMs: 8000,
     // Playback time of one frame at rate 1.
@@ -26,8 +28,8 @@ const TUNING = Object.freeze({
     stingerThreshold: 0.7,
     // Time-lapse rate (2 to 4).
     timelapseRate: 3,
-    // Score from which a highlight can be the cold open.
-    coldOpenThreshold: 0.5,
+    // Score from which a highlight can be the cold open (critique 2).
+    coldOpenThreshold: 0.6,
 });
 
 const OFF = Object.fromEntries(BROADCAST_SETTING_KEYS.map(key => [key, false]));
@@ -66,6 +68,7 @@ export const BROADCAST_PRESETS = Object.freeze({
         stingers: true,
         timelapse: true,
         ...TUNING,
+        activeRate: 2,
         leadInFrames: 2,
         minDeadFrames: 2,
         stingerSpacingMs: 8000,
@@ -90,6 +93,7 @@ export function resolveBroadcastSettings(input = 'spectator') {
         else if (key in TUNING && Number.isFinite(Number(entry))) settings[key] = Number(entry);
     }
     settings.timelapseRate = Math.min(4, Math.max(2, settings.timelapseRate));
+    settings.activeRate = Math.min(settings.timelapseRate, Math.max(1, settings.activeRate));
     settings.preset = BROADCAST_PRESETS[value.preset] ? value.preset : 'spectator';
     return settings;
 }

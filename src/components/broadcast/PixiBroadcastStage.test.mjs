@@ -32,16 +32,20 @@ describe('PixiBroadcastStage', () => {
         expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(all[2]);
     });
 
-    test('replay broadcast: frame 0 carries the intro and asks the host to hold', async () => {
+    test('replay broadcast: frame 0 carries the cold open, frame 1 the intro, each asking the host to hold', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
         await nextTick();
         const layer = wrapper.findComponent(BroadcastLayerStub);
         expect(layer.exists()).toBe(true);
         const kinds = layer.props('cues').map(cue => cue.kind);
-        expect(kinds).toContain('intro');
-        expect(wrapper.emitted('hold')?.length).toBeGreaterThan(0);
+        expect(kinds).toContain('coldOpen');
+        expect(kinds).not.toContain('intro');
+        expect(wrapper.emitted('hold')?.length).toBe(1);
         expect(layer.props('analysis')).toBeTruthy();
+        await wrapper.setProps({ frameIndex: 1 });
+        expect(layer.props('cues').map(cue => cue.kind)).toContain('intro');
+        expect(wrapper.emitted('hold').length).toBe(2);
     });
 
     test('replay: the director rate for the shown frame goes to the host, and sound cues are emitted, not shown', async () => {
@@ -64,14 +68,14 @@ describe('PixiBroadcastStage', () => {
         expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(rich);
     });
 
-    test('replay: a match context arriving late still plays the first frame intro and hold', async () => {
+    test('replay: a match context arriving late still plays the opening shot and hold', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: null, scenes: all, settings: 'broadcast' });
         await nextTick();
         const holdsBefore = wrapper.emitted('hold')?.length ?? 0;
         await wrapper.setProps({ matchContext: duelContext });
         const kinds = wrapper.findComponent(BroadcastLayerStub).props('cues').map(cue => cue.kind);
-        expect(kinds).toContain('intro');
+        expect(kinds).toContain('coldOpen');
         expect(wrapper.emitted('hold').length).toBeGreaterThan(holdsBefore);
     });
 
