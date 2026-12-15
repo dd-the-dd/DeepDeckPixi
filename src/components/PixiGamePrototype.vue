@@ -626,7 +626,7 @@
         :title="stackFocus.detail || stackFocus.name"
         @click="handleStackClick(stackFocus)"
       >
-        <img :src="domImageUrl(stackFocus.imageUrl || magicCardBackUrl)" :alt="stackFocus.name">
+        <PixiCardArt :src="domImageUrl(stackFocus.imageUrl || magicCardBackUrl)" :name="stackFocus.name" :type-line="stackFocus.typeLine || stackKindLabel(stackFocus)" :mana-cost="stackFocus.manaCost || ''" />
         <em v-if="stackFocus.count > 1" class="pixi-stack-count">×{{ stackFocus.count }}</em>
         <span class="pixi-stack-showcase-caption">
           <strong>{{ stackFocus.name }}</strong>
@@ -644,7 +644,7 @@
           @mouseenter="stackFocusId = item.id"
           @mouseleave="stackFocusId = null"
         >
-          <img :src="domImageUrl(item.imageUrl || magicCardBackUrl)" :alt="item.name">
+          <PixiCardArt :src="domImageUrl(item.imageUrl || magicCardBackUrl)" :name="item.name" />
         </button>
         <span v-if="stackShowcase.hidden" class="pixi-stack-showcase-more">+{{ stackShowcase.hidden }}</span>
       </div>
@@ -813,7 +813,14 @@
           :class="{ newest: card === castNewest, fresh: card.isNew }"
           :style="{ '--glow': seatGlow(card.caster?.id, card.side), '--cast-size': card === castNewest ? castShow.size : castShow.olderSize }"
         >
-          <img class="pixi-cast-art" :src="domImageUrl(card.imageUrl || magicCardBackUrl)" alt="">
+          <PixiCardArt
+            class="pixi-cast-art"
+            :src="domImageUrl(card.imageUrl || magicCardBackUrl)"
+            :name="card.name"
+            :type-line="card.typeLine || stackKindLabel(card)"
+            :mana-cost="card.manaCost || ''"
+            :color="seatGlow(card.caster?.id, card.side)"
+          />
           <span v-if="card.caster" class="pixi-cast-caster">
             <i class="pixi-cast-portrait" :style="casterPortraitStyle(card.caster)">{{ casterAvatarUrl(card.caster) ? '' : playerInitial(card.caster) }}</i>
             <b>{{ card.caster.name }}</b>
@@ -822,12 +829,12 @@
         <span v-if="castShow.hidden" class="pixi-cast-more">+{{ castShow.hidden }}</span>
         <template v-if="castNewest?.target">
           <span class="pixi-cast-arrow" :style="{ color: seatGlow(castNewest.caster?.id, castNewest.side) }">➜</span>
-          <img
+          <PixiCardArt
             v-if="castNewest.target.imageUrl"
             class="pixi-cast-target"
             :src="domImageUrl(castNewest.target.imageUrl)"
-            alt=""
-          >
+            :name="castNewest.target.name"
+          />
           <span v-else class="pixi-cast-target-player">{{ castNewest.target.name }}</span>
         </template>
       </div>
@@ -1072,6 +1079,7 @@ import {
 } from '../helpers/PixiTableModes.mjs';
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
+import PixiCardArt from './PixiCardArt.vue';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
@@ -4844,7 +4852,8 @@ button {
     cursor: pointer;
 }
 
-.pixi-stack-showcase img {
+.pixi-stack-showcase img,
+.pixi-stack-showcase .pixi-card-art {
     display: block;
     width: 100%;
     aspect-ratio: 63 / 88;
@@ -4854,11 +4863,11 @@ button {
 
 .pixi-stack-showcase-top { width: 100%; }
 
-.pixi-stack-showcase-top img { box-shadow: 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
-.pixi-stack-showcase-top.resolving img { box-shadow: 0 0 0 .3cqh var(--gold), 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
+.pixi-stack-showcase-top .pixi-card-art { box-shadow: 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
+.pixi-stack-showcase-top.resolving .pixi-card-art { box-shadow: 0 0 0 .3cqh var(--gold), 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
 
-.pixi-stack-showcase-top.targetable img,
-.pixi-stack-showcase-below button.targetable img {
+.pixi-stack-showcase-top.targetable .pixi-card-art,
+.pixi-stack-showcase-below button.targetable .pixi-card-art {
     box-shadow: 0 0 0 .35cqh #ff6b5a, 0 0 2cqh rgb(255 107 90 / 60%);
 }
 
@@ -4899,8 +4908,8 @@ button {
 }
 
 .pixi-stack-showcase-below button { width: 6.4cqh; }
-.pixi-stack-showcase-below img { box-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 60%); }
-.pixi-stack-showcase-below button:hover img { box-shadow: 0 0 0 .25cqh var(--gold-soft); }
+.pixi-stack-showcase-below .pixi-card-art { box-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 60%); }
+.pixi-stack-showcase-below button:hover .pixi-card-art { box-shadow: 0 0 0 .25cqh var(--gold-soft); }
 .pixi-stack-showcase-more { color: var(--muted); font-size: max(11px, 1.4cqh); font-weight: 700; }
 
 .pixi-card-preview img {

@@ -371,8 +371,10 @@ describe('Pixi game controls', () => {
         expect(top.get('img').attributes('src')).toBe('/Lightning Bolt.jpg');
         expect(top.text()).toContain('Lightning Bolt');
         expect(top.classes()).toContain('targetable');
-        expect(showcase.findAll('.pixi-stack-showcase-below img').map(img => img.attributes('alt')))
+        expect(showcase.findAll('.pixi-stack-showcase-below [role=img]').map(art => art.attributes('aria-label')))
             .toEqual(['Counterspell', 'Ponder']);
+        // Until the image loads, the card shows its designed fallback, never an empty outline.
+        expect(top.get('[data-test=card-fallback]').text()).toContain('Lightning Bolt');
         // The large card is outside the stack/log drawer, and drawn larger than its entries.
         expect(wrapper.find('.pixi-drawer .pixi-stack-showcase').exists()).toBe(false);
 
@@ -945,9 +947,10 @@ describe('view modes', () => {
         // Beside the boards, never over them.
         expect(wrapper.get('.pixi-cast-stage').classes()).toContain('pixi-cast-rail');
         const card = wrapper.get('.pixi-cast-card.newest');
-        expect(card.get('.pixi-cast-art').attributes('src')).toBe('/swords.jpg');
+        expect(card.get('.pixi-cast-art img').attributes('src')).toBe('/swords.jpg');
+        expect(card.get('.pixi-cast-art [data-test=card-fallback]').text()).toContain('Swords');
         expect(card.get('.pixi-cast-caster').text()).toBe('BBêta');
-        expect(wrapper.get('.pixi-cast-target').attributes('src')).toBe('/construct.jpg');
+        expect(wrapper.get('.pixi-cast-target img').attributes('src')).toBe('/construct.jpg');
         expect(wrapper.get('.pixi-lower-tag').text()).toBe('SORT');
         expect(wrapper.get('.pixi-lower-text').text()).toBe('Bêta lance Swords sur Construct');
         expect(wrapper.get('.pixi-game-canvas').classes()).toContain('pixi-camera-b');
@@ -956,7 +959,7 @@ describe('view modes', () => {
         await wrapper.setProps({ scene: duelScene({ stack: [swords, force], viewMode: 'spectator' }) });
         await wrapper.vm.$nextTick();
         const cards = wrapper.findAll('.pixi-cast-card');
-        expect(cards.map(entry => entry.get('.pixi-cast-art').attributes('src'))).toEqual(['/swords.jpg', '/force.jpg']);
+        expect(cards.map(entry => entry.get('.pixi-cast-art img').attributes('src'))).toEqual(['/swords.jpg', '/force.jpg']);
         expect(cards.map(entry => entry.get('.pixi-cast-caster b').text())).toEqual(['Bêta', 'Alpha']);
         expect(cards[1].classes()).toContain('newest');
         // The newest card is drawn larger than the older ones.

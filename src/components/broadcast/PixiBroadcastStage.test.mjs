@@ -23,6 +23,12 @@ function mountStage(props) {
     });
 }
 
+/** Let the brand sting run out (its minimum time; the mocked preload is instant). */
+async function passSting() {
+    await vi.advanceTimersByTimeAsync(800);
+    await nextTick();
+}
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
@@ -61,14 +67,39 @@ describe('PixiBroadcastStage', () => {
         await nextTick();
         const layer = wrapper.findComponent(BroadcastLayerStub);
         expect(layer.exists()).toBe(true);
+        // The brand sting covers the opening images' preload; the host holds meanwhile.
+        expect(wrapper.find('[data-test=brand-sting]').text()).toContain('Deep');
+        expect(layer.props('cues').map(cue => cue.kind)).not.toContain('coldOpen');
+        expect(wrapper.emitted('hold')).toEqual([[1500]]);
+        const [, , options] = images.preloadBroadcastImages.mock.calls.at(-1);
+        expect(options).toMatchObject({ deckLists: ['top'], frames: 0, timeoutMs: 1500 });
+        await passSting();
+        expect(wrapper.find('[data-test=brand-sting]').exists()).toBe(false);
         const kinds = layer.props('cues').map(cue => cue.kind);
         expect(kinds).toContain('coldOpen');
         expect(kinds).not.toContain('intro');
-        expect(wrapper.emitted('hold')?.length).toBe(1);
-        expect(layer.props('analysis')).toBeTruthy();
-        await wrapper.setProps({ frameIndex: 1 });
-        expect(layer.props('cues').map(cue => cue.kind)).toContain('intro');
         expect(wrapper.emitted('hold').length).toBe(2);
+        expect(layer.props('analysis')).toBeTruthy();
+        // The intro's images loaded in the same wait: no second sting.
+        await wrapper.setProps({ frameIndex: 1 });
+        expect(wrapper.find('[data-test=brand-sting]').exists()).toBe(false);
+        expect(layer.props('cues').map(cue => cue.kind)).toContain('intro');
+        expect(wrapper.emitted('hold').length).toBe(3);
+        // A seek back plays the cold open at once.
+        await wrapper.setProps({ frameIndex: 0 });
+        expect(wrapper.find('[data-test=brand-sting]').exists()).toBe(false);
+        expect(layer.props('cues').map(cue => cue.kind)).toContain('coldOpen');
+    });
+
+    test('replay: seeking away during the sting drops the deferred shot', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        expect(wrapper.find('[data-test=brand-sting]').exists()).toBe(true);
+        await wrapper.setProps({ frameIndex: 5 });
+        expect(wrapper.find('[data-test=brand-sting]').exists()).toBe(false);
+        await passSting();
+        expect(wrapper.findComponent(BroadcastLayerStub).props('cues').map(cue => cue.kind)).not.toContain('coldOpen');
     });
 
     test('replay: the director rate for the shown frame goes to the host, and sound cues are emitted, not shown', async () => {
@@ -97,6 +128,7 @@ describe('PixiBroadcastStage', () => {
         await nextTick();
         const holdsBefore = wrapper.emitted('hold')?.length ?? 0;
         await wrapper.setProps({ matchContext: duelContext });
+        await passSting();
         const kinds = wrapper.findComponent(BroadcastLayerStub).props('cues').map(cue => cue.kind);
         expect(kinds).toContain('coldOpen');
         expect(wrapper.emitted('hold').length).toBeGreaterThan(holdsBefore);
@@ -143,7 +175,7 @@ describe('PixiBroadcastStage', () => {
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
-        await nextTick();
+        await passSting();
         expect(wrapper.findComponent(BroadcastLayerStub).props('cues').length).toBeGreaterThan(0);
         vi.advanceTimersByTime(8000);
         vi.setSystemTime(Date.now() + 8000);

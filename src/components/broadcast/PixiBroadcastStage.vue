@@ -38,6 +38,17 @@
         :labels="labels"
         :analysis="analysis"
       />
+      <!-- Brand sting: covers the wait for the opening shots' images. -->
+      <Transition name="pixi-broadcast-sting">
+        <div v-if="sting" class="pixi-broadcast-stage__sting" role="presentation" data-test="brand-sting">
+          <div class="pixi-broadcast-stage__wordmark">
+            Deep<span>Deck</span>
+          </div>
+          <div v-if="sting.event" class="pixi-broadcast-stage__sting-event">
+            {{ sting.event }}
+          </div>
+        </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -95,6 +106,10 @@ const DEFAULT_CUE_MS = Object.freeze({
 });
 const SIGNAL_KINDS = new Set(['sound', 'tension']);
 const SHOT_KINDS = new Set(['coldOpen', 'intro']);
+/** The brand sting covering the opening images' preload: at least
+ *  STING_MIN_MS on screen, and the preload waits at most PRELOAD_TIMEOUT_MS. */
+const STING_MIN_MS = 800;
+const PRELOAD_TIMEOUT_MS = 1500;
 
 const replay = computed(() => Array.isArray(props.scenes));
 const resolved = computed(() => resolveBroadcastSettings(props.settings));
@@ -117,6 +132,12 @@ let cueSerial = 0;
 let lastFrame = -1;
 let clock = null;
 let holdUntil = 0;
+/** The sting on screen (`{ event }`) while a shot's images load, or null. */
+const sting = ref(null);
+/** The opening images were awaited once for these frames: later shots and
+ *  seeks back play at once (the images are cached by then). */
+let openingAwaited = false;
+let gateSerial = 0;
 
 /**
  * Start loading the images the opening and highlights show (deck tops,
@@ -154,8 +175,13 @@ function rebuild() {
     buildDirector();
     if (replay.value) playFrame(displayFrame.value);
 }
+// A match context that turns ready brings the decks' images: await them again.
+watch(() => props.matchContext?.status === 'ready', ready => { if (ready) openingAwaited = false; });
 watch(() => [props.matchContext, resolved.value, props.labels, props.bufferFrames, replay.value], rebuild);
-watch(() => props.scenes, () => { if (replay.value) rebuild(); });
+watch(() => props.scenes, () => {
+    openingAwaited = false;
+    if (replay.value) rebuild();
+});
 watch(() => props.scene, value => {
     const scene = toRaw(value);
     if (replay.value || !scene || scene === liveScenes.value.at(-1)) return;
@@ -269,19 +295,84 @@ function focusCamera(cue, now) {
     camera.value = { ...shot, until: now + cueDuration(cue) };
 }
 
+/**
+ * Images the opening shots show: the cold open's frame and named cards, and
+ * the decks' top three for the intro. Only those, so they load first.
+ */
+function shotPreload(cues) {
+    const frames = replay.value ? toRaw(props.scenes) ?? [] : liveScenes.value;
+    const cardNames = [];
+    const extraFrames = [];
+    for (const cue of cues) {
+        if (cue.kind !== 'coldOpen') continue;
+        if (Number.isInteger(cue.frame)) extraFrames.push(cue.frame);
+        if (cue.cardName) cardNames.push(cue.cardName);
+        for (const card of Array.isArray(cue.cards) ? cue.cards : []) if (card?.name) cardNames.push(card.name);
+        for (const item of analysis.value?.highlights ?? []) if (item.frame === cue.frame && item.cardName) cardNames.push(item.cardName);
+    }
+    return preloadBroadcastImages(props.matchContext, frames, {
+        cardNames,
+        // The intro follows the cold open: its top three load in the same wait.
+        deckLists: ['top'],
+        extraFrames,
+        frames: 0,
+        timeoutMs: PRELOAD_TIMEOUT_MS,
+    });
+}
+
+/**
+ * Replay, directed: the first cold open or intro waits for the opening images
+ * (at most PRELOAD_TIMEOUT_MS) behind the brand sting, and the host holds the
+ * frame meanwhile. Returns true when the frame's cues are deferred.
+ */
+function gateShots(frame, cues) {
+    if (!replay.value || !directed.value || openingAwaited) return false;
+    if (!cues.some(cue => SHOT_KINDS.has(cue.kind))) return false;
+    openingAwaited = true;
+    const serial = (gateSerial += 1);
+    const event = props.matchContext?.status === 'ready' ? props.matchContext.event : null;
+    sting.value = { event: event ? [event.label, event.stage].filter(Boolean).join(' · ') : '' };
+    holdUntil = Math.max(holdUntil, Date.now() + PRELOAD_TIMEOUT_MS);
+    emit('hold', PRELOAD_TIMEOUT_MS);
+    const minimum = new Promise(resolve => { setTimeout(resolve, STING_MIN_MS); });
+    Promise.all([shotPreload(cues), minimum]).then(() => {
+        if (serial !== gateSerial) return;
+        sting.value = null;
+        if (lastFrame === frame) applyCues(frame, cues);
+    });
+    return true;
+}
+
 function playFrame(frame) {
     const current = director.value;
     if (!current || frame > current.readyFrame()) return;
-    const now = Date.now();
+    if (frame !== lastFrame) {
+        // Leaving a frame cancels its pending sting.
+        gateSerial += 1;
+        sting.value = null;
+    }
     if (frame < lastFrame) activeCues.value = [];
     if (frame !== lastFrame + 1 && frame > lastFrame) {
         // A seek forward: only the target frame's cues, no replay of skipped ones.
         activeCues.value = [];
     }
     lastFrame = frame;
+    const cues = current.cuesAt(frame);
+    if (gateShots(frame, cues)) {
+        prune();
+        emit('update:playbackRate', current.playbackRateAt(frame));
+        return;
+    }
+    applyCues(frame, cues);
+}
+
+function applyCues(frame, cues) {
+    const current = director.value;
+    if (!current) return;
+    const now = Date.now();
     prune(now);
     const added = [];
-    for (const cue of current.cuesAt(frame)) {
+    for (const cue of cues) {
         if (SIGNAL_KINDS.has(cue.kind)) {
             emit('broadcast-cue', cue);
             continue;
@@ -301,6 +392,7 @@ function playFrame(frame) {
     if (added.length) activeCues.value = [...activeCues.value, ...added];
     emit('update:playbackRate', current.playbackRateAt(frame));
 }
+onBeforeUnmount(() => { gateSerial += 1; });
 
 watch(displayFrame, frame => playFrame(frame), { immediate: true });
 
@@ -338,7 +430,7 @@ function forwardCue(cue) {
     emit('broadcast-cue', cue);
 }
 
-defineExpose({ director, displayFrame });
+defineExpose({ director, displayFrame, sting });
 </script>
 
 <style scoped>
@@ -380,6 +472,43 @@ defineExpose({ director, displayFrame });
 .pixi-broadcast-stage__overlay :deep(button),
 .pixi-broadcast-stage__overlay :deep([role="dialog"]) {
     pointer-events: auto;
+}
+.pixi-broadcast-stage__sting {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.6cqh;
+    background: radial-gradient(ellipse 70% 60% at 50% 45%, #161b22 0%, #0e1116 70%), #0e1116;
+    color: #edeae3;
+    container-type: size;
+    pointer-events: none;
+}
+.pixi-broadcast-stage__wordmark {
+    font: 800 11cqh/1 "Barlow Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    animation: pixi-broadcast-sting-in 700ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.pixi-broadcast-stage__wordmark span { color: #ffe08a; }
+.pixi-broadcast-stage__sting-event {
+    color: #b9b4a9;
+    font: 700 2.6cqh/1.2 "Barlow Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+    letter-spacing: .3em;
+    text-transform: uppercase;
+    animation: pixi-broadcast-sting-in 700ms 150ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.pixi-broadcast-sting-leave-active { transition: opacity 220ms ease-in; }
+.pixi-broadcast-sting-leave-to { opacity: 0; }
+@keyframes pixi-broadcast-sting-in {
+    from { opacity: 0; transform: scale(.94); letter-spacing: .12em; }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pixi-broadcast-stage__wordmark,
+    .pixi-broadcast-stage__sting-event { animation: none; }
 }
 .pixi-broadcast-stage__scorebug {
     position: absolute;
