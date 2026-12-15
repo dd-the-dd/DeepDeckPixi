@@ -7,7 +7,7 @@
     <div class="pixi-broadcast-stage__camera" :style="cameraStyle">
       <PixiGame
         v-bind="$attrs"
-        :scene="displayScene"
+        :scene="tableScene"
         :match-context="matchContext"
         :labels="labels"
         @broadcast-cue="forwardCue"
@@ -154,6 +154,30 @@ const displayScene = computed(() => {
 /** Overlay players, with the table's own seat colours (seat a = the local
  *  player, else the first), so a deck keeps one colour on the table and in
  *  every overlay. */
+/** The director's momentum for the shown frame, once the frame is decided. */
+const momentum = computed(() => {
+    if (!director.value || displayFrame.value > director.value.readyFrame()) return null;
+    return director.value.momentumAt(displayFrame.value);
+});
+
+/**
+ * The table's scene: when directed, its win bar shows the director's
+ * momentum for seat a unless the host gave its own evaluation; at game over
+ * the result (100/0) always wins.
+ */
+const tableScene = computed(() => {
+    const scene = displayScene.value;
+    const bar = momentum.value;
+    if (!scene || !directed.value || !bar?.byPlayer) return scene;
+    const hostValue = Number(scene.evaluation);
+    const hostGave = scene.evaluation !== null && scene.evaluation !== undefined && Number.isFinite(hostValue);
+    if (hostGave && !bar.final) return scene;
+    const { a } = pixiSpectatorSeats(scene.players ?? []);
+    const share = a ? bar.byPlayer[a.id] : undefined;
+    if (!Number.isFinite(share)) return scene;
+    return { ...scene, evaluation: share, evaluationSource: bar.final ? 'result' : (scene.evaluationSource ?? 'estimate') };
+});
+
 const overlayPlayers = computed(() => {
     const players = displayScene.value?.players ?? [];
     const seats = pixiSeatColors(players);
@@ -166,10 +190,7 @@ const overlayPlayers = computed(() => {
     }));
 });
 
-const scorebug = computed(() => {
-    if (!director.value || displayFrame.value > director.value.readyFrame()) return '';
-    return director.value.momentumAt(displayFrame.value)?.text ?? '';
-});
+const scorebug = computed(() => momentum.value?.text ?? '');
 
 function cueDuration(cue) {
     return Number.isFinite(cue.durationMs) ? cue.durationMs : DEFAULT_CUE_MS[cue.kind] ?? 3000;

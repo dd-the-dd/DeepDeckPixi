@@ -65,7 +65,7 @@ describe('PixiBroadcastStage', () => {
         const rich = { ...all[3], rich: true };
         const wrapper = mountStage({ frameIndex: 3, scene: rich, scenes: all, settings: 'broadcast' });
         await nextTick();
-        expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(rich);
+        expect(wrapper.findComponent(PixiGameStub).props('scene').rich).toBe(true);
     });
 
     test('replay: a match context arriving late still plays the opening shot and hold', async () => {
@@ -92,6 +92,18 @@ describe('PixiBroadcastStage', () => {
         expect(other.color).toBe('#56b4e9');
     });
 
+    test('directed: the table win bar follows the director and is 100/0 on the last frame', async () => {
+        const all = scenes();
+        const last = all.length - 1;
+        const wrapper = mountStage({ frameIndex: last, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        const shown = wrapper.findComponent(PixiGameStub).props('scene');
+        expect([0, 1]).toContain(shown.evaluation);
+        const spectator = mountStage({ frameIndex: last, matchContext: duelContext, scenes: all, settings: 'spectator' });
+        await nextTick();
+        expect(spectator.findComponent(PixiGameStub).props('scene').evaluation).toBe(all[last].evaluation);
+    });
+
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
@@ -116,6 +128,6 @@ describe('PixiBroadcastStage', () => {
         }
         await nextTick();
         const shown = wrapper.findComponent(PixiGameStub).props('scene');
-        expect(all.indexOf(toRaw(shown))).toBe(4);
+        expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
     });
 });
