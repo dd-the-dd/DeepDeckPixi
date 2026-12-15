@@ -6,12 +6,13 @@
       'pixi-game-live': isPlay,
       'pixi-game-mobile-focus': mobileFocusEnabled,
       'pixi-table-multi': multiOpponent,
-      'pixi-drawer-open': drawerOpen && layers.drawer,
+      'pixi-drawer-open': drawerOpen && drawerShown,
       [`pixi-view-${viewMode}`]: true,
       'pixi-spectator-duel': spectatorDuel,
       'pixi-spectator-multi': spectatorMulti,
       'pixi-portrait': portrait,
       'pixi-portrait-grid': portrait && tableLayout?.grid,
+      'pixi-directed': directed,
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
@@ -25,7 +26,8 @@
     <div
       ref="canvasHost"
       class="pixi-game-canvas"
-      :class="cameraSide ? `pixi-camera-${cameraSide}` : ''"
+      :class="cameraSide && !directed ? `pixi-camera-${cameraSide}` : ''"
+      :style="cameraShotStyle"
       :aria-busy="imageDiagnostics.loading > 0 ? 'true' : 'false'"
       :data-card-images-expected="imageDiagnostics.expected"
       :data-card-images-failed="imageDiagnostics.failed"
@@ -36,7 +38,7 @@
       :data-token-images-ready="imageDiagnostics.tokenReady"
     />
 
-    <header class="pixi-game-corner">
+    <header v-if="!directed" class="pixi-game-corner">
       <div class="pixi-game-brand">
         <span class="pixi-game-live-dot" />
         <img
@@ -58,7 +60,7 @@
       <small>{{ outcomeDetail }}</small>
     </div>
 
-    <nav v-if="phaseTrackVisible" class="pixi-turn-track" :aria-label="labels.phaseTrack">
+    <nav v-if="phaseTrackVisible && !directed" class="pixi-turn-track" :aria-label="labels.phaseTrack">
       <strong :title="turnLabel">{{ turnNumberLabel }}</strong>
       <ol>
         <li
@@ -211,7 +213,7 @@
       v-for="{ panel, player } in deckPanelList"
       :key="`deck-${player.id}`"
       class="pixi-deck-panel"
-      :class="player.local ? 'pixi-deck-panel-local' : 'pixi-deck-panel-opponent'"
+      :class="[player.local ? 'pixi-deck-panel-local' : 'pixi-deck-panel-opponent', { 'pixi-deck-panel-directed': directed }]"
       :style="{ ...deckPanelStyle(player), '--seat-color': seatStyle(player)['--seat-color'] }"
       :data-player-id="player.id"
       data-broadcast-slot="deck-plate"
@@ -219,7 +221,7 @@
       <header class="pixi-deck-head">
         <span class="pixi-deck-id">
           <strong class="pixi-deck-name" :title="panel.deckName">{{ panel.deckName }}</strong>
-          <small v-if="panel.archetype || panel.pilot" class="pixi-deck-sub">{{ [panel.archetype, panel.pilot?.label].filter(Boolean).join(' · ') }}</small>
+          <small v-if="!directed && (panel.archetype || panel.pilot)" class="pixi-deck-sub">{{ [panel.archetype, panel.pilot?.label].filter(Boolean).join(' · ') }}</small>
         </span>
         <button
           type="button"
@@ -251,7 +253,7 @@
           <span class="pixi-deck-plan-state">{{ planStateLabel(panel.plan.state) }} · {{ panel.plan.found }}/{{ panel.plan.total }}</span>
         </div>
         <strong class="pixi-deck-plan-label" :title="panel.plan.typicalTurn ? `${labels.deck.typicalTurn} ${panel.plan.typicalTurn}` : panel.plan.label">{{ panel.plan.label }}</strong>
-        <div class="pixi-deck-pieces">
+        <div v-if="!directed" class="pixi-deck-pieces">
           <span
             v-for="piece in panel.plan.pieces"
             :key="piece.name"
@@ -476,7 +478,7 @@
     </nav>
 
     <aside
-      v-if="drawerVisible && layers.drawer"
+      v-if="drawerShown"
       ref="drawerElement"
       class="pixi-stack-panel pixi-drawer"
       :class="{ closed: !drawerOpen, 'pixi-side-panel': sidePanelVisible }"
@@ -583,7 +585,7 @@
       </div>
     </aside>
 
-    <details v-if="counterCards.length" class="pixi-counter-inspector">
+    <details v-if="counterCards.length && !directed" class="pixi-counter-inspector">
       <summary>{{ labels.counters }} · {{ counterCards.length }}</summary>
       <div class="pixi-counter-list">
         <section v-for="card in counterCards" :key="card.id">
@@ -648,7 +650,7 @@
            (sound keeps playing); only a host element marked
            .pixi-dock-summary stays visible while folded. -->
       <button
-        v-if="layers.spectatorControls"
+        v-if="layers.spectatorControls && !directed"
         type="button"
         class="pixi-dock-handle"
         :aria-expanded="dockFolded ? 'false' : 'true'"
@@ -896,7 +898,7 @@
         <em>{{ drop.to > drop.from ? '+' : '−' }}{{ Math.abs(drop.to - drop.from) }}</em>
       </span>
       <div
-        v-if="caption"
+        v-if="caption && !directed"
         :key="caption.key"
         class="pixi-lower-third"
         :style="{ '--glow': seatGlow(caption.playerId, caption.side) }"
@@ -1067,6 +1069,7 @@ import { estimateMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
+const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
     // Arena-like stops: pass priority automatically outside your own main
     // phases while the stack is empty. The settings menu switches it off.
@@ -1079,8 +1082,15 @@ const props = defineProps({
         default: () => [],
         type: Array,
     },
+    // Hosts may route the card back and the mana symbols through their own
+    // image proxy; the defaults are Scryfall's.
     cardBackUrl: {
         default: 'https://cards.scryfall.io/back.png',
+        type: String,
+    },
+    // Base URL of the mana symbol SVGs (`${base}R.svg`).
+    manaSymbolBaseUrl: {
+        default: 'https://svgs.scryfall.io/card-symbols/',
         type: String,
     },
     // The large hover preview of any card; hosts with their own preview turn it off.
@@ -1125,6 +1135,28 @@ const props = defineProps({
         validator: value => ['play', 'replay'].includes(value),
     },
     scene: {
+        default: null,
+        type: Object,
+    },
+    // A directed broadcast (PixiBroadcastStage with overlays): the table
+    // drops its interactive HUD (story rail, stack panel, phase rail, level
+    // toggle, counters, hand labels, brand, dock handle, its own captions),
+    // keeps the bottom band free for lower thirds and casters, and stacks
+    // the deck plates in the left column.
+    directed: {
+        default: false,
+        type: Boolean,
+    },
+    // Replays: the scenes from the start up to the shown one. A seek
+    // backward or a jump rebuilds the story rail from them; a step forward
+    // appends as live play does.
+    history: {
+        default: null,
+        type: Array,
+    },
+    // The stage's camera shot on the board only: `{ zoom, x, y }`, the
+    // origin in canvas pixels (see getCardBounds). Null: no zoom.
+    camera: {
         default: null,
         type: Object,
     },
@@ -1227,7 +1259,15 @@ const isReplay = computed(() => props.mode === 'replay');
 // The host opts into the game log and a decision host by sending `scene.log`.
 const sidePanelVisible = computed(() => isPlay.value && Array.isArray(props.scene?.log));
 const logVisible = computed(() => Array.isArray(activeScene.value.log));
-const drawerVisible = computed(() => Boolean(activeScene.value));
+const drawerVisible = computed(() => Boolean(activeScene.value) && !props.directed);
+const drawerShown = computed(() => drawerVisible.value && layers.value.drawer);
+const directed = computed(() => props.directed);
+const cameraShotStyle = computed(() => {
+    const shot = props.camera;
+    const zoom = Number(shot?.zoom);
+    if (!props.directed || !(zoom > 1)) return null;
+    return { transform: `scale(${zoom})`, transformOrigin: `${Math.round(shot.x)}px ${Math.round(shot.y)}px` };
+});
 const logList = ref(null);
 // Hosts render the current decision at the bottom of the drawer.
 const decisionHost = ref(null);
@@ -2815,6 +2855,36 @@ function layoutOpponentHand(views, hand) {
     });
 }
 
+/** The bottom band a directed broadcast keeps for lower thirds and casters: 200 px at 1080p. */
+const DIRECTED_BOTTOM_BAND = 200 / 1080;
+function directedBottomInset(height) {
+    return props.directed && !portrait.value ? Math.round(height * DIRECTED_BOTTOM_BAND) : 0;
+}
+
+/**
+ * A permanent's bounds on the canvas, in CSS pixels of the canvas host, for
+ * the broadcast camera; null when the card is not on the battlefield. The canvas size
+ * and the directed bottom inset come along so the stage can frame the shot.
+ */
+function getCardBounds(cardId) {
+    if (!app || !cardId) return null;
+    const view = livePlayerViews
+        // Permanents only: a card in hand is too small and too low to frame.
+        .flatMap(entry => [...entry.permanentViews, ...(entry.zoneViews ?? [])])
+        .find(candidate => candidate.cardId === cardId && !candidate.destroyed);
+    if (!view) return null;
+    const bounds = view.getBounds();
+    const { width, height } = app.screen;
+    return {
+        height: bounds.height,
+        insets: { bottom: directedBottomInset(height), left: 0, right: 0, top: 0 },
+        viewport: { height, width },
+        width: bounds.width,
+        x: bounds.x,
+        y: bounds.y,
+    };
+}
+
 function drawerCoverWidth(width) {
     return drawerVisible.value && drawerOpen.value ? Math.min(width * 0.22, 340) : 0;
 }
@@ -2823,13 +2893,16 @@ function layoutScene() {
     if (!app) {
         return;
     }
-    const { width, height } = app.screen;
-    tableHostSize.value = { height, width };
+    const { width, height: screenHeight } = app.screen;
+    tableHostSize.value = { height: screenHeight, width };
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
     const duel = spectatorDuel.value && opponents.length === 1;
     const multi = !portrait.value && spectatorMulti.value && opponents.length >= 2;
     const playerSeats = livePlayerViews.map(entry => ({ id: entry.player.id, local: entry === localEntry }));
+    // A directed landscape spectator table ends above the overlay band;
+    // the portrait layout has its own bands.
+    const height = !portrait.value && (duel || multi) ? screenHeight - directedBottomInset(screenHeight) : screenHeight;
     const layout = portrait.value
         ? pixiPortraitLayout({ height, players: playerSeats, width })
         : duel
@@ -3160,6 +3233,8 @@ function seatStyle(player) {
             '--av': `${Math.round(avatar.radius * 2)}px`,
             left: `${Math.round(avatar.x - avatar.radius)}px`,
             top: `${Math.round(avatar.y - avatar.radius)}px`,
+            // Directed: the seat sits above the overlay band, not stretched to the bottom edge.
+            ...(props.directed && !portrait.value ? { bottom: 'auto' } : {}),
         } : {}),
     };
 }
@@ -3183,7 +3258,13 @@ function playerInitial(player) {
 }
 
 function manaIcons(player) {
-    return pixiManaIcons(player?.mana ?? []);
+    const result = pixiManaIcons(player?.mana ?? []);
+    const base = props.manaSymbolBaseUrl;
+    if (!base || base === SCRYFALL_MANA_SYMBOLS) return result;
+    return {
+        ...result,
+        icons: result.icons.map(icon => ({ ...icon, url: icon.url.replace(SCRYFALL_MANA_SYMBOLS, base) })),
+    };
 }
 
 function handCount(player) {
@@ -3394,7 +3475,7 @@ watch(
     { deep: true, flush: 'post' },
 );
 
-watch([drawerOpen, handsShown], () => layoutScene(), { flush: 'post' });
+watch([drawerOpen, handsShown, () => props.directed], () => layoutScene(), { flush: 'post' });
 
 // --- Spectator layers -----------------------------------------------------
 const px = value => `${Math.round(value)}px`;
@@ -3424,7 +3505,7 @@ const evaluationStyle = computed(() => {
 });
 const spectatorHandLabels = computed(() => {
     const layout = tableLayout.value;
-    if (!spectatorDuel.value || !handsShown.value || !layout?.scoreboard) return [];
+    if (props.directed || !spectatorDuel.value || !handsShown.value || !layout?.scoreboard) return [];
     const { a, b } = pixiSpectatorSeats(allPlayers.value);
     return [[a, layout.local.hand], [b, layout.opponents[0]?.hand]].flatMap(([player, hand]) => {
         if (!player || !hand || !(player.hand ?? []).length) return [];
@@ -3485,6 +3566,12 @@ function deckPanelStyle(player) {
     const avatar = seatAvatar(player);
     const height = tableLayout.value ? app?.screen.height ?? 0 : 0;
     if (!avatar || !height) return {};
+    if (props.directed && !portrait.value) {
+        // Both plates in the left column, clear of the overlay corners:
+        // the opponent's at 120 px, ours at 420 px (1080p, scaled).
+        const scale = height / 1080;
+        return { left: px(avatar.x - avatar.radius), top: px((player.local ? 420 : 120) * scale), width: px(270 * scale) };
+    }
 
     const gap = avatar.radius * 0.45;
     return player.local
@@ -3542,6 +3629,32 @@ const storyRows = computed(() => storyEntries.value.map((entry, index) => {
     const previous = storyEntries.value[index - 1];
     return { entry, turnHeader: entry.turn && entry.turn !== previous?.turn ? entry.turn : null };
 }));
+// Replays seek: rebuild the rail from the host's history when the shown
+// frame does not follow the previous one (backward, or a jump forward).
+const STORY_REBUILD_FRAMES = 160;
+let storyHistoryLength = 0;
+function storyHistoryJumped() {
+    const history = props.history;
+    return Array.isArray(history) && history.length !== storyHistoryLength + 1;
+}
+function rebuildStory(history) {
+    const context = pixiMatchContextReady(props.matchContext) ? props.matchContext : null;
+    let entries = [];
+    for (let index = Math.max(1, history.length - STORY_REBUILD_FRAMES); index < history.length; index += 1) {
+        const events = pixiSpectatorEvents(history[index - 1], history[index], { labels: labels.value.captions });
+        entries = pixiAppendStory(entries, pixiStoryEntriesFromEvents(events, {
+            context,
+            labels: labels.value.story,
+            next: history[index],
+            serial: `h${index}`,
+        }));
+    }
+    storyEntries.value = entries;
+}
+watch(() => props.history?.length, length => {
+    if (storyHistoryJumped() && layers.value.story) rebuildStory(props.history);
+    storyHistoryLength = Array.isArray(props.history) ? length : 0;
+}, { flush: 'post', immediate: true });
 function storyEntryStyle(entry) {
     // Each entry wears its player's own seat colour (any number of seats).
     const seat = entry.playerId ? pixiSeatColors(allPlayers.value).get(entry.playerId) : null;
@@ -3749,7 +3862,7 @@ function playCinematics(scene) {
     if (!layers.value.cinematic || previous === scene) return;
     const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
     const key = (cinematicSerial += 1);
-    if (layers.value.story) {
+    if (layers.value.story && !storyHistoryJumped()) {
         storyEntries.value = pixiAppendStory(storyEntries.value, pixiStoryEntriesFromEvents(events, {
             context: pixiMatchContextReady(props.matchContext) ? props.matchContext : null,
             labels: labels.value.story,
@@ -3936,6 +4049,8 @@ onBeforeUnmount(() => {
     liveCardPositions.clear();
     app = null;
 });
+
+defineExpose({ getCardBounds });
 </script>
 
 <style scoped>
@@ -4231,7 +4346,7 @@ button {
 .pixi-life-orb.heal .pixi-orb-float { color: #8fe39a; }
 
 @keyframes pixi-orb-hit {
-    30% { transform: scale(1.35); box-shadow: 0 0 2.4cqh #ff6b55; }
+    30% { transform: scale(1.12); box-shadow: 0 0 8px #ff6b55; }
 }
 
 .pixi-player-identity {
@@ -5881,7 +5996,18 @@ button {
 .pixi-deck-plan-state { color: var(--gold); font-weight: 700; white-space: nowrap; }
 .pixi-deck-plan.plan-cut .pixi-deck-plan-state { color: #ff8a75; }
 .pixi-deck-plan.plan-assembled .pixi-deck-plan-state { color: #8fe39a; }
-.pixi-deck-plan-label { font-size: max(12px, 1.4cqh); line-height: 1.2; }
+/* At most two lines, each its own line box: a long plan name never runs
+   into the piece chips (QA N-13). */
+.pixi-deck-plan-label {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: max(12px, 1.4cqh);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
 .pixi-deck-plan.plan-cut .pixi-deck-plan-label { color: var(--muted); text-decoration: line-through; }
 .pixi-deck-pieces { display: flex; flex-wrap: wrap; gap: .4cqh; }
 

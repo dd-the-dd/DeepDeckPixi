@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { describe, expect, test, vi } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
 import prototypeSource from './PixiGamePrototype.vue?raw';
@@ -689,6 +690,12 @@ describe('direction B seats and zones', () => {
         wrapper.unmount();
     });
 
+    test('mana symbols come from the host base URL when it gives one', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { manaSymbolBaseUrl: '/api/mana-symbols/', scene: seatScene() } });
+        expect(wrapper.get('[data-player-id="p1"] .pixi-mana-pool img').attributes('src')).toBe('/api/mana-symbols/R.svg');
+        wrapper.unmount();
+    });
+
     test('opens a graveyard from its chip, newest first, with type filters, and closes on Escape', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene() } });
         expect(wrapper.find('span[data-zone="library"]').exists()).toBe(true);
@@ -1289,5 +1296,84 @@ describe('spectated table of three or four players', () => {
         const text = wrapper.get('.pixi-stack-card-fan').text();
         expect(text).toContain('Capacité déclenchée');
         expect(text).not.toContain('triggeredAbility');
+    });
+});
+
+describe('directed broadcast table', () => {
+    function spectatorScene() {
+        return {
+            ...liveScene(),
+            phase: 'main',
+            players: [
+                {
+                    active: true,
+                    battlefield: [{ counters: { '+1/+1': 1 }, id: 'c1', kind: 'creature', name: 'Construct', raw: { currentPower: 1, currentToughness: 1 } }],
+                    hand: [{ id: 'h1', name: 'Bolt' }], id: 'a', life: 20, local: true, name: 'Alpha', zones: [],
+                },
+                { battlefield: [], hand: [{ id: 'h2', name: 'Swords' }], id: 'b', life: 18, name: 'Bêta', zones: [] },
+            ],
+            turn: { number: 5 },
+            viewMode: 'spectator',
+        };
+    }
+    const HUD = ['.pixi-stack-panel', '.pixi-story', '.pixi-level-toggle', '.pixi-turn-track', '.pixi-counter-inspector', '.pixi-game-corner', '.pixi-dock-handle'];
+
+    test('spectator keeps its HUD; directed hides it and keeps the scoreboard', () => {
+        const spectator = mount(PixiGamePrototype, { props: { mode: 'replay', scene: spectatorScene() } });
+        for (const selector of ['.pixi-stack-panel', '.pixi-turn-track', '.pixi-counter-inspector', '.pixi-game-corner', '.pixi-dock-handle']) {
+            expect(spectator.find(selector).exists(), selector).toBe(true);
+        }
+        const directed = mount(PixiGamePrototype, { props: { directed: true, mode: 'replay', scene: spectatorScene() } });
+        expect(directed.classes()).toContain('pixi-directed');
+        for (const selector of HUD) expect(directed.find(selector).exists(), selector).toBe(false);
+        expect(directed.find('.pixi-spectator-hand-label').exists()).toBe(false);
+        expect(directed.find('.pixi-scoreboard').exists()).toBe(true);
+    });
+
+    test('zooms only the canvas host, from the camera origin, and only when directed', () => {
+        const camera = { x: 960, y: 584, zoom: 1.8 };
+        const directed = mount(PixiGamePrototype, { props: { camera, directed: true, mode: 'replay', scene: spectatorScene() } });
+        const style = directed.get('.pixi-game-canvas').attributes('style');
+        expect(style).toContain('scale(1.8)');
+        expect(style).toContain('960px 584px');
+        expect(directed.attributes('style') ?? '').not.toContain('scale(');
+        const spectator = mount(PixiGamePrototype, { props: { camera, mode: 'replay', scene: spectatorScene() } });
+        expect(spectator.get('.pixi-game-canvas').attributes('style') ?? '').not.toContain('scale(');
+    });
+
+    test('exposes card bounds for the camera (none before the canvas exists)', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { directed: true, mode: 'replay', scene: spectatorScene() } });
+        expect(wrapper.vm.getCardBounds('c1')).toBeNull();
+    });
+});
+
+describe('story rail on replay seeks', () => {
+    const frame = (turn, life) => ({
+        ...liveScene(),
+        phase: 'main',
+        players: [
+            { battlefield: [], hand: [], id: 'a', life: 20, local: true, name: 'Alpha', zones: [] },
+            { battlefield: [], hand: [], id: 'b', life, name: 'Bêta', zones: [] },
+        ],
+        turn: { number: turn },
+        viewMode: 'spectator',
+    });
+    const frames = [frame(1, 20), frame(2, 17), frame(3, 14), frame(4, 10)];
+    const entries = wrapper => wrapper.findAll('.pixi-story-entry');
+
+    test('rebuilds from the history after a backward seek or a jump', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { history: frames.slice(0, 4), mode: 'replay', scene: frames[3] } });
+        await nextTick();
+        expect(entries(wrapper)).toHaveLength(3);
+        await wrapper.setProps({ history: frames.slice(0, 2), scene: frames[1] });
+        await nextTick();
+        expect(entries(wrapper)).toHaveLength(1);
+        expect(wrapper.get('.pixi-story').text()).not.toContain('10');
+        await wrapper.setProps({ history: frames.slice(0, 1), scene: frames[0] });
+        await nextTick();
+        expect(entries(wrapper)).toHaveLength(0);
+        await wrapper.setProps({ history: frames.slice(0, 4), scene: frames[3] });
+        await nextTick();
+        expect(entries(wrapper)).toHaveLength(3);
     });
 });

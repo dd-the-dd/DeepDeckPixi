@@ -144,6 +144,14 @@ describe('spectator layout', () => {
         expect(layout.opponents[0].hand.bottom).toBeLessThan(layout.opponents[0].board.y0 + 10);
         expect(layout.local.hand.x).toBeGreaterThan(layout.local.avatar.x + layout.local.avatar.radius);
     });
+    test('keeps face-up hand cards at least 80 px tall on a small embedded table (QA F-05)', () => {
+        const small = pixiSpectatorLayout({ width: 1280, height: 620 });
+        for (const hand of [small.local.hand, small.opponents[0].hand]) {
+            expect(hand.cardWidth * 88 / 63).toBeGreaterThanOrEqual(80);
+        }
+        const localTop = small.local.hand.bottom - small.local.hand.cardWidth * 88 / 63;
+        expect(localTop).toBeGreaterThan(small.local.board.y1);
+    });
     test('cinema mode moves the scoreboard and the portraits inside the letterbox', () => {
         const cinema = pixiSpectatorLayout({ width: 1600, height: 900, letterbox: true });
         expect(cinema.scoreboard.top).toBeCloseTo(layout.scoreboard.top + 49.5);
