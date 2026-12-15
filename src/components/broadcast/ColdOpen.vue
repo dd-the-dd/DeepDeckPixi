@@ -11,7 +11,7 @@
             <svg viewBox="0 0 64 32"><path pathLength="1" d="M2 16h48M38 4l14 12-14 12" /></svg>
           </div>
           <figure class="bc-cold__card" :class="[`is-${card.role || 'plain'}`, { 'is-target': index > 0 }]" :style="{ '--i': index }">
-            <BroadcastCardImage :name="card.name" :type-line="card.typeLine || ''" :image-url="card.imageUrl || ''" :color="card.color || null">
+            <BroadcastCardImage :name="card.name" :mana-cost="card.manaCost || ''" :type-line="card.typeLine || ''" :image-url="card.imageUrl || ''" :color="card.color || null">
               <span v-if="index > 0" class="bc-cold__flash" aria-hidden="true" />
             </BroadcastCardImage>
             <figcaption v-if="card.role === 'key'" class="dd-bc-tag bc-cold__ribbon">

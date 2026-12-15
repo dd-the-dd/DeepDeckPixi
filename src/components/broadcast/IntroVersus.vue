@@ -120,6 +120,12 @@ const props = defineProps({
     showPlan: { type: Boolean, default: true },
     format: { type: String, default: '16:9' },
     labels: { type: Object, default: null },
+    /**
+     * Frame 0 of the director's momentum series (`{ [playerId]: share }`).
+     * It starts from the context favourite, so the intro odds, the table's
+     * win bar and the outro chart read one number. Null: the favourite alone.
+     */
+    opening: { type: Object, default: null },
 });
 
 const t = computed(() => broadcastLabels(props.labels));
@@ -162,23 +168,39 @@ const eventLine = computed(() => {
 
 const odds = computed(() => {
     const favourite = props.matchContext?.status === 'ready' ? props.matchContext.favourite : null;
-    if (!favourite || !Number.isFinite(favourite.winRate)) return null;
+    const opening = props.opening && typeof props.opening === 'object' ? props.opening : null;
+    const share = id => {
+        const value = Number(opening?.[id]);
+        if (Number.isFinite(value)) return value;
+        if (favourite && Number.isFinite(favourite.winRate) && decks.value.length === 2) {
+            return favourite.playerId === id ? favourite.winRate : 1 - favourite.winRate;
+        }
+        return null;
+    };
+    // The favourite: the context's, else the leader of the series' first frame.
+    let favouriteId = favourite && Number.isFinite(favourite.winRate) ? favourite.playerId : null;
+    if (!favouriteId && opening) {
+        const ranked = decks.value.map(deck => [deck.id, share(deck.id)]).filter(([, value]) => Number.isFinite(value))
+            .sort((left, right) => right[1] - left[1]);
+        if (ranked.length && ranked[0][1] > 1 / decks.value.length + 0.02) favouriteId = ranked[0][0];
+    }
+    const deck = decks.value.find(entry => entry.id === favouriteId);
+    const rate = deck ? share(deck.id) ?? favourite?.winRate : null;
+    if (!deck || !Number.isFinite(rate)) return null;
     const locale = t.value.locale;
-    const deck = decks.value.find(entry => entry.id === favourite.playerId);
-    if (!deck) return null;
     const text = fillBroadcastLabel(t.value.odds, {
         name: fillBroadcastLabel(t.value.favourite, { name: deck.deckName }),
-        percent: formatPercent(favourite.winRate, locale),
+        percent: formatPercent(rate, locale),
     });
-    const samples = Number.isFinite(favourite.samples) && favourite.samples > 0
+    const samples = favourite?.playerId === deck.id && Number.isFinite(favourite.samples) && favourite.samples > 0
         ? fillBroadcastLabel(t.value.oddsSamples, { count: formatCount(favourite.samples, locale) })
         : '';
     let bar = null;
     if (decks.value.length === 2) {
         const [left, right] = decks.value;
-        const leftShare = favourite.playerId === left.id ? favourite.winRate : 1 - favourite.winRate;
+        const leftShare = Math.min(1, Math.max(0, share(left.id) ?? (left.id === deck.id ? rate : 1 - rate)));
         bar = {
-            left: Math.min(1, Math.max(0, leftShare)),
+            left: leftShare,
             leftColor: left.color,
             leftText: `${left.glyph} ${formatPercent(leftShare, locale)}`,
             rightColor: right.color,

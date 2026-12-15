@@ -35,13 +35,13 @@ describe('narrateTransition', () => {
             cardName: 'Adeline, Resplendent Cathar',
             kind: 'cast',
             playerId: 'ana',
-            text: 'Ana lance Adeline, Resplendent Cathar.',
+            text: 'Boros lance Adeline, Resplendent Cathar.',
         });
         expect(entry.detail).toContain('carries 68% of the wins before turn 6');
         expect(entry.highlight).toMatchObject({ kind: 'keyCard', text: 'Carte clé pour Boros : Adeline, Resplendent Cathar.' });
         expect(entry.highlight.score).toBeGreaterThan(0.5);
         const [expert] = narrateTransition(before, after, { context, level: 'expert' });
-        expect(expert.text).toBe('Ana : Adeline, Resplendent Cathar.');
+        expect(expert.text).toBe('Boros : Adeline, Resplendent Cathar.');
         expect(expert.detail).toBeNull();
     });
 
@@ -69,7 +69,7 @@ describe('narrateTransition', () => {
         const removal = entries.find(entry => entry.kind === 'leave');
         expect(removal.text).toBe('Swords to Plowshares exile Adeline, Resplendent Cathar.');
         expect(removal.highlight).toMatchObject({ kind: 'lineCut', text: 'Coupe le plan qui porte 68 % des victoires de Boros.' });
-        expect(entries.find(entry => entry.kind === 'life').text).toBe('Ana gagne 3 points de vie et remonte à 23.');
+        expect(entries.find(entry => entry.kind === 'life').text).toBe('Boros gagne 3 points de vie et remonte à 23.');
     });
 
     test('an attack tells beginners what happens without an answer', () => {
@@ -86,8 +86,8 @@ describe('narrateTransition', () => {
         table.attack('ana', attackers, 'eli');
         const [entry] = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
         expect(entry.kind).toBe('attack');
-        expect(entry.text).toBe('Ana attaque avec Adeline, Resplendent Cathar, Thalia, Guardian of Thraben et Ragavan, Nimble Pilferer.');
-        expect(entry.detail).toBe('Eli n’a qu’un bloqueur ; sans réponse, il tomberait à 7.');
+        expect(entry.text).toBe('Boros attaque avec Adeline, Resplendent Cathar, Thalia, Guardian of Thraben et Ragavan, Nimble Pilferer.');
+        expect(entry.detail).toBe('Esper n’a qu’un bloqueur ; sans réponse, il tomberait à 7.');
         expect(entry.highlight).toBeNull();
     });
 
@@ -98,7 +98,7 @@ describe('narrateTransition', () => {
         table.setLife('ana', 6);
         table.snap().attack('eli', [table.permanent('eli', 'Murktide Regent').id], 'ana');
         const [entry] = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
-        expect(entry.detail).toBe('C’est létal sur le plateau : Ana doit répondre tout de suite.');
+        expect(entry.detail).toBe('C’est létal sur le plateau : Boros doit répondre tout de suite.');
         expect(entry.highlight).toMatchObject({ kind: 'lethalOnBoard' });
         expect(entry.highlight.score).toBeGreaterThanOrEqual(0.8);
     });
@@ -120,7 +120,7 @@ describe('narrateTransition', () => {
         table.give('ana', 'Lightning Bolt');
         table.cast('ana', 'Lightning Bolt', ['eli']).resolve(t => t.setLife('eli', 17));
         const entries = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
-        expect(entries.map(entry => entry.text)).toEqual(['Lightning Bolt inflige 3 blessures à Eli, qui tombe à 17.']);
+        expect(entries.map(entry => entry.text)).toEqual(['Lightning Bolt inflige 3 blessures à Esper, qui tombe à 17.']);
     });
 
     test('host labels translate every template', () => {
@@ -129,7 +129,7 @@ describe('narrateTransition', () => {
         table.snap().cast('ana', 'Adeline, Resplendent Cathar');
         const labels = { broadcast: { casts: '{player} casts {card}.', highlightKeyCard: 'Key card for {deck}: {card}.' } };
         const [entry] = narrateTransition(table.frames[0], table.frames[1], { context, labels });
-        expect(entry.text).toBe('Ana casts Adeline, Resplendent Cathar.');
+        expect(entry.text).toBe('Boros casts Adeline, Resplendent Cathar.');
         expect(entry.highlight.text).toBe('Key card for Boros: Adeline, Resplendent Cathar.');
     });
 
@@ -322,7 +322,7 @@ describe('createBroadcastDirector', () => {
         expect(lines.some(line => line.role === 'playByPlay')).toBe(true);
         const duel = replay().director;
         const duelLines = scriptedDuel().frames.flatMap((scene, frame) => duel.cuesAt(frame).filter(cue => cue.kind === 'caster'));
-        expect(duelLines.map(line => line.text)).toContain('Surveillez Murktide Regent dans la main d’Eli.');
+        expect(duelLines.map(line => line.text)).toContain('Surveillez Murktide Regent dans la main d’Esper.');
         frames.forEach((scene, frame) => {
             const roles = director.cuesAt(frame).filter(cue => cue.kind === 'caster').map(cue => cue.role);
             expect(['', 'playByPlay', 'color', 'playByPlay,color']).toContain(roles.join(','));
@@ -345,7 +345,7 @@ describe('createBroadcastDirector', () => {
         const end = director.cuesAt(frames.length - 1);
         expect(end).toContainEqual({ cue: 'victory', kind: 'sound' });
         const outro = end.find(cue => cue.kind === 'outro');
-        expect(outro.summary).toMatchObject({ text: 'Eli gagne au tour 14.', winnerId: 'eli', winnerName: 'Eli' });
+        expect(outro.summary).toMatchObject({ text: 'Esper (Eli) gagne au tour 14.', winnerId: 'eli', winnerName: 'Eli' });
         expect(outro.summary.momentum).toHaveLength(frames.length);
         expect(director.momentumAt(frames.length - 2)).toMatchObject({ leaderId: 'eli', source: 'estimate' });
         expect(director.narrationAt(lineCut.frame).some(entry => entry.highlight?.kind === 'lineCut')).toBe(true);
@@ -454,7 +454,7 @@ describe('grammar in templates', () => {
         table.give('ana', 'Lightning Bolt');
         table.cast('ana', 'Lightning Bolt', ['eli']).resolve(t => t.setLife('eli', 19));
         const loss = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context })[0];
-        expect(loss.text).toBe('Lightning Bolt inflige 1 blessure à Eli, qui tombe à 19.');
+        expect(loss.text).toBe('Lightning Bolt inflige 1 blessure à Esper, qui tombe à 19.');
         const board = duelTable();
         board.give('eli', 'Murktide Regent');
         board.cast('eli', 'Murktide Regent').resolve();
@@ -632,7 +632,7 @@ describe('pass 2: cold open and outro', () => {
         director.setScenes(noOutcome);
         const end = director.cuesAt(frames.length - 1);
         const outro = end.find(cue => cue.kind === 'outro');
-        expect(outro.summary).toMatchObject({ text: 'Eli gagne au tour 14.', winnerId: 'eli' });
+        expect(outro.summary).toMatchObject({ text: 'Esper (Eli) gagne au tour 14.', winnerId: 'eli' });
         expect(director.analysis().highlights.at(-1)).toMatchObject({ kind: 'gameWon', playerId: 'eli' });
         // A later outcome frame does not open a second outro.
         const withOutcome = [...noOutcome, frames.at(-1)];
@@ -692,5 +692,62 @@ describe('pass 2: time-lapse rates', () => {
         for (const item of directed.analysis().highlights) expect(directed.playbackRateAt(item.frame)).toBe(1);
         expect(resolveBroadcastSettings({ activeRate: 9, preset: 'short' }).activeRate).toBe(4);
         expect(resolveBroadcastSettings('broadcast').activeRate).toBe(1);
+    });
+});
+
+describe('one win series', () => {
+    const withFavourite = { ...context, favourite: { playerId: 'eli', samples: 1200, winRate: 0.56 } };
+
+    test('the momentum series starts from the context favourite, then follows the board', () => {
+        const { frames } = scriptedDuel();
+        const director = createBroadcastDirector({ context: withFavourite, settings: 'broadcast' });
+        director.setScenes(frames);
+        expect(director.analysis().momentum[0].byPlayer).toEqual({ ana: 0.44, eli: 0.56 });
+        expect(director.momentumAt(0).byPlayer).toEqual({ ana: 0.44, eli: 0.56 });
+        // The bar and the chart are one series, frame by frame.
+        frames.forEach((scene, frame) => {
+            if (frame < frames.length - 1) expect(director.momentumAt(frame).byPlayer).toEqual(director.analysis().momentum[frame].byPlayer);
+        });
+        expect(new Set(director.analysis().momentum.map(entry => entry.byPlayer.eli.toFixed(2))).size).toBeGreaterThan(10);
+        // Without a favourite the series starts from the board estimate.
+        const plain = createBroadcastDirector({ context, settings: 'broadcast' });
+        plain.setScenes(frames);
+        expect(plain.analysis().momentum[0].byPlayer).toEqual(estimateMomentum(frames[0], context).byPlayer);
+    });
+
+    test('the card of the match quotes the series the chart draws', () => {
+        const { frames } = scriptedDuel();
+        const analysis = analyzeGame(frames, withFavourite, 'broadcast');
+        const best = analysis.cardOfTheMatch;
+        const at = frame => Math.round(analysis.momentum[frame].byPlayer.eli * 100);
+        const numbers = [...best.reason.matchAll(/(\d+) %/gu)].map(match => Number(match[1]));
+        expect(numbers).toEqual([at(best.frame - 1), at(best.frame)]);
+    });
+
+    test('the scorebug names the leader of the bar', () => {
+        const { frames } = scriptedDuel();
+        const director = createBroadcastDirector({ context: withFavourite, settings: 'broadcast' });
+        director.setScenes(frames);
+        frames.forEach((scene, frame) => {
+            const value = director.momentumAt(frame);
+            if (!value.leaderId || value.final) return;
+            const top = Object.entries(value.byPlayer).sort((a, b) => b[1] - a[1])[0][0];
+            expect(value.leaderId).toBe(top);
+        });
+    });
+
+    test('deck names everywhere; the outro headline gives the pilot second', () => {
+        const { frames } = scriptedDuel();
+        const director = createBroadcastDirector({ context, settings: 'broadcast' });
+        director.setScenes(frames);
+        const texts = frames.flatMap((scene, frame) => director.cuesAt(frame))
+            .filter(cue => ['lowerThird', 'caster'].includes(cue.kind)).map(cue => cue.text);
+        expect(texts.length).toBeGreaterThan(5);
+        for (const text of texts) expect(text).not.toMatch(/\b(Ana|Eli)\b/u);
+        const outro = director.cuesAt(frames.length - 1).find(cue => cue.kind === 'outro');
+        expect(outro.summary.text).toBe('Esper (Eli) gagne au tour 14.');
+        const bare = createBroadcastDirector({ settings: 'broadcast' });
+        bare.setScenes(frames);
+        expect(bare.cuesAt(frames.length - 1).find(cue => cue.kind === 'outro').summary.text).toBe('Eli gagne au tour 14.');
     });
 });

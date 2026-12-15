@@ -134,11 +134,13 @@ export const MOMENTUM_TEXT_MAX = 60;
  * characters. An even estimate (leader under its fair share + 5 points) has
  * no leader; a finished game names its winner.
  */
-export function explainMomentum(scene, context = null, { labels } = {}) {
+export function explainMomentum(scene, context = null, { byPlayer = null, labels } = {}) {
     const text = broadcastLabels(labels);
     const estimate = estimateMomentum(scene, context);
     const over = gameOverState(scene);
-    const ranked = Object.entries(estimate.byPlayer).sort((left, right) => right[1] - left[1]);
+    // The leader is read on the series the win bar shows when one is given.
+    const shares = byPlayer && Object.keys(byPlayer).length ? byPlayer : estimate.byPlayer;
+    const ranked = Object.entries(shares).sort((left, right) => right[1] - left[1]);
     const fair = ranked.length ? 1 / ranked.length : 1;
     if (over.final) {
         return {

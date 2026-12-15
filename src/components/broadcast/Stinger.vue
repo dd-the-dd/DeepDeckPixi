@@ -11,6 +11,7 @@
       v-if="card?.name"
       class="bc-stinger__card"
       :name="card.name"
+      :mana-cost="card.manaCost || ''"
       :type-line="card.typeLine || ''"
       :image-url="card.imageUrl || ''"
       :color="color"

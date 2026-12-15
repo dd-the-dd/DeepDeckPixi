@@ -6,7 +6,6 @@ import {
     creatures,
     isTapped,
     playerById,
-    playerName,
     players,
     percent,
 } from './facts.mjs';
@@ -52,7 +51,7 @@ export function transitionHighlights(previous, next, events, { context = null, l
     const text = broadcastLabels(labels);
     const swing = largestSwing(momentumBefore, momentumAfter);
     const bonus = SWING_WEIGHT * swing;
-    const name = id => playerName(next, id);
+    const name = id => deckLabel(context, next, id);
     const deck = id => deckLabel(context, next, id);
     const momentum = { momentumAfter, momentumBefore };
     const multiplayer = players(previous).length > 2;
