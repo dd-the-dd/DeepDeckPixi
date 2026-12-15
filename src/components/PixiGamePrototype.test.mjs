@@ -1445,4 +1445,16 @@ describe('spectator beginner pass', () => {
         await nextTick();
         expect(expert.find('.pixi-coach-line').exists()).toBe(false);
     });
+
+    test('the coach line follows the current stack: no stack sentence once it is empty', async () => {
+        const frames = [frame(1), frame(1, [spell('s1')]), frame(1)];
+        const wrapper = mount(PixiGamePrototype, { props: { history: frames.slice(0, 2), level: 'beginner', mode: 'replay', scene: frames[1] } });
+        await nextTick();
+        expect(wrapper.get('.pixi-coach-line').text()).toContain('pile');
+        await wrapper.setProps({ history: frames, scene: frames[2] });
+        await nextTick();
+        // The rail still tells the cast; the coach line no longer claims a spell waits.
+        expect(wrapper.findAll('.pixi-story-entry').some(entry => entry.text().includes('Bolt'))).toBe(true);
+        expect(wrapper.find('.pixi-coach-line').exists()).toBe(false);
+    });
 });

@@ -210,6 +210,13 @@ describe('BroadcastLayer', () => {
         expect(wrapper.find('[data-test=cold-open-kicker]').text()).toBe('How did we get here?');
     });
 
+    test('the layer flags a playing stinger, so the stage can hide its lead line', async () => {
+        const wrapper = mountLayer({ cues: [], settings: { format: '9:16' } });
+        expect(wrapper.classes()).not.toContain('has-stinger');
+        await wrapper.setProps({ cues: [{ kind: 'stinger', text: 'Plan cut', tone: 'cut' }] });
+        expect(wrapper.classes()).toContain('has-stinger');
+    });
+
     test('the stinger shows the card it is about beside the stamp', () => {
         const wrapper = mountLayer({ cues: [{ cardName: 'Solitude', kind: 'stinger', playerId: 'p2', text: 'Plan cut', tone: 'cut' }] });
         expect(wrapper.find('.bc-stinger__card').attributes('aria-label')).toBe('Solitude');
