@@ -16,7 +16,7 @@
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
-    @keydown.esc="closeKnownZone"
+    @keydown.esc="closeKnownZone(); closeDecklist()"
   >
     <div
       ref="canvasHost"
@@ -107,7 +107,14 @@
         </button>
         <div class="pixi-player-identity">
           <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
+            <i v-if="viewMode === 'spectator' && seatGlyph(player)" class="pixi-seat-glyph" aria-hidden="true">{{ seatGlyph(player) }}</i>
             <strong class="pixi-plate-name">{{ player.name }}</strong>
+            <span
+              v-if="viewMode === 'spectator' && lastLifeChange[player.id]"
+              class="pixi-life-last"
+              :class="lastLifeChange[player.id] > 0 ? 'heal' : 'hit'"
+              :title="labels.story.life"
+            >{{ lastLifeChange[player.id] > 0 ? '+' : '−' }}{{ Math.abs(lastLifeChange[player.id]) }}</span>
             <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ player.local && viewMode === 'player' ? labels.yourTurn : labels.theirTurn }}</span>
             <span v-if="player.priority && labels.priority" class="pixi-tag pixi-tag-priority">{{ labels.priority }}</span>
             <span
@@ -160,6 +167,120 @@
         </div>
       </div>
     </template>
+
+    <!-- Spectators: each deck's identity, top three and plan, from the
+         host's matchup context. Every block is a data-broadcast-slot. -->
+    <section
+      v-for="{ panel, player } in deckPanelList"
+      :key="`deck-${player.id}`"
+      class="pixi-deck-panel"
+      :class="player.local ? 'pixi-deck-panel-local' : 'pixi-deck-panel-opponent'"
+      :style="{ ...deckPanelStyle(player), '--seat-color': seatStyle(player)['--seat-color'] }"
+      :data-player-id="player.id"
+      data-broadcast-slot="deck-plate"
+    >
+      <header class="pixi-deck-head">
+        <span class="pixi-deck-id">
+          <strong class="pixi-deck-name" :title="panel.deckName">{{ panel.deckName }}</strong>
+          <small v-if="panel.archetype || panel.pilot" class="pixi-deck-sub">{{ [panel.archetype, panel.pilot?.label].filter(Boolean).join(' · ') }}</small>
+        </span>
+        <button
+          type="button"
+          class="pixi-deck-list-button"
+          :aria-expanded="decklistPlayerId === player.id ? 'true' : 'false'"
+          @click="toggleDecklist(player.id)"
+        >
+          {{ labels.deck.decklist }}
+        </button>
+      </header>
+      <div v-if="panel.top.length" class="pixi-deck-top" data-broadcast-slot="top-three">
+        <span class="pixi-deck-kicker">{{ labels.deck.topThree }}</span>
+        <figure
+          v-for="(card, index) in panel.top"
+          :key="card.name"
+          class="pixi-deck-thumb"
+          :class="`status-${card.status}`"
+          :title="`${index + 1}. ${card.name}${card.reason ? ` — ${card.reason}` : ''} (${pieceStatusLabel(card.status)})`"
+          @mouseenter="showPreview(card)"
+          @mouseleave="previewCard = null"
+        >
+          <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+          <b>{{ index + 1 }}</b>
+        </figure>
+      </div>
+      <div v-if="panel.plan" class="pixi-deck-plan" :class="`plan-${panel.plan.state}`" data-broadcast-slot="plan-tracker">
+        <div class="pixi-deck-plan-head">
+          <span class="pixi-deck-kicker">{{ labels.deck.plan }}<template v-if="panel.plan.share"> · {{ Math.round(panel.plan.share * 100) }} % {{ labels.deck.wins }}</template></span>
+          <span class="pixi-deck-plan-state">{{ planStateLabel(panel.plan.state) }} · {{ panel.plan.found }}/{{ panel.plan.total }}</span>
+        </div>
+        <strong class="pixi-deck-plan-label" :title="panel.plan.typicalTurn ? `${labels.deck.typicalTurn} ${panel.plan.typicalTurn}` : panel.plan.label">{{ panel.plan.label }}</strong>
+        <div class="pixi-deck-pieces">
+          <span
+            v-for="piece in panel.plan.pieces"
+            :key="piece.name"
+            class="pixi-deck-piece"
+            :class="`status-${piece.status}`"
+            :data-status="piece.status"
+            :title="`${piece.name} — ${pieceStatusLabel(piece.status)}`"
+          >{{ piece.name }}</span>
+        </div>
+        <small v-if="panel.plan.cuts.length" class="pixi-deck-cut">✂ {{ panel.plan.cuts.map(cut => cut.card).join(', ') }}</small>
+      </div>
+    </section>
+
+    <!-- The whole decklist of a spectated player. -->
+    <aside
+      v-if="decklistOpen"
+      class="pixi-decklist"
+      role="dialog"
+      :aria-label="`${labels.deck.decklist} · ${decklistOpen.panel.deckName}`"
+      data-broadcast-slot="decklist-drawer"
+      :data-player-id="decklistOpen.player?.id"
+      @keydown.esc.stop="closeDecklist"
+    >
+      <header>
+        <span>
+          <strong>{{ decklistOpen.panel.deckName }}</strong>
+          <small>{{ [decklistOpen.panel.archetype, decklistOpen.player?.name].filter(Boolean).join(' · ') }}</small>
+        </span>
+        <button type="button" class="pixi-decklist-close" @click="closeDecklist">
+          {{ labels.deck.close }}
+        </button>
+      </header>
+      <section v-for="part in [['main', decklistOpen.panel.decklist.main, decklistOpen.panel.decklist.mainCount], ['sideboard', decklistOpen.panel.decklist.sideboard, decklistOpen.panel.decklist.sideboardCount]].filter(entry => entry[1].length)" :key="part[0]">
+        <h4>{{ labels.deck[part[0]] }} <b>{{ part[2] }}</b></h4>
+        <ul>
+          <li
+            v-for="card in part[1]"
+            :key="card.name"
+            :class="[card.tone ? `tone-${card.tone}` : '', card.status ? `status-${card.status}` : '']"
+            @mouseenter="showPreview(card)"
+            @mouseleave="previewCard = null"
+          >
+            <b>{{ card.count }}</b>
+            <span>{{ card.name }}</span>
+            <i v-if="card.rank" class="pixi-decklist-rank">#{{ card.rank }}</i>
+          </li>
+        </ul>
+      </section>
+    </aside>
+
+    <!-- A keyword icon's name and reminder text. -->
+    <div
+      v-if="keywordTip"
+      class="pixi-keyword-tip"
+      :class="{ below: keywordTip.below }"
+      role="tooltip"
+      :style="{ left: `${Math.round(keywordTip.x)}px`, top: `${Math.round(keywordTip.y)}px` }"
+    >
+      <p v-for="item in keywordTip.items" :key="item.id">
+        <svg viewBox="0 0 24 24" aria-hidden="true" v-html="pixiKeywordSvg(item.id)" />
+        <span>
+          <strong>{{ item.name }}<em v-if="keywordTip.granted"> · {{ labels.keywordNames.granted }}</em></strong>
+          <small>{{ item.text }}</small>
+        </span>
+      </p>
+    </div>
 
     <template v-if="layers.opponentHandBacks">
       <span
@@ -229,13 +350,13 @@
         >{{ scoreboard.a.pips.filter(Boolean).length }} – {{ scoreboard.b?.pips.filter(Boolean).length ?? 0 }}</span>
       </div>
     </div>
-    <div v-if="evaluation && scoreboard" class="pixi-evaluation" :style="evaluationStyle" role="meter" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="evaluation.aPercent" :aria-label="labels.winChance">
+    <div v-if="evaluation && scoreboard" class="pixi-evaluation" :style="evaluationStyle" role="meter" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="evaluation.aPercent" :aria-label="winChanceLabel">
       <div class="pixi-evaluation-bar">
         <i :style="{ width: `${evaluation.aPercent}%` }" />
       </div>
       <div class="pixi-evaluation-labels">
         <span>{{ scoreboard.a?.name }} <b>{{ evaluation.aPercent }} %</b></span>
-        <span>{{ labels.winChance }}</span>
+        <span>{{ winChanceLabel }}</span>
         <span><b>{{ evaluation.bPercent }} %</b> {{ scoreboard.b?.name }}</span>
       </div>
     </div>
@@ -327,7 +448,48 @@
             </span>
           </button>
         </div>
-        <section v-if="logVisible" class="pixi-game-log" :aria-label="labels.log">
+        <section v-if="layers.story" class="pixi-story" :class="`pixi-story-${storyLevel}`" :aria-label="labels.story.title">
+          <div class="pixi-panel-title">
+            <strong>{{ labels.story.title }}</strong>
+            <span class="pixi-level-toggle" role="group" :aria-label="labels.story.level">
+              <button
+                v-for="value in ['beginner', 'expert']"
+                :key="value"
+                type="button"
+                :class="{ on: storyLevel === value }"
+                :aria-pressed="storyLevel === value ? 'true' : 'false'"
+                @click="setStoryLevel(value)"
+              >{{ labels.story[value] }}</button>
+            </span>
+          </div>
+          <ol aria-live="polite">
+            <template v-for="row in storyRows" :key="row.entry.id">
+              <li v-if="row.turnHeader" class="pixi-story-turn">
+                {{ labels.story.turn }} {{ row.turnHeader }}
+              </li>
+              <li
+                class="pixi-story-entry"
+                :class="{ highlight: row.entry.highlight, [`highlight-${row.entry.highlight?.kind}`]: row.entry.highlight }"
+                :style="storyEntryStyle(row.entry)"
+                :data-player-id="row.entry.playerId"
+                @mouseenter="row.entry.imageUrl && showPreview(row.entry)"
+                @mouseleave="previewCard = null"
+              >
+                <img v-if="row.entry.imageUrl" class="pixi-story-thumb" :src="domImageUrl(row.entry.imageUrl)" :alt="row.entry.cardName">
+                <span v-else class="pixi-story-thumb pixi-story-thumb-empty" aria-hidden="true" />
+                <span class="pixi-story-text">
+                  <strong>{{ row.entry.text }}</strong>
+                  <small v-if="storyLevel === 'beginner' && row.entry.detail" class="pixi-story-detail">{{ row.entry.detail }}</small>
+                  <em v-if="row.entry.highlight" class="pixi-story-highlight">{{ row.entry.highlight.text }}</em>
+                </span>
+              </li>
+            </template>
+            <li v-if="!storyEntries.length" class="pixi-game-log-empty">
+              {{ labels.story.empty }}
+            </li>
+          </ol>
+        </section>
+        <section v-else-if="logVisible" class="pixi-game-log" :aria-label="labels.log">
           <div class="pixi-panel-title">
             <strong>{{ labels.log }}</strong>
           </div>
@@ -537,7 +699,7 @@
       :data-seat="tag.key"
       :style="{ left: `${Math.round(tag.x)}px`, top: `${Math.round(tag.y)}px`, '--seat-color': tag.color }"
       aria-hidden="true"
-    >{{ tag.name }}</span>
+    ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}</span>
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
@@ -808,6 +970,9 @@ import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
 import { groupStackItems } from '../helpers/cardGroups.mjs';
+import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
+import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
+import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
 const props = defineProps({
@@ -843,6 +1008,18 @@ const props = defineProps({
         default: () => ({}),
         type: Object,
     },
+    // Spectator commentary level ('beginner' | 'expert'); empty: the
+    // viewer's own choice, remembered on this device.
+    level: {
+        default: '',
+        type: String,
+    },
+    // The host's matchup context (decklists, top three, plans, answers),
+    // shown on spectator plates only; null or not 'ready' hides the panels.
+    matchContext: {
+        default: null,
+        type: Object,
+    },
     mode: {
         default: 'play',
         type: String,
@@ -873,6 +1050,7 @@ const emit = defineEmits([
     'toggle-pass-stack',
     'toggle-pass-turn',
     'toggle-priority',
+    'update:level',
     'controls-ready',
     'decision-host-ready',
     'visual-settled',
@@ -1149,6 +1327,8 @@ let handViews = [];
 let livePlayerViews = [];
 let linkedExileViews = [];
 let livePlayerAnchors = new Map();
+// The near (middle-facing) edge of each player's board, in screen pixels.
+let livePlayerBoardEdges = new Map();
 const liveCardPositions = new Map();
 let frameCounter = 0;
 let elapsedFpsTime = 0;
@@ -1594,6 +1774,181 @@ function applyBadgeScale(view, scale) {
         badge.scale.set(factor);
         badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + (view.groupBadge?.visible ? 34 : 13) * factor + index * 22 * factor);
     });
+    // P/T and keywords never turn with a tapped card: they stay upright at
+    // the bottom corners of what the viewer sees.
+    const tapped = Boolean(view.tapped);
+    if (view.statsBadge) {
+        view.statsBadge.rotation = tapped ? -Math.PI / 2 : 0;
+        if (tapped) view.statsBadge.position.set(cardWidth / 2 - 13, -cardHeight / 2 + 16);
+        else view.statsBadge.position.set(cardWidth / 2 - 16, cardHeight / 2 - 13);
+    }
+    if (view.hoveredStatsBadge) {
+        view.hoveredStatsBadge.rotation = tapped ? -Math.PI / 2 : 0;
+        if (tapped) view.hoveredStatsBadge.position.set(cardWidth / 2 - 18, -cardHeight / 2 + 22);
+        else view.hoveredStatsBadge.position.set(cardWidth / 2 - 22, cardHeight / 2 - 18);
+    }
+    if (view.keywordRow) {
+        // Grow with the other badges within the visible width: above the P/T
+        // badge when upright (or on the bottom edge without one), beside it
+        // when the card is tapped.
+        const row = view.keywordRow;
+        const visibleWidth = tapped ? cardHeight - 50 * (view.statsBadge ? factor : 0) : cardWidth;
+        const room = (visibleWidth - 8) / Math.max(1, row.rowWidth);
+        row.scale.set(Math.max(0.5, Math.min(factor, room)));
+        row.rotation = tapped ? -Math.PI / 2 : 0;
+        if (tapped) {
+            row.position.set(cardWidth / 2 - 3, cardHeight / 2 - 4);
+        } else {
+            const bottom = view.statsBadge
+                ? cardHeight / 2 - 13 - 12 * factor - 2
+                : cardHeight / 2 - 3;
+            row.position.set(-cardWidth / 2 + 4, bottom);
+        }
+    }
+}
+
+// --- Keyword icons ---------------------------------------------------------
+// Our own glyphs (helpers/broadcast/keywords.mjs), rasterised once per
+// keyword and state into a small texture shared by every permanent.
+const keywordIconRadius = 12;
+const keywordTextures = new Map();
+function keywordTexture(id, granted) {
+    const key = `${id}:${granted ? 'granted' : 'printed'}`;
+    if (keywordTextures.has(key)) return keywordTextures.get(key);
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext('2d');
+    const center = size / 2;
+    const radius = size / 2 - 6;
+    if (granted) {
+        context.shadowColor = 'rgba(98, 182, 255, 0.95)';
+        context.shadowBlur = 9;
+    }
+    context.beginPath();
+    context.arc(center, center, radius, 0, Math.PI * 2);
+    context.fillStyle = granted ? 'rgba(9, 30, 52, 0.96)' : 'rgba(13, 15, 18, 0.94)';
+    context.fill();
+    context.shadowBlur = 0;
+    context.lineWidth = 3;
+    context.strokeStyle = granted ? '#62b6ff' : 'rgba(201, 162, 74, 0.95)';
+    context.stroke();
+    const glyph = PIXI_KEYWORD_GLYPHS[id];
+    if (glyph && typeof Path2D !== 'undefined') {
+        const scale = (radius * 1.25) / 24;
+        context.save();
+        context.translate(center - 12 * scale, center - 12 * scale);
+        context.scale(scale, scale);
+        const path = new Path2D(glyph.d);
+        const ink = granted ? '#cfe6ff' : '#f4ead2';
+        if (glyph.fill) {
+            context.fillStyle = ink;
+            context.fill(path);
+        } else {
+            context.strokeStyle = ink;
+            context.lineWidth = 2.3;
+            context.lineCap = 'round';
+            context.lineJoin = 'round';
+            context.stroke(path);
+        }
+        context.restore();
+    }
+    if (granted) {
+        // A small "+" so "granted" does not rely on the blue alone.
+        context.beginPath();
+        context.arc(size - 11, 11, 9, 0, Math.PI * 2);
+        context.fillStyle = '#62b6ff';
+        context.fill();
+        context.strokeStyle = '#0e1116';
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(size - 16, 11);
+        context.lineTo(size - 6, 11);
+        context.moveTo(size - 11, 6);
+        context.lineTo(size - 11, 16);
+        context.stroke();
+    }
+    const texture = Texture.from(canvas);
+    keywordTextures.set(key, texture);
+    return texture;
+}
+
+// Hover or tap a keyword icon: its name and plain-English reminder.
+const keywordTip = ref(null);
+function showKeywordTip(target, entry) {
+    const root = tableRoot.value;
+    const canvas = canvasHost.value;
+    if (!root || !canvas || target.destroyed) return;
+    const point = target.getGlobalPosition();
+    const offset = canvas.getBoundingClientRect();
+    const origin = root.getBoundingClientRect();
+    const names = labels.value.keywordNames;
+    const rules = labels.value.keywordRules;
+    keywordTip.value = {
+        granted: Boolean(entry.granted),
+        id: entry.id,
+        items: entry.ids.map(id => ({ id, name: names[id] ?? id, text: rules[id] ?? '' })),
+        // Kept on screen: clamped horizontally, below the icon near the top.
+        below: point.y + offset.top - origin.top < origin.height * 0.25,
+        x: Math.min(Math.max(point.x + offset.left - origin.left, 12), origin.width - Math.min(320, origin.width * 0.26) - 12),
+        y: point.y + offset.top - origin.top,
+    };
+}
+function hideKeywordTip() {
+    keywordTip.value = null;
+}
+
+function createKeywordRow(container, model, width, height) {
+    const row = pixiKeywordRow(model.keywords, model.grantedKeywords, { max: 4 });
+    if (!row.icons.length) return null;
+    const holder = new Container();
+    holder.label = 'card-keywords';
+    const diameter = keywordIconRadius * 2;
+    const step = diameter + 3;
+    const hidden = pixiKeywordRow(model.keywords, model.grantedKeywords, { max: 99 }).icons.slice(row.icons.length);
+    const entries = [
+        ...row.icons.map(icon => ({ granted: icon.granted, id: icon.id, ids: [icon.id] })),
+        ...(row.more ? [{ granted: false, id: 'more', ids: hidden.map(icon => icon.id) }] : []),
+    ];
+    entries.forEach((entry, index) => {
+        let icon;
+        if (entry.id === 'more') {
+            icon = new Container();
+            const disc = new Graphics();
+            disc.beginFill(0x0d0f12, 0.94);
+            disc.lineStyle(1.5, 0x8d7434, 1);
+            disc.drawCircle(0, 0, keywordIconRadius - 1);
+            disc.endFill();
+            const text = new Text(`+${row.more}`, new TextStyle({ fill: 0xf1d78d, fontFamily: 'system-ui', fontSize: 11, fontWeight: '800' }));
+            text.anchor.set(0.5);
+            icon.addChild(disc, text);
+        } else {
+            icon = new Sprite(keywordTexture(entry.id, entry.granted));
+            icon.anchor.set(0.5);
+            icon.width = diameter + 6;
+            icon.height = diameter + 6;
+        }
+        icon.position.set(keywordIconRadius + index * step, -keywordIconRadius);
+        icon.label = `keyword:${entry.id}`;
+        icon.eventMode = 'static';
+        icon.cursor = 'help';
+        icon.hitArea = new Rectangle(-keywordIconRadius, -keywordIconRadius, diameter, diameter);
+        icon.on('pointerover', () => showKeywordTip(icon, entry));
+        icon.on('pointerout', hideKeywordTip);
+        // A tap (touch) shows the reminder without clicking the card.
+        icon.on('pointertap', event => {
+            event.stopPropagation();
+            if (keywordTip.value?.id === entry.id) hideKeywordTip();
+            else showKeywordTip(icon, entry);
+        });
+        holder.addChild(icon);
+    });
+    holder.rowWidth = entries.length * step;
+    // Bottom-left corner of the card; the P/T badge keeps the right corner.
+    holder.position.set(-width / 2 + 4, height / 2 - 3);
+    container.addChild(holder);
+    return holder;
 }
 
 function showPreview(card) {
@@ -1726,6 +2081,11 @@ function createCardView(model, options = {}) {
         view.statsBadge = createStatsBadge(visual, model.stats);
         view.hoveredStatsBadge = createHoveredStatsBadge(visual, model.stats);
     }
+    // Keyword icons on permanents only, from the engine's effective list.
+    if (!showsBack && options.sceneZone === 'battlefield' && model.keywords?.length) {
+        view.keywordRow = createKeywordRow(visual, model, width, height);
+        applyBadgeScale(view, 1);
+    }
     if (options.interactive && options.sceneCard) {
         view.sceneCard = options.sceneCard;
         view.scenePlayer = options.scenePlayer;
@@ -1799,6 +2159,9 @@ function sceneCardModel(card, sceneZone = '') {
         art: ['#344054', '#98a2b3'],
         commander: Boolean(card.commander),
         counters: card.counters ?? card.state?.counters ?? raw.state?.counters ?? raw.counters ?? {},
+        // Effective keywords from the engine (null: none sent) and the ones
+        // an effect granted (not printed), drawn with a blue glow.
+        grantedKeywords: card.grantedKeywords ?? raw.grantedKeywords ?? null,
         imageUrl: card.imageUrl ||
             card.urlFront ||
             card.selectedOption?.imageUrl ||
@@ -1808,6 +2171,7 @@ function sceneCardModel(card, sceneZone = '') {
             raw.selectedOption?.imageUrl ||
             raw.selectedOption?.urlFront ||
             '',
+        keywords: card.keywords ?? raw.keywords ?? null,
         knownToViewer: Boolean(card.knownToViewer ?? raw.knownToViewer),
         name: card.name ?? raw.name ?? 'Unknown card',
         rules: raw.oracleText ?? '',
@@ -1863,7 +2227,9 @@ function liveViewFingerprint(card, zone, options = {}) {
         model.actionable,
         model.commander,
         model.counters,
+        model.grantedKeywords,
         model.imageUrl,
+        model.keywords,
         model.knownToViewer,
         model.name,
         model.rules,
@@ -2353,6 +2719,16 @@ function layoutScene() {
         ...opponents.map((entry, index) => ({ board: layout.opponents[index]?.board, player: entry.player })),
     ], allPlayers.value);
     boardTags.value = seatBoards.map(seat => seat.tag).filter(Boolean);
+    livePlayerBoardEdges = new Map(seatBoards.map(({ board, player }) => {
+        const quad = pixiBoardQuad(board);
+        const ys = quad.map(point => point.y);
+        const xs = quad.map(point => point.x);
+        return [player.id, {
+            x0: Math.min(...xs),
+            x1: Math.max(...xs),
+            y: board.side === 'local' ? Math.min(...ys) : Math.max(...ys),
+        }];
+    }));
     drawTable(layout, height, seatBoards);
     drawCombat();
 }
@@ -2419,7 +2795,12 @@ function drawCombat() {
         const color = link.kind === 'block' ? 0x4aa8ff : 0xe0543c;
         drawCardGlow(source, color);
         const targetCard = cardViews.get(link.targetCardId);
-        const anchor = livePlayerAnchors.get(link.targetPlayerId);
+        // Spectators: an attack on a player ends at the near edge of that
+        // player's board, never across the board to a corner portrait.
+        const edge = !targetCard && viewMode.value === 'spectator' ? livePlayerBoardEdges.get(link.targetPlayerId) : null;
+        const anchor = edge
+            ? { radius: 0, x: Math.min(edge.x1, Math.max(edge.x0, source.targetX)), y: edge.y }
+            : livePlayerAnchors.get(link.targetPlayerId);
         const to = targetCard ? { x: targetCard.targetX, y: targetCard.targetY } : anchor;
         if (!to) {
             continue;
@@ -2536,6 +2917,11 @@ function seatStyle(player) {
             top: `${Math.round(avatar.y - avatar.radius)}px`,
         } : {}),
     };
+}
+
+// Seats are told apart by a glyph as well as a colour (colour-blind viewers).
+function seatGlyph(player) {
+    return pixiSeatColors(allPlayers.value).get(player.id)?.glyph ?? '';
 }
 
 function playerAvatarUrl(player) {
@@ -2771,6 +3157,10 @@ const scoreboard = computed(() => (spectatorDuel.value
     ? pixiScoreboard(activeScene.value, { avatarUrl: pixiPlayerAvatarUrl, winsNeeded: matchWinsNeeded.value })
     : null));
 const evaluation = computed(() => pixiEvaluation(activeScene.value, layers.value));
+// The bar is an estimate unless the host says an AI evaluation produced it.
+const winChanceLabel = computed(() => (activeScene.value.evaluationSource === 'ai'
+    ? labels.value.winChanceAi
+    : labels.value.winChance));
 const scoreboardStyle = computed(() => {
     const geometry = tableLayout.value?.scoreboard;
     return geometry ? {
@@ -2826,6 +3216,87 @@ function setDockCollapsed(value) {
         // Private mode or storage disabled: the choice lasts for this page only.
     }
 }
+
+// --- Matchup context: deck panels by each spectator plate ----------------
+// Data comes from helpers/broadcast/planProgress.mjs. The inline markup is
+// a minimal version; each block carries `data-broadcast-slot` so the
+// overlay components (DecklistDrawer, TopThree, PlanTracker) can replace it.
+const deckPanels = computed(() => {
+    if (!layers.value.matchContext || !spectatorDuel.value || !pixiMatchContextReady(props.matchContext)) return {};
+    return Object.fromEntries(allPlayers.value.flatMap(player => {
+        const panel = pixiDeckPanel(props.matchContext, activeScene.value, player.id);
+        return panel ? [[player.id, panel]] : [];
+    }));
+});
+const deckPanelList = computed(() => allPlayers.value
+    .filter(player => deckPanels.value[player.id])
+    .map(player => ({ panel: deckPanels.value[player.id], player })));
+function deckPanelStyle(player) {
+    const avatar = seatAvatar(player);
+    const height = tableLayout.value ? app?.screen.height ?? 0 : 0;
+    if (!avatar || !height) return {};
+    const gap = avatar.radius * 0.45;
+    return player.local
+        ? { bottom: px(height - (avatar.y - avatar.radius) + gap), left: px(avatar.x - avatar.radius) }
+        : { left: px(avatar.x - avatar.radius), top: px(avatar.y + avatar.radius + gap) };
+}
+function planStateLabel(state) {
+    const deck = labels.value.deck;
+    return { assembled: deck.planAssembled, building: deck.planBuilding, cut: deck.planCut, waiting: deck.planWaiting }[state] ?? '';
+}
+function pieceStatusLabel(status) {
+    const deck = labels.value.deck;
+    return { gone: deck.pieceGone, inHand: deck.pieceInHand, inPlay: deck.pieceInPlay, missing: deck.pieceMissing }[status] ?? '';
+}
+const decklistPlayerId = ref(null);
+const decklistOpen = computed(() => {
+    const id = decklistPlayerId.value;
+    const panel = id ? deckPanels.value[id] : null;
+    return panel ? { panel, player: playerById(id) } : null;
+});
+function toggleDecklist(playerId) {
+    decklistPlayerId.value = decklistPlayerId.value === playerId ? null : playerId;
+}
+function closeDecklist() {
+    decklistPlayerId.value = null;
+    previewCard.value = null;
+}
+
+// --- Story rail and the Beginner / Expert level ---------------------------
+const LEVEL_STORAGE_KEY = 'deepdeck-pixi:spectator-level';
+function storedLevel() {
+    try {
+        return pixiStoryLevel(window.localStorage?.getItem(LEVEL_STORAGE_KEY));
+    } catch {
+        return 'beginner';
+    }
+}
+const levelChoice = ref(storedLevel());
+const storyLevel = computed(() => pixiStoryLevel(props.level, levelChoice.value));
+function setStoryLevel(value) {
+    const level = pixiStoryLevel(value);
+    levelChoice.value = level;
+    try {
+        window.localStorage?.setItem(LEVEL_STORAGE_KEY, level);
+    } catch {
+        // Storage disabled: the choice lasts for this page only.
+    }
+    emit('update:level', level);
+}
+// `{ id, playerId, cardName, imageUrl, text, detail, highlight }`, newest
+// first. Read from the cinema events for now; the director's
+// narrateTransition (Contract 3) will feed the same shape.
+const storyEntries = ref([]);
+const storyRows = computed(() => storyEntries.value.map((entry, index) => {
+    const previous = storyEntries.value[index - 1];
+    return { entry, turnHeader: entry.turn && entry.turn !== previous?.turn ? entry.turn : null };
+}));
+function storyEntryStyle(entry) {
+    const side = entry.playerId ? pixiSpectatorSeats(allPlayers.value).a?.id === entry.playerId ? 'a' : 'b' : '';
+    return { '--glow': sideColor(side) };
+}
+// The last life change of each player stays on their plate until the next one.
+const lastLifeChange = ref({});
 
 let previousEventScene = activeScene.value;
 let cinematicSerial = 0;
@@ -2971,6 +3442,17 @@ function playCinematics(scene) {
     if (!layers.value.cinematic || previous === scene) return;
     const events = pixiSpectatorEvents(previous, scene, { labels: labels.value.captions });
     const key = (cinematicSerial += 1);
+    if (layers.value.story) {
+        storyEntries.value = pixiAppendStory(storyEntries.value, pixiStoryEntriesFromEvents(events, {
+            context: pixiMatchContextReady(props.matchContext) ? props.matchContext : null,
+            labels: labels.value.story,
+            next: scene,
+            serial: key,
+        }));
+    }
+    for (const delta of events.lifeDeltas) {
+        lastLifeChange.value = { ...lastLifeChange.value, [delta.playerId]: delta.delta };
+    }
     const reduced = prefersReducedMotion();
     const interlude = pixiSideboardInterlude(previous, scene);
     if (interlude) {
@@ -3162,8 +3644,9 @@ onBeforeUnmount(() => {
     --line: rgb(255 255 255 / 9%);
     --prio: #4aa8ff;
     --attack: #e0543c;
-    --seat-a: #e0703c;
-    --seat-b: #4aa8ff;
+    --seat-a: #f5a623;
+    --seat-b: #56b4e9;
+    --info: #62b6ff;
     position: relative;
     container-type: size;
     width: 100%;
@@ -4445,7 +4928,7 @@ button {
     border-radius: 1cqh;
     background: rgb(12 14 18 / 72%);
     color: var(--seat-color);
-    font-size: max(10px, 1.25cqh);
+    font-size: max(12px, 1.25cqh);
     font-weight: 700;
     letter-spacing: .03em;
     white-space: nowrap;
@@ -4455,15 +4938,6 @@ button {
     pointer-events: none;
 }
 
-.pixi-board-tag::before {
-    content: '';
-    flex: none;
-    width: .9cqh;
-    min-width: 6px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--seat-color);
-}
 
 /* Bottom board: just under its near-left corner; the others: just above their far-left corner. */
 .pixi-board-tag-local { transform: translate(0, 35%); }
@@ -4973,6 +5447,372 @@ button {
     from { opacity: 0; transform: translate(-50%, 3cqh); }
 }
 
+/* ---- Spectator broadcast panels: dark glass, seat-coloured accents ------ */
+.pixi-life-last {
+    padding: .1cqh .6cqh;
+    border-radius: 1cqh;
+    font-size: max(12px, 1.35cqh);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+}
+
+.pixi-life-last.hit { background: rgb(255 107 85 / 16%); color: #ff8a75; }
+.pixi-life-last.heal { background: rgb(143 227 154 / 14%); color: #8fe39a; }
+
+.pixi-deck-panel {
+    position: absolute;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: .9cqh;
+    width: min(13cqw, 250px);
+    padding: 1.1cqh .8cqw 1.2cqh;
+    border: 1px solid color-mix(in srgb, var(--seat-color, var(--gold)) 30%, var(--line));
+    border-radius: 1.4cqh;
+    background: linear-gradient(160deg, rgb(22 26 33 / 86%), rgb(10 12 16 / 82%));
+    box-shadow: inset .35cqh 0 0 var(--seat-color, var(--gold)), 0 1.2cqh 3cqh rgb(0 0 0 / 45%);
+    backdrop-filter: blur(6px);
+    font-size: max(12px, 1.3cqh);
+}
+
+.pixi-deck-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .6cqw;
+}
+
+.pixi-deck-id { display: grid; min-width: 0; }
+
+.pixi-deck-name {
+    overflow: hidden;
+    font-size: max(12px, 1.65cqh);
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-deck-sub,
+.pixi-deck-kicker {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-deck-kicker {
+    font-size: max(12px, 1.1cqh);
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.pixi-deck-list-button,
+.pixi-decklist-close,
+.pixi-level-toggle button {
+    flex: none;
+    padding: .3cqh .9cqh;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 5%);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: max(12px, 1.2cqh);
+    font-weight: 700;
+}
+
+.pixi-deck-list-button:hover,
+.pixi-decklist-close:hover,
+.pixi-level-toggle button:hover { border-color: var(--gold-soft); }
+
+.pixi-deck-list-button[aria-expanded="true"],
+.pixi-level-toggle button.on { border-color: var(--gold); background: var(--gold); color: #241a06; }
+
+.pixi-deck-list-button:focus-visible,
+.pixi-decklist-close:focus-visible,
+.pixi-level-toggle button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.pixi-deck-top {
+    display: grid;
+    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: .4cqw;
+}
+
+.pixi-deck-thumb {
+    position: relative;
+    margin: 0;
+    aspect-ratio: 63 / 88;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: .5cqh;
+}
+
+.pixi-deck-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.pixi-deck-thumb b {
+    position: absolute;
+    top: .2cqh;
+    left: .2cqh;
+    min-width: 1.6cqh;
+    border-radius: .4cqh;
+    background: rgb(0 0 0 / 75%);
+    color: var(--gold);
+    font-size: max(12px, 1.1cqh);
+    text-align: center;
+}
+
+.pixi-deck-thumb.status-inPlay { border-color: var(--gold); box-shadow: 0 0 1cqh rgb(201 162 74 / 55%); }
+.pixi-deck-thumb.status-missing img { filter: grayscale(.7) brightness(.6); }
+.pixi-deck-thumb.status-gone img { filter: grayscale(1) brightness(.45); }
+
+.pixi-deck-plan { display: grid; gap: .5cqh; }
+.pixi-deck-plan-head { display: flex; justify-content: space-between; gap: .4cqw; }
+.pixi-deck-plan-state { color: var(--gold); font-weight: 700; white-space: nowrap; }
+.pixi-deck-plan.plan-cut .pixi-deck-plan-state { color: #ff8a75; }
+.pixi-deck-plan.plan-assembled .pixi-deck-plan-state { color: #8fe39a; }
+.pixi-deck-plan-label { font-size: max(12px, 1.4cqh); line-height: 1.2; }
+.pixi-deck-plan.plan-cut .pixi-deck-plan-label { color: var(--muted); text-decoration: line-through; }
+.pixi-deck-pieces { display: flex; flex-wrap: wrap; gap: .4cqh; }
+
+.pixi-deck-piece {
+    max-width: 100%;
+    overflow: hidden;
+    padding: .15cqh .6cqh;
+    border: 1px solid var(--line);
+    border-radius: .6cqh;
+    color: var(--muted);
+    font-size: max(12px, 1.15cqh);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-deck-piece.status-inPlay { border-color: var(--gold); background: rgb(201 162 74 / 18%); color: var(--ink); }
+.pixi-deck-piece.status-inHand { border-color: var(--gold-soft); color: var(--ink); }
+.pixi-deck-piece.status-gone { text-decoration: line-through; opacity: .6; }
+.pixi-deck-cut { color: #ff8a75; font-weight: 700; }
+
+.pixi-decklist {
+    position: absolute;
+    z-index: 40;
+    top: 4cqh;
+    max-height: 92cqh;
+    left: calc(min(13cqw, 250px) + 3cqw);
+    display: flex;
+    flex-direction: column;
+    gap: 1cqh;
+    width: min(30cqw, 460px);
+    padding: 1.6cqh 1.2cqw;
+    overflow: auto;
+    border: 1px solid rgb(201 162 74 / 28%);
+    border-radius: 1.6cqh;
+    background: #11151b;
+    box-shadow: 0 2cqh 6cqh rgb(0 0 0 / 65%);
+    animation: pixi-rail-in .25s ease-out;
+}
+
+.pixi-decklist header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1cqw; }
+.pixi-decklist header span { display: grid; }
+.pixi-decklist header strong { font-size: max(14px, 2.2cqh); }
+.pixi-decklist header small { color: var(--muted); }
+
+.pixi-decklist h4 {
+    margin: .6cqh 0 .4cqh;
+    color: var(--gold);
+    font-size: max(12px, 1.3cqh);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.pixi-decklist h4 b { color: var(--muted); }
+.pixi-decklist ul { display: grid; gap: .2cqh; margin: 0; padding: 0; list-style: none; }
+
+.pixi-decklist li {
+    display: grid;
+    grid-template-columns: 2.6cqh 1fr auto;
+    align-items: center;
+    gap: .6cqw;
+    padding: .35cqh .6cqh;
+    border-radius: .6cqh;
+    font-size: max(12px, 1.45cqh);
+}
+
+.pixi-decklist li:hover { background: rgb(255 255 255 / 6%); }
+.pixi-decklist li b { color: var(--gold); text-align: right; }
+.pixi-decklist li.tone-good { box-shadow: inset .3cqh 0 0 #8fe39a; }
+.pixi-decklist li.tone-bad { box-shadow: inset .3cqh 0 0 #ff8a75; }
+.pixi-decklist li.status-gone span { color: var(--muted); text-decoration: line-through; }
+.pixi-decklist-rank { color: var(--muted); font-size: .85em; font-style: normal; }
+
+.pixi-keyword-tip {
+    position: absolute;
+    z-index: 45;
+    display: grid;
+    gap: .6cqh;
+    max-width: min(26cqw, 320px);
+    padding: .9cqh 1cqh;
+    border: 1px solid rgb(201 162 74 / 35%);
+    border-radius: 1cqh;
+    background: rgb(10 12 16 / 96%);
+    box-shadow: 0 1cqh 3cqh rgb(0 0 0 / 60%);
+    pointer-events: none;
+    transform: translate(-1.4cqh, calc(-100% - 2.2cqh));
+}
+
+.pixi-keyword-tip.below { transform: translate(-1.4cqh, 2.2cqh); }
+
+.pixi-keyword-tip p { display: flex; gap: .8cqh; margin: 0; }
+.pixi-keyword-tip svg { flex: none; width: 2.4cqh; height: 2.4cqh; color: var(--gold); }
+.pixi-keyword-tip span { display: grid; gap: .2cqh; }
+.pixi-keyword-tip strong { font-size: max(12px, 1.5cqh); }
+.pixi-keyword-tip em { color: var(--prio); font-style: normal; }
+.pixi-keyword-tip small { color: var(--muted); font-size: max(12px, 1.35cqh); line-height: 1.3; }
+
+/* The story rail, in the side panel of the spectator view. */
+.pixi-view-spectator .pixi-drawer {
+    top: 5cqh;
+    height: 88cqh;
+    max-height: 88cqh;
+    background: linear-gradient(160deg, rgb(20 24 30 / 90%), rgb(9 11 14 / 86%));
+    backdrop-filter: blur(6px);
+}
+
+.pixi-story { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.pixi-story .pixi-panel-title { flex-wrap: wrap; align-items: center; }
+.pixi-story .pixi-panel-title strong { white-space: nowrap; }
+.pixi-level-toggle { display: inline-flex; gap: .3cqh; }
+
+.pixi-story ol {
+    display: flex;
+    flex-direction: column;
+    gap: .6cqh;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pixi-story-turn {
+    margin-top: .4cqh;
+    color: var(--muted);
+    font-size: max(12px, 1.15cqh);
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.pixi-story-entry {
+    display: grid;
+    grid-template-columns: 3.4cqh minmax(0, 1fr);
+    gap: .7cqw;
+    padding: .7cqh .6cqw;
+    border: 1px solid var(--line);
+    border-radius: 1cqh;
+    background: rgb(255 255 255 / 3%);
+    box-shadow: inset .3cqh 0 0 var(--glow, var(--gold));
+    animation: pixi-rail-in .3s ease-out;
+}
+
+.pixi-story-thumb {
+    width: 3.4cqh;
+    aspect-ratio: 63 / 88;
+    border-radius: .4cqh;
+    object-fit: cover;
+}
+
+.pixi-story-thumb-empty { background: radial-gradient(circle, rgb(255 107 85 / 45%), transparent 70%); }
+.pixi-story-text { display: grid; gap: .25cqh; min-width: 0; overflow-wrap: anywhere; }
+.pixi-story-text strong { font-size: max(12px, 1.4cqh); font-weight: 600; line-height: 1.25; }
+.pixi-story-detail { color: var(--muted); font-size: max(12px, 1.25cqh); line-height: 1.3; }
+.pixi-story-expert .pixi-story-entry { padding-block: .4cqh; }
+
+.pixi-story-highlight {
+    width: fit-content;
+    max-width: 100%;
+    padding: .15cqh .6cqh;
+    border-radius: .6cqh;
+    background: rgb(201 162 74 / 18%);
+    color: var(--gold);
+    font-size: max(12px, 1.2cqh);
+    font-style: normal;
+    font-weight: 700;
+}
+
+.pixi-story-entry.highlight-keyCard { border-color: rgb(201 162 74 / 55%); }
+.pixi-story-entry.highlight-lineCut { border-color: rgb(255 107 85 / 55%); }
+.pixi-story-entry.highlight-lineCut .pixi-story-highlight { background: rgb(255 107 85 / 16%); color: #ff8a75; }
+
+/* Spectated duel: the phase track becomes a row of pills under the
+   scoreboard, the current phase named; the left column holds the decks. */
+@container (min-width: 901px) {
+    .pixi-spectator-duel .pixi-turn-track {
+        top: 11.2cqh;
+        left: 50%;
+        flex-direction: row;
+        gap: .8cqh;
+        padding: .4cqh .6cqh;
+        border-radius: 999px;
+        background: rgb(12 14 18 / 72%);
+        transform: translateX(-50%);
+    }
+
+    .pixi-spectator-duel .pixi-turn-track > strong { margin: 0 .4cqh; }
+    .pixi-spectator-duel .pixi-turn-track ol { flex-direction: row; gap: .4cqh; }
+
+    .pixi-spectator-duel .pixi-phase-step {
+        width: auto;
+        min-width: 3.2cqh;
+        height: 3.2cqh;
+        padding: 0 .9cqh;
+        gap: .5cqh;
+        border-radius: 999px;
+    }
+
+    .pixi-spectator-duel .pixi-phase-step svg { width: 1.9cqh; height: 1.9cqh; }
+
+    .pixi-spectator-duel .pixi-phase-step .pixi-phase-tip {
+        position: static;
+        display: none;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font-size: max(12px, 1.3cqh);
+        font-weight: 800;
+        opacity: 1;
+        transform: none;
+    }
+
+    .pixi-spectator-duel .pixi-phase-step.now .pixi-phase-tip { display: inline; }
+}
+
+/* Narrow tables (phones) keep the board: no deck panels. */
+@container (max-width: 900px) {
+    .pixi-deck-panel,
+    .pixi-decklist { display: none; }
+}
+
+/* Life changes: a crisper flyout with the seat's glow. */
+.pixi-view-spectator .pixi-life-drop b { backdrop-filter: blur(4px); }
+/* The flyout and the plate's last change already show the delta: no second
+   float under the portrait orb. */
+.pixi-view-spectator .pixi-orb-float { display: none; }
+
+/* The cast rail is opaque: nothing on the side panel bleeds through. */
+.pixi-view-spectator .pixi-cast-rail { background: #11151b; }
+.pixi-cast-target { background: #11151b; }
+
+.pixi-seat-glyph {
+    color: var(--seat-color, var(--gold));
+    font-style: normal;
+    font-size: .85em;
+}
+.pixi-view-spectator .pixi-life-drop em {
+    margin-top: .4cqh;
+    padding: .1cqh 1cqh;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 55%);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .pixi-game-canvas.pixi-camera-a,
     .pixi-game-canvas.pixi-camera-b { transform: none; }
@@ -4987,6 +5827,8 @@ button {
     .pixi-float,
     .pixi-sb-float,
     .pixi-sbi,
-    .pixi-sbi-player { animation: none; }
+    .pixi-sbi-player,
+    .pixi-decklist,
+    .pixi-story-entry { animation: none; }
 }
 </style>

@@ -48,7 +48,7 @@ const CARDS = {
     ragavan: ['Ragavan, Nimble Pilferer', 'Legendary Creature — Monkey Pirate', 'creature'],
     saga: ['Urza’s Saga', 'Enchantment Land — Urza’s Saga', 'land'],
     solitude: ['Solitude', 'Creature — Elemental Incarnation', 'creature'],
-    thalia: ['Thalia, Guardian of Traben', 'Legendary Creature — Human Soldier', 'creature'],
+    thalia: ['Thalia, Guardian of Thraben', 'Legendary Creature — Human Soldier', 'creature'],
 };
 
 export function pixiDemoImageUrl(key, size = 'normal') {
@@ -100,12 +100,13 @@ function backs(count) {
     }));
 }
 
-function stats(power, toughness) {
-    return { raw: { currentPower: power, currentToughness: toughness } };
+function stats(power, toughness, keywords = [], grantedKeywords = []) {
+    return { raw: { currentPower: power, currentToughness: toughness, grantedKeywords, keywords } };
 }
 
-function withStats(value, power, toughness) {
-    return { ...value, raw: { ...value.raw, ...stats(power, toughness).raw } };
+// Effective keywords as the engine sends them, and the granted ones.
+function withStats(value, power, toughness, keywords = [], grantedKeywords = []) {
+    return { ...value, raw: { ...value.raw, ...stats(power, toughness, keywords, grantedKeywords).raw } };
 }
 
 /**
@@ -116,8 +117,9 @@ function withStats(value, power, toughness) {
 export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
     const spectator = viewMode === 'spectator';
     serial = 0;
-    const drc = withStats(card('drc'), 3, 3);
-    const construct = withStats(card('construct', { counters: { '+1/+1': 1 } }), 5, 5);
+    const drc = withStats(card('drc'), 3, 3, ['flying'], ['flying']);
+    const construct = withStats(card('construct', { counters: { '+1/+1': 1 } }), 5, 5,
+        ['firstStrike', 'haste', 'lifelink', 'trample', 'vigilance'], ['haste']);
     const me = {
         active: true,
         avatarUrl: pixiDemoImageUrl('drc', 'art_crop'),
@@ -125,7 +127,7 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
             drc,
             construct,
             withStats(card('goyf'), 4, 5),
-            withStats(card('ragavan'), 2, 1),
+            withStats(card('ragavan'), 2, 1, ['haste']),
             ...many('mountain', 2),
             card('mountain', { tapped: true }),
             ...many('forest', 2),
@@ -163,8 +165,8 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
         battlefield: [
             ...many('plains', 4),
             withStats(card('esper'), 0, 3),
-            withStats(card('thalia'), 3, 1),
-            withStats(card('adeline', { tapped: true }), 3, 4),
+            withStats(card('thalia'), 3, 1, ['firstStrike']),
+            withStats(card('adeline', { tapped: true }), 3, 4, ['vigilance']),
             ...many('human', 2).map(value => withStats(value, 1, 1)),
         ],
         hand: spectator && players < 4
@@ -229,10 +231,10 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
         },
         ...(spectator ? { evaluation: 0.54, viewMode: 'spectator' } : {}),
         log: [
-            { id: 'l1', text: 'Toi lances Mishra’s Bauble', turn: 5 },
-            { id: 'l2', text: 'Toi surveilles 1 — au cimetière', turn: 5 },
+            { id: 'l1', text: `${spectator ? 'Alpha lance' : 'Toi lances'} Mishra’s Bauble`, turn: 5 },
+            { id: 'l2', text: `${spectator ? 'Alpha surveille' : 'Toi surveilles'} 1 — au cimetière`, turn: 5 },
             { id: 'l3', text: 'Delirium : Dragon’s Rage Channeler devient 3/3, vol', turn: 5 },
-            { id: 'l4', text: 'Mathilde lance Swords to Plowshares', turn: 5 },
+            { id: 'l4', text: `${spectator ? 'Bêta' : 'Mathilde'} lance Swords to Plowshares`, turn: 5 },
         ],
         match: { gameNumber: 2, winsNeeded: 2 },
         phase: 'attack',
@@ -247,6 +249,6 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
             type: 'TRIGGER',
         }],
         status: 'Déclarer les attaquants — 2 attaquants choisis',
-        turn: { number: 5, playerName: 'Toi' },
+        turn: { number: 5, playerName: spectator ? 'Alpha' : 'Toi' },
     };
 }

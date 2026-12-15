@@ -825,8 +825,8 @@ describe('view modes', () => {
         expect(alpha.get('.pixi-avatar').exists()).toBe(true);
         expect(alpha.get('.pixi-life-orb').text()).toBe('20');
         expect(alpha.get('.pixi-plate').text()).toContain('Alpha');
-        expect(alpha.attributes('style')).toContain('--seat-color: #e0703c');
-        expect(wrapper.get('.pixi-player-hud[data-player-id="b"]').attributes('style')).toContain('--seat-color: #4aa8ff');
+        expect(alpha.attributes('style')).toContain('--seat-color: #f5a623');
+        expect(wrapper.get('.pixi-player-hud[data-player-id="b"]').attributes('style')).toContain('--seat-color: #56b4e9');
         // The scoreboard is a chip: turn, phase and match score, no sides.
         const board = wrapper.get('.pixi-scoreboard');
         expect(board.classes()).toContain('pixi-scoreboard-compact');
@@ -881,8 +881,8 @@ describe('view modes', () => {
     test('the scoreboard colours come from the same seat palette as the boards', () => {
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
         const style = wrapper.get('.pixi-game-prototype').attributes('style');
-        expect(style).toContain('--seat-a: #e0703c');
-        expect(style).toContain('--seat-b: #4aa8ff');
+        expect(style).toContain('--seat-a: #f5a623');
+        expect(style).toContain('--seat-b: #56b4e9');
         wrapper.unmount();
     });
 
@@ -1023,5 +1023,171 @@ describe('view modes', () => {
             slots: { commentator: '<p class="bubble">Bienvenue !</p>' },
         });
         expect(filled.get('.pixi-commentator-slot .bubble').text()).toBe('Bienvenue !');
+    });
+});
+
+describe('spectator broadcast table', () => {
+    function scene(overrides = {}) {
+        return {
+            ...liveScene(),
+            phase: 'main',
+            players: [
+                {
+                    active: true,
+                    battlefield: [{
+                        id: 'c1', kind: 'creature', name: 'Adeline, Resplendent Cathar', imageUrl: '/adeline.jpg',
+                        raw: { currentPower: 3, currentToughness: 4, grantedKeywords: ['flying'], keywords: ['flying', 'vigilance'] },
+                    }],
+                    hand: [], id: 'a', life: 20, local: true, name: 'Alpha',
+                    zones: [{ cards: [], count: 0, id: 'graveyard' }],
+                },
+                { battlefield: [], hand: [], id: 'b', life: 18, name: 'Bêta', zones: [] },
+            ],
+            turn: { number: 4 },
+            viewMode: 'spectator',
+            ...overrides,
+        };
+    }
+    const context = {
+        favourite: null,
+        players: {
+            a: {
+                answers: [],
+                archetype: 'Aggro',
+                deckName: 'Boros Aggro',
+                main: [{ count: 4, imageUrl: '/adeline.jpg', name: 'Adeline, Resplendent Cathar', rank: 1, tone: 'good' }],
+                pilot: { kind: 'ai', label: 'AI v12' },
+                plans: [{ id: 'wide', label: 'Attack with Adeline', pieces: ['Adeline, Resplendent Cathar', 'Ragavan, Nimble Pilferer'], share: 0.68 }],
+                sideboard: [{ count: 2, imageUrl: '/rip.jpg', name: 'Rest in Peace' }],
+                top: [{ imageUrl: '/adeline.jpg', name: 'Adeline, Resplendent Cathar', reason: 'carries the wins' }],
+            },
+            b: {
+                answers: [{ card: 'Swords to Plowshares', cuts: ['wide'], text: 'Exiles Adeline' }],
+                archetype: 'Control',
+                deckName: 'Esper Control',
+                main: [], plans: [], sideboard: [], top: [],
+            },
+        },
+        status: 'ready',
+    };
+
+    test('battlefield card models carry the engine keywords and the granted ones', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: scene() } });
+        const card = scene().players[0].battlefield[0];
+        expect(wrapper.vm.sceneCardModel(card)).toEqual(expect.objectContaining({
+            grantedKeywords: ['flying'],
+            keywords: ['flying', 'vigilance'],
+        }));
+        expect(wrapper.vm.sceneCardModel({ id: 'x', name: 'Old engine' }).keywords).toBeNull();
+        // A keyword change rebuilds the card view.
+        const without = { ...card, raw: { ...card.raw, keywords: ['vigilance'] } };
+        expect(wrapper.vm.liveViewFingerprint(card, 'battlefield')).not.toBe(wrapper.vm.liveViewFingerprint(without, 'battlefield'));
+        wrapper.unmount();
+    });
+
+    test('spectator plates show each deck, its top three and plan, and open the whole decklist', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { matchContext: context, mode: 'replay', scene: scene() } });
+        const panel = wrapper.get('.pixi-deck-panel[data-player-id="a"]');
+        expect(panel.attributes('data-broadcast-slot')).toBe('deck-plate');
+        expect(panel.get('.pixi-deck-name').text()).toBe('Boros Aggro');
+        expect(panel.get('.pixi-deck-sub').text()).toBe('Aggro · AI v12');
+        expect(panel.findAll('[data-broadcast-slot="top-three"] .pixi-deck-thumb')).toHaveLength(1);
+        const plan = panel.get('[data-broadcast-slot="plan-tracker"]');
+        expect(plan.findAll('.pixi-deck-piece').map(piece => piece.attributes('data-status'))).toEqual(['inPlay', 'missing']);
+        expect(plan.text()).toContain('68 %');
+        expect(plan.text()).toContain('1/2');
+        // Esper has no plan: no tracker.
+        expect(wrapper.find('.pixi-deck-panel[data-player-id="b"] [data-broadcast-slot="plan-tracker"]').exists()).toBe(false);
+
+        await panel.get('.pixi-deck-list-button').trigger('click');
+        const list = wrapper.get('[data-broadcast-slot="decklist-drawer"]');
+        expect(list.attributes('data-player-id')).toBe('a');
+        expect(list.findAll('li').map(item => item.text())).toEqual([
+            expect.stringContaining('Adeline, Resplendent Cathar'),
+            expect.stringContaining('Rest in Peace'),
+        ]);
+        await wrapper.get('.pixi-game-prototype').trigger('keydown', { key: 'Escape' });
+        expect(wrapper.find('[data-broadcast-slot="decklist-drawer"]').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('an answer the opponent played crosses the plan out', async () => {
+        const cut = scene();
+        cut.players[1] = { ...cut.players[1], zones: [{ cards: [{ id: 'g', name: 'Swords to Plowshares' }], count: 1, id: 'graveyard' }] };
+        const wrapper = mount(PixiGamePrototype, { props: { matchContext: context, mode: 'replay', scene: cut } });
+        const plan = wrapper.get('.pixi-deck-panel[data-player-id="a"] .pixi-deck-plan');
+        expect(plan.classes()).toContain('plan-cut');
+        expect(plan.get('.pixi-deck-cut').text()).toContain('Swords to Plowshares');
+        wrapper.unmount();
+    });
+
+    test('decklists never show in player mode, nor without a ready context', () => {
+        const player = mount(PixiGamePrototype, { props: { matchContext: context, scene: scene({ viewMode: 'player' }) } });
+        expect(player.find('.pixi-deck-panel').exists()).toBe(false);
+        player.unmount();
+        const pending = mount(PixiGamePrototype, { props: { matchContext: { ...context, status: 'pending' }, mode: 'replay', scene: scene() } });
+        expect(pending.find('.pixi-deck-panel').exists()).toBe(false);
+        pending.unmount();
+        const none = mount(PixiGamePrototype, { props: { mode: 'replay', scene: scene() } });
+        expect(none.find('.pixi-deck-panel').exists()).toBe(false);
+        none.unmount();
+    });
+
+    test('the story rail tells each cast by player name, with the beginner explanation and the matchup highlight', async () => {
+        window.localStorage.removeItem('deepdeck-pixi:spectator-level');
+        const wrapper = mount(PixiGamePrototype, { props: { matchContext: context, mode: 'replay', scene: scene() } });
+        expect(wrapper.get('.pixi-story').text()).toContain('Le récit du match s’affiche ici');
+        const swords = {
+            card: { name: 'Swords to Plowshares', oracleText: 'Exile target creature.' },
+            controllerId: 'b', id: 's1', imageUrl: '/swords.jpg', name: 'Swords to Plowshares', targets: ['c1'], type: 'spell',
+        };
+        await wrapper.setProps({ scene: scene({ stack: [swords] }) });
+        await wrapper.vm.$nextTick();
+        const entry = wrapper.get('.pixi-story-entry');
+        expect(entry.attributes('data-player-id')).toBe('b');
+        expect(entry.get('strong').text()).toBe('Bêta lance Swords to Plowshares sur Adeline, Resplendent Cathar');
+        expect(entry.get('.pixi-story-detail').text()).toBe('Exile target creature.');
+        expect(entry.get('.pixi-story-highlight').text()).toBe('Coupe la ligne · Attack with Adeline');
+        expect(entry.get('img').attributes('src')).toBe('/swords.jpg');
+        expect(wrapper.get('.pixi-story-turn').text()).toBe('Tour 4');
+        expect(wrapper.vm.storyEntries[0]).toEqual(expect.objectContaining({
+            cardName: 'Swords to Plowshares', id: expect.any(String), playerId: 'b',
+        }));
+
+        // Expert: the compact line only; the choice is remembered and emitted.
+        await wrapper.findAll('.pixi-level-toggle button')[1].trigger('click');
+        expect(wrapper.find('.pixi-story-detail').exists()).toBe(false);
+        expect(wrapper.get('.pixi-story').classes()).toContain('pixi-story-expert');
+        expect(window.localStorage.getItem('deepdeck-pixi:spectator-level')).toBe('expert');
+        expect(wrapper.emitted('update:level')).toEqual([['expert']]);
+        wrapper.unmount();
+    });
+
+    test('a host level wins over the remembered choice; player mode has no story rail', () => {
+        window.localStorage.setItem('deepdeck-pixi:spectator-level', 'expert');
+        const wrapper = mount(PixiGamePrototype, { props: { level: 'beginner', mode: 'replay', scene: scene() } });
+        expect(wrapper.get('.pixi-level-toggle button.on').text()).toBe('Débutant');
+        wrapper.unmount();
+        const player = mount(PixiGamePrototype, { props: { scene: { ...scene({ viewMode: 'player' }), log: [] } } });
+        expect(player.find('.pixi-story').exists()).toBe(false);
+        expect(player.find('.pixi-game-log').exists()).toBe(true);
+        player.unmount();
+    });
+
+    test('each spectator plate keeps the last life change; the win bar names its source', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: scene({ evaluation: 0.5 }) } });
+        expect(wrapper.find('.pixi-life-last').exists()).toBe(false);
+        expect(wrapper.get('.pixi-evaluation-labels').text()).toContain('(estimation)');
+        const hit = scene({ evaluation: 0.5, evaluationSource: 'ai' });
+        hit.players[1] = { ...hit.players[1], life: 14 };
+        await wrapper.setProps({ scene: hit });
+        await wrapper.vm.$nextTick();
+        const last = wrapper.get('.pixi-player-hud[data-player-id="b"] .pixi-life-last');
+        expect(last.text()).toBe('−4');
+        expect(last.classes()).toContain('hit');
+        expect(wrapper.get('.pixi-evaluation-labels').text()).toContain('évaluation de l’IA');
+        // Seats carry a glyph besides their colour.
+        expect(wrapper.get('.pixi-player-hud[data-player-id="a"] .pixi-seat-glyph').text()).toBe('◆');
+        wrapper.unmount();
     });
 });

@@ -1,5 +1,7 @@
 export { default as PixiGame } from './components/PixiGamePrototype.vue';
 export * from './helpers/attackAll.mjs';
+export * from './helpers/broadcast/keywords.mjs';
+export * from './helpers/broadcast/planProgress.mjs';
 export * from './helpers/EngineBaseUrl.mjs';
 export * from './helpers/GameSessionClient.mjs';
 export * from './helpers/PixiDemoScene.mjs';
@@ -9,5 +11,6 @@ export * from './helpers/PixiPriorityStops.mjs';
 export * from './helpers/PixiTableLayout.mjs';
 export * from './helpers/PixiTableModes.mjs';
 export * from './helpers/PixiQuickPlay.mjs';
+export * from './helpers/PixiStoryRail.mjs';
 export * from './helpers/ReplayDelta.mjs';
 export * from './shared/PixiReplayV2Element.mjs';

@@ -1,4 +1,5 @@
 import { defaultEngineBaseUrl } from './EngineBaseUrl.mjs';
+import { pixiCardKeywords } from './broadcast/keywords.mjs';
 
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
 
@@ -1021,11 +1022,18 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
     // Current power/toughness come only from the Rust engine; the UI never
     // derives them from printed stats, counters or modifiers.
     const effectiveStats = calculatedStats[instance.instanceId] ?? null;
+    // Effective keywords also come only from the engine (null: none sent);
+    // the printed rules only tell which of them were granted.
+    const { grantedKeywords, keywords } = pixiCardKeywords(effectiveStats, definition.rules ?? [], {
+        faceIndex: showingBackFace ? 1 : 0,
+    });
     return {
         ...metadata,
         canonicalRules: definition.rules ?? [],
         currentPower: effectiveStats?.currentPower ?? null,
         currentToughness: effectiveStats?.currentToughness ?? null,
+        grantedKeywords,
+        keywords,
         id: instance.instanceId,
         definitionId: definition.id,
         isCommander,
