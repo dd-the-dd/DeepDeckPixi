@@ -1422,6 +1422,13 @@ describe('spectator beginner pass', () => {
         expect(directed.find('.pixi-spectator-why').exists()).toBe(false);
     });
 
+    test('the outcome never prints "undefined": the winner seat name, else a neutral GG', () => {
+        const byId = { ...frame(6), outcome: { winnerId: 'a' } };
+        expect(mount(PixiGamePrototype, { props: { mode: 'replay', scene: byId } }).get('.pixi-game-outcome strong').text()).toBe('GG, Alpha!');
+        const unknown = { ...frame(6), outcome: {} };
+        expect(mount(PixiGamePrototype, { props: { mode: 'replay', scene: unknown } }).get('.pixi-game-outcome strong').text()).toBe('GG!');
+    });
+
     test('Beginner explains each concept once per game in the rail; the coach line carries the newest one', async () => {
         const frames = [frame(1), frame(1, [spell('s1')]), frame(1), frame(2, [spell('s2')])];
         const wrapper = mount(PixiGamePrototype, { props: { history: frames, level: 'beginner', mode: 'replay', scene: frames[3] } });

@@ -56,7 +56,7 @@
 
     <div v-if="scene?.outcome" class="pixi-game-outcome" role="status" aria-live="polite">
       <span>{{ scene.outcome.draw ? 'Game over' : 'Victory' }}</span>
-      <strong>{{ scene.outcome.draw ? 'Draw game' : `GG, ${scene.outcome.winnerName}!` }}</strong>
+      <strong>{{ scene.outcome.draw ? 'Draw game' : outcomeShout }}</strong>
       <small>{{ outcomeDetail }}</small>
     </div>
 
@@ -2919,7 +2919,7 @@ function layoutScene() {
     const layout = portrait.value
         ? pixiPortraitLayout({ height, players: playerSeats, width })
         : duel
-        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, width })
+        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, topReserve: spectatorLinesReserve(height), width })
         : multi ? pixiSpectatorMultiLayout({
             drawerWidth: drawerCoverWidth(width),
             height,
@@ -3505,6 +3505,14 @@ const spectatorMomentum = computed(() => {
     const explanation = explainMomentum(scene, props.matchContext, { labels: labels.value });
     return { bar: broadcastWinBar(scene, props.matchContext), why: explanation.text || '' };
 });
+// "GG, name!" from the outcome's winner name, else the winner seat's name,
+// else a neutral "GG!" (never "undefined").
+const outcomeShout = computed(() => {
+    const outcome = props.scene?.outcome;
+    const name = String(outcome?.winnerName ?? '').trim() ||
+        String(allPlayers.value.find(player => player.id === outcome?.winnerId)?.name ?? '').trim();
+    return name ? `GG, ${name}!` : 'GG!';
+});
 const evaluation = computed(() => {
     const scene = activeScene.value;
     const bar = spectatorMomentum.value?.bar;
@@ -3516,6 +3524,24 @@ const evaluation = computed(() => {
     }
     return pixiEvaluation(scene, layers.value);
 });
+// The why and coach lines never cover cards: while they can show (a ready
+// context, Beginner level), the duel layout keeps their height free above
+// seat B's board. Stable per view, so the board does not jump per event.
+const spectatorLineSlots = computed(() => {
+    if (props.directed || viewMode.value !== 'spectator' || !spectatorDuel.value) return 0;
+    const why = pixiMatchContextReady(props.matchContext) ? 1 : 0;
+    const coach = storyLevel.value === 'beginner' ? 1 : 0;
+    return why + coach;
+});
+function spectatorLinesReserve(height) {
+    const slots = spectatorLineSlots.value;
+    if (!slots) return 0;
+    const cq = height / 100;
+    // One line: its font (with its px floor) × 1.3, plus 1cqh of padding;
+    // the CSS below keeps each line on a single row.
+    const line = Math.max(15, 1.67 * cq) * 1.3 + cq;
+    return slots * line + (slots - 1) * 0.4 * cq + 1.2 * cq;
+}
 // Beginner coach: one sentence (90 characters at most) on the newest event.
 const COACH_MAX = 90;
 const coachLine = computed(() => {
@@ -3672,6 +3698,7 @@ function setStoryLevel(value) {
 // first. Read from the cinema events for now; the director's
 // narrateTransition (Contract 3) will feed the same shape.
 const storyEntries = ref([]);
+watch(spectatorLineSlots, () => layoutScene(), { flush: 'post' });
 // Beginner: each concept explanation once per game, on its first entry
 // (the oldest); later entries show only the event line.
 const storyRows = computed(() => {
@@ -5389,19 +5416,23 @@ button {
     display: grid;
     justify-items: center;
     gap: .4cqh;
-    max-width: min(46cqw, 760px);
+    max-width: 60cqw;
     transform: translateX(-50%);
     pointer-events: none;
 }
 .pixi-spectator-why p {
+    max-width: 100%;
     margin: 0;
+    overflow: hidden;
     padding: .5cqh 1.2cqh;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     border-radius: 1.2cqh;
     background: rgb(8 10 13 / 88%);
     color: var(--ink);
     text-align: center;
 }
-.pixi-why-line { font-size: max(14px, 1.6cqh); font-weight: 600; }
+.pixi-why-line { font-size: max(15px, 1.6cqh); font-weight: 600; }
 /* 18 px at 1080p, at most 90 characters. */
 .pixi-coach-line { color: var(--gold-soft, #e6cf8f); font-size: max(15px, 1.67cqh); }
 

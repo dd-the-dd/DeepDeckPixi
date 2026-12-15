@@ -244,15 +244,20 @@ const tall = width => width * CARD_RATIO;
  * and lean away from the viewer. The result has the shape of
  * pixiTableLayout's, plus the scoreboard and the face-up hands.
  */
-export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox = false }) {
+export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox = false, topReserve = 0 }) {
     const vw = width / 100;
     const vh = height / 100;
     const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
     const x0 = 16 * vw;
     const x1 = Math.max(x0 + 20 * vw, Math.min(84 * vw, rightLimit));
-    const creatureHeight = tall(13 * vh);
-    const landHeight = tall(8.5 * vh);
-    const gap = 1.2 * vh;
+    // `topReserve` px are kept free above seat B's board (the spectator's
+    // why and coach lines): both boards shrink alike so nothing moves into
+    // the middle, and seat B's board starts that much lower.
+    const fullDepth = tall(13 * vh) + 1.2 * vh + tall(8.5 * vh);
+    const shrink = Math.max(0.6, (fullDepth - Math.max(0, topReserve)) / fullDepth);
+    const creatureHeight = tall(13 * vh) * shrink;
+    const landHeight = tall(8.5 * vh) * shrink;
+    const gap = 1.2 * vh * shrink;
     const depth = creatureHeight + gap + landHeight;
     const sideWidth = Math.min(30 * vw, 520);
     const midWidth = Math.max(9 * vw, 96);

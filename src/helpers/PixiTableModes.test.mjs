@@ -152,6 +152,19 @@ describe('spectator layout', () => {
         const localTop = small.local.hand.bottom - small.local.hand.cardWidth * 88 / 63;
         expect(localTop).toBeGreaterThan(small.local.board.y1);
     });
+    test('keeps the reserved top band free above seat B\'s board, at 1080p and 720p', () => {
+        for (const [width, height] of [[1920, 1080], [1280, 720]]) {
+            const plain = pixiSpectatorLayout({ width, height });
+            const reserve = 0.07 * height;
+            const kept = pixiSpectatorLayout({ width, height, topReserve: reserve });
+            const opponent = kept.opponents[0].board;
+            expect(opponent.y0).toBeCloseTo(plain.opponents[0].board.y0 + reserve, 5);
+            // Both boards shrink alike and keep the middle gap.
+            expect(kept.local.board.creatureHeight).toBeCloseTo(opponent.creatureHeight, 5);
+            expect(opponent.y1).toBeCloseTo(plain.opponents[0].board.y1, 5);
+            expect(kept.local.board.y0).toBeCloseTo(plain.local.board.y0, 5);
+        }
+    });
     test('cinema mode moves the scoreboard and the portraits inside the letterbox', () => {
         const cinema = pixiSpectatorLayout({ width: 1600, height: 900, letterbox: true });
         expect(cinema.scoreboard.top).toBeCloseTo(layout.scoreboard.top + 49.5);
