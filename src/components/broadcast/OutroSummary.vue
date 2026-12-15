@@ -60,7 +60,7 @@
         </div>
       </figure>
       <div v-if="card" class="bc-outro__card" data-test="outro-card">
-        <BroadcastCardImage :name="card.name" :type-line="card.typeLine" :image-url="card.imageUrl" :color="card.color" />
+        <BroadcastCardImage :name="card.name" :mana-cost="card.manaCost || ''" :type-line="card.typeLine" :image-url="card.imageUrl" :color="card.color" />
         <div class="bc-outro__card-text">
           <span class="dd-bc-tag">★ {{ t.cardOfTheMatch }}</span>
           <div class="bc-outro__card-name dd-bc-display">

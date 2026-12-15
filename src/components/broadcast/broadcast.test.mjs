@@ -219,7 +219,7 @@ describe('BroadcastLayer', () => {
 
     test('the stinger shows the card it is about beside the stamp', () => {
         const wrapper = mountLayer({ cues: [{ cardName: 'Solitude', kind: 'stinger', playerId: 'p2', text: 'Plan cut', tone: 'cut' }] });
-        expect(wrapper.find('.bc-stinger__card').attributes('aria-label')).toBe('Solitude');
+        expect(wrapper.find('.bc-stinger__card [role=img]').attributes('aria-label')).toBe('Solitude');
         expect(wrapper.find('[data-test=plan-line]').exists()).toBe(true);
     });
 
@@ -412,22 +412,26 @@ describe('pass 2: images, queues and clean unmounts', () => {
 
     test('the card image shows a designed fallback until the image loads, then fades it in', async () => {
         const wrapper = mount(BroadcastCardImage, { props: { color: '#f5a623', imageUrl: img('bolt'), name: 'Lightning Bolt', typeLine: 'Instant' } });
+        const art = () => wrapper.find('[data-test=card-art]');
         const fallback = wrapper.find('[data-test=card-fallback]');
         expect(fallback.text()).toContain('Lightning Bolt');
         expect(fallback.text()).toContain('Instant');
-        expect(wrapper.attributes('style')).toContain('#f5a623');
+        expect(art().attributes('style')).toContain('#f5a623');
         expect(wrapper.find('img').attributes('src')).toBe('/api/scryfall-images/normal/front/bolt.jpg');
-        expect(wrapper.classes()).not.toContain('is-loaded');
+        expect(art().classes()).not.toContain('is-loaded');
         await wrapper.find('img').trigger('load');
-        expect(wrapper.classes()).toContain('is-loaded');
+        expect(art().classes()).toContain('is-loaded');
         await wrapper.setProps({ imageUrl: img('ragavan') });
-        expect(wrapper.classes()).not.toContain('is-loaded');
+        expect(art().classes()).not.toContain('is-loaded');
         await wrapper.find('img').trigger('error');
         expect(wrapper.find('img').exists()).toBe(false);
         expect(wrapper.find('[data-test=card-fallback]').text()).toContain('Lightning Bolt');
-        const empty = mount(BroadcastCardImage, { props: { name: 'Ragavan' } });
+        const empty = mount(BroadcastCardImage, { props: { manaCost: '{R}{W/U}', name: 'Ragavan, Nimble Pilferer' } });
         expect(empty.find('img').exists()).toBe(false);
         expect(empty.text()).toContain('Ragavan');
+        // Mana symbols and a monogram make the fallback read as a card.
+        expect(empty.findAll('.pixi-card-art__mana i').map(node => node.text())).toEqual(['R', 'WU']);
+        expect(empty.find('.pixi-card-art__window b').text()).toBe('RN');
     });
 
     test('the intro rank badge sits outside the card, which shows its type line while loading', () => {
