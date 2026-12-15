@@ -231,7 +231,7 @@ function demoPlate(playerId, side) {
 
 createApp({
     render: () => h('div', { class: 'demo-stage' }, [
-        h(PixiGame, { autoPassStops: false, brandName: 'DeepDeck', mode: 'replay', scene, showDiagnostics: false }),
+        h(PixiGame, { autoPassStops: false, brandName: 'DeepDeck', format: settings.value.format, mode: 'replay', scene, showDiagnostics: false }),
         step.value.id === 'spectator' ? h('div', { class: 'demo-plates' }, [demoPlate(esper, 'top'), demoPlate(boros, 'bottom')]) : null,
         h(BroadcastLayer, {
             analysis,

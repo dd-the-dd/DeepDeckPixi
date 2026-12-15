@@ -1,36 +1,40 @@
 <template>
   <div
     class="pixi-broadcast-stage"
-    :class="{ 'is-directed': directed, 'is-portrait': resolved.format === '9:16' }"
+    :class="{ 'is-directed': directed, 'is-portrait': portrait }"
     :data-frame="displayFrame"
   >
-    <div class="pixi-broadcast-stage__camera" :style="cameraStyle">
-      <PixiGame
-        v-bind="$attrs"
-        :scene="tableScene"
+    <!-- 9:16: a centred, letterboxed portrait frame inside the host. -->
+    <div class="pixi-broadcast-stage__frame">
+      <div class="pixi-broadcast-stage__camera" :style="cameraStyle">
+        <PixiGame
+          v-bind="$attrs"
+          :scene="tableScene"
+          :match-context="matchContext"
+          :labels="labels"
+          :format="resolved.format"
+          @broadcast-cue="forwardCue"
+        />
+      </div>
+      <div
+        v-if="directed && resolved.momentum && scorebug"
+        class="pixi-broadcast-stage__scorebug"
+        role="status"
+      >
+        {{ scorebug }}
+      </div>
+      <BroadcastLayer
+        v-if="directed"
+        v-model:decklist-player-id="decklistPlayerId"
+        class="pixi-broadcast-stage__overlay"
+        :cues="activeCues"
         :match-context="matchContext"
+        :settings="resolved"
+        :players="overlayPlayers"
         :labels="labels"
-        @broadcast-cue="forwardCue"
+        :analysis="analysis"
       />
     </div>
-    <div
-      v-if="directed && resolved.momentum && scorebug"
-      class="pixi-broadcast-stage__scorebug"
-      role="status"
-    >
-      {{ scorebug }}
-    </div>
-    <BroadcastLayer
-      v-if="directed"
-      v-model:decklist-player-id="decklistPlayerId"
-      class="pixi-broadcast-stage__overlay"
-      :cues="activeCues"
-      :match-context="matchContext"
-      :settings="resolved"
-      :players="overlayPlayers"
-      :labels="labels"
-      :analysis="analysis"
-    />
   </div>
 </template>
 
@@ -89,6 +93,7 @@ const SHOT_KINDS = new Set(['coldOpen', 'intro']);
 
 const replay = computed(() => Array.isArray(props.scenes));
 const resolved = computed(() => resolveBroadcastSettings(props.settings));
+const portrait = computed(() => resolved.value.format === '9:16');
 const directed = computed(() => {
     const value = resolved.value;
     return ['coldOpen', 'intro', 'casters', 'lowerThirds', 'stingers', 'timelapse', 'outro', 'music']
@@ -304,6 +309,26 @@ defineExpose({ director, displayFrame });
     height: 100%;
     overflow: hidden;
 }
+.pixi-broadcast-stage__frame {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+/* A Short: the largest 9:16 box the host allows, centred on black bars,
+   whatever shape the host gives the stage. The table inside sees a portrait
+   host and lays itself out in bands. */
+.pixi-broadcast-stage.is-portrait {
+    display: grid;
+    place-items: center;
+    background: #000;
+    container-type: size;
+}
+.pixi-broadcast-stage.is-portrait .pixi-broadcast-stage__frame {
+    position: relative;
+    inset: auto;
+    width: min(100cqw, calc(100cqh * 9 / 16));
+    aspect-ratio: 9 / 16;
+}
 .pixi-broadcast-stage__camera {
     position: absolute;
     inset: 0;
@@ -335,6 +360,21 @@ defineExpose({ director, displayFrame });
     text-align: center;
     pointer-events: none;
     z-index: 5;
+}
+/* Portrait: one line under the table's scorebug row (150 px of 1920),
+   clear of the right 180 px; sizes follow the frame. */
+.is-portrait .pixi-broadcast-stage__frame { container-type: size; }
+.is-portrait .pixi-broadcast-stage__scorebug {
+    top: 7.9%;
+    right: 16.67%;
+    left: 4.44%;
+    max-width: none;
+    padding: .4cqh 1.6cqw;
+    overflow: hidden;
+    font-size: 2.4cqw;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
     .pixi-broadcast-stage__camera { transition: none; }

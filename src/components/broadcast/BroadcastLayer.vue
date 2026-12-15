@@ -277,7 +277,9 @@ const coldOpenCards = computed(() => {
 .bc-layer__casters { flex: none; }
 /* 9:16: clear of the Shorts UI (top 140, bottom 360 to 400, right 180 of 1080 x 1920). */
 .is-portrait .bc-layer__top { top: calc(160 * var(--bc-1)); left: calc(48 * var(--bc-1)); right: calc(180 * var(--bc-1)); }
-.is-portrait .bc-layer__bottom { flex-direction: column; align-items: stretch; gap: calc(12 * var(--bc-1)); right: calc(180 * var(--bc-1)); bottom: calc(400 * var(--bc-1)); left: calc(48 * var(--bc-1)); }
+/* Portrait: the lower third and casters sit in the table's focus band
+   (700-1160), beside the 420 px focus card, clear of both boards. */
+.is-portrait .bc-layer__bottom { flex-direction: column; align-items: stretch; gap: calc(12 * var(--bc-1)); right: calc(180 * var(--bc-1)); bottom: calc(770 * var(--bc-1)); left: calc(372 * var(--bc-1)); }
 
 .bc-shot-enter-active { transition: opacity var(--bc-dur-base) var(--bc-ease-out); }
 .bc-shot-leave-active { transition: opacity 200ms var(--bc-ease-in); }

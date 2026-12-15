@@ -72,8 +72,26 @@ export function pixiViewMode(scene) {
  * a spectated multiplayer table keeps the seat plates instead. Host
  * overrides (`scene.layers`) may turn known layers on or off, except that
  * player mode never shows the win-probability bar.
+ *
+ * `portrait` (the 9:16 spectator table) keeps only what fits a Short:
+ * the scorebug row with the lives, the boards and the focus card. Plates,
+ * deck panels, the story drawer, hands and the centre prompt go, whatever
+ * the host asked; the broadcast lower third carries the events.
  */
-export function pixiTableLayers(mode, { playerCount = 2, overrides = {} } = {}) {
+export const PIXI_PORTRAIT_LAYERS = Object.freeze({
+    drawer: false,
+    handFan: false,
+    handsVisible: false,
+    letterbox: false,
+    matchContext: false,
+    opponentHandBacks: false,
+    plates: false,
+    prompt: false,
+    stackCard: true,
+    story: false,
+});
+
+export function pixiTableLayers(mode, { playerCount = 2, overrides = {}, portrait = false } = {}) {
     const viewMode = PIXI_VIEW_MODES.includes(mode) ? mode : 'player';
     const layers = { ...MODE_LAYERS[viewMode] };
     if (viewMode === 'spectator' && playerCount > 2) {
@@ -87,6 +105,8 @@ export function pixiTableLayers(mode, { playerCount = 2, overrides = {} } = {}) 
         layers.evaluation = false;
         // Player mode keeps the rules' hidden information: no decklists.
         layers.matchContext = false;
+    } else if (portrait) {
+        Object.assign(layers, PIXI_PORTRAIT_LAYERS);
     }
     return layers;
 }

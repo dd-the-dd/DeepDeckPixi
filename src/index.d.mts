@@ -3,6 +3,8 @@ import type { DefineComponent } from 'vue';
 export const PixiGame: DefineComponent<{
     brandLogoUrl?: string;
     brandName?: string;
+    /** '9:16': the spectator table in portrait bands for a Short (also chosen when the host is taller than 1.3x its width). */
+    format?: '16:9' | '9:16' | null;
     labels?: PixiLabelOverrides;
     /** Spectator commentary level; empty: the viewer's remembered choice. Emits `update:level`. */
     level?: '' | 'beginner' | 'expert';
@@ -372,3 +374,15 @@ export function createBroadcastDirector(options?: {
 }): BroadcastDirector;
 
 export * from './shared/PixiReplayV2Element.mjs';
+
+export interface PixiPortraitBand { y0: number; y1: number }
+/** The 9:16 frame the portrait table is designed on: 1080x1920. */
+export const PIXI_PORTRAIT_FRAME: Readonly<{ width: number; height: number }>;
+/** Portrait bands in frame pixels: scorebug, opponent, focus, local, shortsUi. */
+export const PIXI_PORTRAIT_BANDS: Readonly<Record<'scorebug' | 'opponent' | 'focus' | 'local' | 'shortsUi', PixiPortraitBand>>;
+/** Frame margins; no text in the right one (the Shorts buttons). */
+export const PIXI_PORTRAIT_MARGINS: Readonly<{ left: number; right: number }>;
+/** Whether a table host gets the portrait layout. */
+export function pixiPortraitTable(options?: { width?: number; height?: number; format?: string | null }): boolean;
+/** Portrait spectator layout: the bands for a duel, a 2x2 grid for three or four players. */
+export function pixiPortraitLayout(options: { width: number; height: number; players?: Array<{ id: string; local?: boolean }> }): Record<string, unknown>;

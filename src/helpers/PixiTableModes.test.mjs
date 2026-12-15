@@ -50,6 +50,17 @@ describe('view modes and layers', () => {
         expect(pixiTableLayers('spectator', { playerCount: 4 })).toMatchObject({ scoreboard: false, evaluation: false, plates: true });
     });
 
+    test('the portrait spectator table drops plates, hands, drawer and prompt whatever the host asks', () => {
+        const portrait = pixiTableLayers('spectator', { overrides: { plates: true, story: true, handsVisible: true }, portrait: true });
+        expect(portrait).toMatchObject({
+            drawer: false, handsVisible: false, matchContext: false, plates: false, prompt: false, story: false,
+            scoreboard: true, evaluation: true, stackCard: true, cinematic: true,
+        });
+        expect(pixiTableLayers('spectator', { playerCount: 4, portrait: true })).toMatchObject({ plates: false, scoreboard: false });
+        // A player's own table never switches to the broadcast portrait.
+        expect(pixiTableLayers('player', { portrait: true })).toMatchObject({ plates: true, handFan: true, drawer: true });
+    });
+
     test('host overrides switch known layers only, and never show the evaluation to a player', () => {
         const spectator = pixiTableLayers('spectator', { overrides: { handsVisible: false, letterbox: true, bogus: true, cinematic: 'yes' } });
         expect(spectator.handsVisible).toBe(false);
