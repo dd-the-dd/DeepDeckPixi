@@ -140,6 +140,19 @@ export function pixiSpectatorSeats(players = []) {
 }
 
 /**
+ * A short name for a narrow slot (the portrait scorebug): the deck name
+ * from a ready match context, else the player name without the pilot
+ * suffix a host appends (" · Playbook", " (r12, frozen)", " | AI v12").
+ */
+export function pixiShortPlayerName(player, matchContext = null) {
+    const deck = matchContext?.status === 'ready' ? matchContext.players?.[player?.id]?.deckName : '';
+    if (deck && String(deck).trim()) return String(deck).trim();
+    const name = String(player?.name ?? '').trim();
+    const head = name.split(/\s+[·•|]\s+|\s*\(/u)[0].trim();
+    return head || name;
+}
+
+/**
  * Each laid-out board with its player, seat colour and name-tag anchor: the
  * outer corner, away from the combat middle (near-left of the bottom board,
  * far-left of the others). `entries` pair a board with a player.

@@ -155,6 +155,8 @@ export const defaultPixiLabels = Object.freeze({
     localBattlefield: 'VOTRE BATTLEFIELD',
     manaPool: 'Réserve de mana',
     matchScore: 'Manches gagnées',
+    // A percentage: French puts a space before the sign; English hosts pass '{value}%'.
+    percent: '{value} %',
     nextPlayer: 'Joueur suivant',
     opponentBattlefield: 'BATTLEFIELD ADVERSE',
     passPriority: 'Passer',

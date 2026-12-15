@@ -19,6 +19,7 @@ import {
     pixiSpectatorMultiLayout,
     pixiStackItemName,
     pixiStackKindLabel,
+    pixiShortPlayerName,
     pixiTableLayers,
     pixiThreatPlayerId,
     pixiTurnRing,
@@ -566,5 +567,21 @@ describe('stack object names and kinds', () => {
         expect(pixiStackKindLabel({ type: 'activatedAbility' }, labels)).toBe('Capacité activée');
         expect(pixiStackKindLabel({ type: 'spell' }, labels)).toBe('Sort');
         expect(pixiStackKindLabel({ type: 'Emblem' }, labels)).toBe('Emblem');
+    });
+});
+
+describe('pixiShortPlayerName', () => {
+    test('a ready match context gives the deck name', () => {
+        const context = { players: { a: { deckName: 'Temur Saga' } }, status: 'ready' };
+        expect(pixiShortPlayerName({ id: 'a', name: 'Agent · Playbook · r12' }, context)).toBe('Temur Saga');
+        expect(pixiShortPlayerName({ id: 'a', name: 'Agent · Playbook' }, { ...context, status: 'pending' })).toBe('Agent');
+    });
+
+    test('without a deck name, the pilot suffix goes', () => {
+        expect(pixiShortPlayerName({ id: 'x', name: 'Boros Humains · Playbook v2 · r3' })).toBe('Boros Humains');
+        expect(pixiShortPlayerName({ id: 'x', name: 'Temur Saga (AI v12, frozen)' })).toBe('Temur Saga');
+        expect(pixiShortPlayerName({ id: 'x', name: 'Bêta' })).toBe('Bêta');
+        expect(pixiShortPlayerName({ id: 'x', name: '(frozen)' })).toBe('(frozen)');
+        expect(pixiShortPlayerName(null)).toBe('');
     });
 });

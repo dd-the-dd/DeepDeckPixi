@@ -46,6 +46,8 @@ export interface PixiLabels {
     logEmpty: string;
     localBattlefield: string;
     manaPool: string;
+    /** A percentage, `{value}` the number: French '{value} %', English '{value}%'. */
+    percent: string;
     /** Accessible name of the best-of-N pips; read as "<label> : 1/2". */
     matchScore: string;
     nextPlayer: string;
