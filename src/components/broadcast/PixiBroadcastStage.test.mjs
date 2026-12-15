@@ -75,6 +75,19 @@ describe('PixiBroadcastStage', () => {
         expect(wrapper.emitted('hold').length).toBeGreaterThan(holdsBefore);
     });
 
+    test('overlays get the table seat colours: the local player is seat a even when listed second', async () => {
+        const all = scenes();
+        const base = all[0];
+        const swapped = { ...base, players: [base.players[1], { ...base.players[0], local: true }] };
+        const wrapper = mountStage({ frameIndex: 0, scene: swapped, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        const players = wrapper.findComponent(BroadcastLayerStub).props('players');
+        const local = players.find(player => player.id === base.players[0].id);
+        const other = players.find(player => player.id === base.players[1].id);
+        expect(local.color).toBe('#f5a623');
+        expect(other.color).toBe('#56b4e9');
+    });
+
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
