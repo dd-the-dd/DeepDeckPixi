@@ -158,8 +158,8 @@ export function canAttackAll(projection: Record<string, unknown> | null): boolea
 /** A Pixi scene as the table receives it (players, stack, combat, turn, outcome). */
 export type PixiScene = Record<string, unknown>;
 
-/** The Learner's matchup context (prop `matchContext`, contract 2); null or not ready = no matchup data. */
-export type PixiMatchContext = Record<string, unknown> | null;
+/** Matchup context for the broadcast helpers: null or not ready = no matchup data. */
+export type BroadcastMatchContext = PixiMatchContext | null;
 
 export type BroadcastLevel = 'beginner' | 'expert';
 
@@ -183,7 +183,7 @@ export interface BroadcastNarrationEntry {
 export function narrateTransition(
     previousScene: PixiScene | null,
     nextScene: PixiScene | null,
-    options?: { level?: BroadcastLevel; context?: PixiMatchContext; labels?: PixiLabelOverrides | Record<string, string> },
+    options?: { level?: BroadcastLevel; context?: BroadcastMatchContext; labels?: PixiLabelOverrides | Record<string, string> },
 ): BroadcastNarrationEntry[];
 
 export interface BroadcastMomentum {
@@ -193,13 +193,13 @@ export interface BroadcastMomentum {
 }
 
 export const MOMENTUM_WEIGHTS: Readonly<Record<string, number>>;
-export function estimateMomentum(scene: PixiScene | null, context?: PixiMatchContext): BroadcastMomentum;
+export function estimateMomentum(scene: PixiScene | null, context?: BroadcastMatchContext): BroadcastMomentum;
 export function smoothMomentum(previous: Record<string, number> | null, next: Record<string, number>, alpha?: number): Record<string, number>;
 
 /** Why the momentum leader is ahead, in one sentence (scorebug). leaderId is null when the estimate is even. */
 export function explainMomentum(
     scene: PixiScene | null,
-    context?: PixiMatchContext,
+    context?: BroadcastMatchContext,
     options?: { labels?: PixiLabelOverrides | Record<string, string> },
 ): {
     leaderId: string | null;
@@ -267,7 +267,7 @@ export const BROADCAST_SETTING_KEYS: readonly string[];
 export const BROADCAST_PRESETS: Readonly<Record<BroadcastPresetName, Readonly<BroadcastSettings>>>;
 export function resolveBroadcastSettings(input?: BroadcastSettingsInput): BroadcastSettings;
 
-export function analyzeGame(scenes: PixiScene[], context?: PixiMatchContext, settings?: BroadcastSettingsInput): BroadcastAnalysis;
+export function analyzeGame(scenes: PixiScene[], context?: BroadcastMatchContext, settings?: BroadcastSettingsInput): BroadcastAnalysis;
 
 export type BroadcastCue =
     | { kind: 'coldOpen'; frame: number; text: string; tag: string; cardName: string; playerId: string | null; durationMs: number }
@@ -300,7 +300,7 @@ export interface BroadcastDirector {
 }
 
 export function createBroadcastDirector(options?: {
-    context?: PixiMatchContext;
+    context?: BroadcastMatchContext;
     settings?: BroadcastSettingsInput;
     mode?: 'replay' | 'live';
     bufferFrames?: number;
