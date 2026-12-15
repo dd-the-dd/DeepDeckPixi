@@ -5,7 +5,7 @@
  * director (Contract 3) pass in.
  */
 import { resolvePixiLabels } from '../../helpers/PixiLabels.mjs';
-import { pixiSeatColors } from '../../helpers/PixiTableModes.mjs';
+import { PIXI_SEAT_COLORS, PIXI_SEAT_GLYPHS, pixiSeatColors } from '../../helpers/PixiTableModes.mjs';
 
 export const BROADCAST_SETTING_KEYS = Object.freeze([
     'coldOpen', 'intro', 'topThree', 'decklists', 'plan', 'momentum', 'coach',
@@ -50,22 +50,19 @@ export function broadcastLabels(labels) {
 }
 
 /**
- * Colour-blind-safe seat palette (Okabe-Ito hues) with a glyph per seat, so
- * colour is never the only cue. Seats follow the table's seat order (a, b, c, d).
+ * Seats share the table's colour-blind-safe palette and glyphs
+ * (`PIXI_SEAT_COLORS` / `PIXI_SEAT_GLYPHS` in PixiTableModes.mjs, the single
+ * source of truth), so overlays and table always match.
  */
-export const BROADCAST_SEATS = Object.freeze({
-    a: Object.freeze({ color: '#f5a623', glyph: '◆' }),
-    b: Object.freeze({ color: '#56b4e9', glyph: '●' }),
-    c: Object.freeze({ color: '#1fbf8f', glyph: '▲' }),
-    d: Object.freeze({ color: '#e07ab8', glyph: '■' }),
-});
+export const BROADCAST_SEATS = Object.freeze(Object.fromEntries(Object.keys(PIXI_SEAT_COLORS)
+    .map(key => [key, Object.freeze({ color: PIXI_SEAT_COLORS[key], glyph: PIXI_SEAT_GLYPHS[key] })])));
 
 /** Map of player id to `{ color, glyph }`; a player's own `color` wins over the palette. */
 export function broadcastSeats(players = []) {
-    const order = pixiSeatColors(players);
+    const table = pixiSeatColors(players);
     const keys = Object.keys(BROADCAST_SEATS);
     return new Map(players.map((player, index) => {
-        const seat = BROADCAST_SEATS[order.get(player.id)?.key ?? keys[index % keys.length]];
+        const seat = table.get(player.id) ?? BROADCAST_SEATS[keys[index % keys.length]];
         return [player.id, { color: player.color || player.seatColor || seat.color, glyph: player.glyph || seat.glyph }];
     }));
 }
