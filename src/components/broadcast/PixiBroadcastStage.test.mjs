@@ -64,6 +64,17 @@ describe('PixiBroadcastStage', () => {
         expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(rich);
     });
 
+    test('replay: a match context arriving late still plays the first frame intro and hold', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: null, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        const holdsBefore = wrapper.emitted('hold')?.length ?? 0;
+        await wrapper.setProps({ matchContext: duelContext });
+        const kinds = wrapper.findComponent(BroadcastLayerStub).props('cues').map(cue => cue.kind);
+        expect(kinds).toContain('intro');
+        expect(wrapper.emitted('hold').length).toBeGreaterThan(holdsBefore);
+    });
+
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
