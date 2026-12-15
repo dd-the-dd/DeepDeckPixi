@@ -46,6 +46,8 @@ export interface PixiLabels {
     stopPassTurn: string;
     turn: string;
     turnShort: string;
+    /** Broadcast narration, highlight, momentum-reason and cue templates ({placeholders}). */
+    broadcast?: Record<string, string>;
 }
 
 /**
@@ -99,7 +101,8 @@ export interface PixiStoryEntry {
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';
 
-export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps'>> & {
+export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps' | 'broadcast'>> & {
+    broadcast?: Record<string, string>;
     phases?: Partial<PixiLabels['phases']>;
     phaseSteps?: Partial<PixiLabels['phaseSteps']>;
 };
@@ -149,5 +152,159 @@ export function passTurnStep(projection: Record<string, unknown> | null, run: Pi
 export function rememberStack(run: PixiPassTurnRun, projection: Record<string, unknown> | null): PixiPassTurnRun;
 export function attackAllStep(projection: Record<string, unknown> | null, run: PixiAttackAllRun | null): PixiQuickPlayStep;
 export function canAttackAll(projection: Record<string, unknown> | null): boolean;
+
+// Broadcast director (contract 3): pure helpers over Pixi scenes.
+
+/** A Pixi scene as the table receives it (players, stack, combat, turn, outcome). */
+export type PixiScene = Record<string, unknown>;
+
+/** Matchup context for the broadcast helpers: null or not ready = no matchup data. */
+export type BroadcastMatchContext = PixiMatchContext | null;
+
+export type BroadcastLevel = 'beginner' | 'expert';
+
+export type BroadcastHighlightKind =
+    | 'keyCard' | 'lineCut' | 'lifeSwing' | 'lethalOnBoard' | 'bigBlock' | 'comeback' | 'topdeck' | 'elimination' | 'gameWon';
+
+export const HIGHLIGHT_KINDS: readonly BroadcastHighlightKind[];
+
+export interface BroadcastNarrationEntry {
+    id: string;
+    kind: string;
+    playerId: string | null;
+    cardName: string;
+    imageUrl: string;
+    text: string;
+    /** Beginner explanation of why it matters; null for experts. */
+    detail: string | null;
+    highlight: { kind: BroadcastHighlightKind; text: string; score: number } | null;
+}
+
+export function narrateTransition(
+    previousScene: PixiScene | null,
+    nextScene: PixiScene | null,
+    options?: { level?: BroadcastLevel; context?: BroadcastMatchContext; labels?: PixiLabelOverrides | Record<string, string> },
+): BroadcastNarrationEntry[];
+
+export interface BroadcastMomentum {
+    byPlayer: Record<string, number>;
+    source: 'estimate';
+    factors: Record<string, { board: number; hand: number; incoming: number; lands: number; life: number; others: number; plan: number; survival: number }>;
+}
+
+export const MOMENTUM_WEIGHTS: Readonly<Record<string, number>>;
+export function estimateMomentum(scene: PixiScene | null, context?: BroadcastMatchContext): BroadcastMomentum;
+export function smoothMomentum(previous: Record<string, number> | null, next: Record<string, number>, alpha?: number): Record<string, number>;
+
+/** Why the momentum leader is ahead, in one sentence (scorebug). leaderId is null when the estimate is even. */
+export function explainMomentum(
+    scene: PixiScene | null,
+    context?: BroadcastMatchContext,
+    options?: { labels?: PixiLabelOverrides | Record<string, string> },
+): {
+    leaderId: string | null;
+    text: string;
+    reasons: Array<{ kind: 'lethal' | 'lowLife' | 'board' | 'plan' | 'cards' | 'life'; text: string }>;
+    factors: BroadcastMomentum['factors'];
+};
+
+export interface BroadcastHighlight {
+    frame: number;
+    kind: BroadcastHighlightKind;
+    score: number;
+    playerId: string | null;
+    cardName: string;
+    cardId: string | null;
+    imageUrl: string;
+    text: string;
+    /** True for estimates (lethal on board ignores tricks and evasion). */
+    approximate: boolean;
+    targetPlayerId?: string;
+    momentumBefore: Record<string, number>;
+    momentumAfter: Record<string, number>;
+}
+
+export interface BroadcastAnalysis {
+    highlights: BroadcastHighlight[];
+    coldOpenFrame: number | null;
+    deadSpans: Array<{ from: number; to: number }>;
+    cardOfTheMatch: { name: string; playerId: string; reason: string; frame: number; imageUrl: string } | null;
+    momentum: Array<{ frame: number; byPlayer: Record<string, number> }>;
+}
+
+export interface BroadcastSettings {
+    coldOpen: boolean;
+    intro: boolean;
+    topThree: boolean;
+    decklists: boolean;
+    plan: boolean;
+    momentum: boolean;
+    coach: boolean;
+    casters: boolean;
+    lowerThirds: boolean;
+    stingers: boolean;
+    timelapse: boolean;
+    outro: boolean;
+    music: boolean;
+    format: '16:9' | '9:16';
+    level: BroadcastLevel;
+    preset: BroadcastPresetName;
+    bufferMs: number;
+    frameMs: number;
+    leadInFrames: number;
+    lowerThirdThreshold: number;
+    minDeadFrames: number;
+    stingerSpacingMs: number;
+    stingerThreshold: number;
+    timelapseRate: number;
+    coldOpenThreshold: number;
+}
+
+export type BroadcastPresetName = 'spectator' | 'broadcast' | 'short';
+export type BroadcastSettingsInput = BroadcastPresetName | (Partial<BroadcastSettings> & { labels?: unknown });
+
+export const BROADCAST_SETTING_KEYS: readonly string[];
+export const BROADCAST_PRESETS: Readonly<Record<BroadcastPresetName, Readonly<BroadcastSettings>>>;
+export function resolveBroadcastSettings(input?: BroadcastSettingsInput): BroadcastSettings;
+
+export function analyzeGame(scenes: PixiScene[], context?: BroadcastMatchContext, settings?: BroadcastSettingsInput): BroadcastAnalysis;
+
+export type BroadcastCue =
+    | { kind: 'coldOpen'; frame: number; text: string; tag: string; cardName: string; playerId: string | null; durationMs: number }
+    | { kind: 'intro' }
+    | { kind: 'outro'; summary: { winnerId: string | null; winnerName: string | null; turn: number; text: string; cardOfTheMatch: BroadcastAnalysis['cardOfTheMatch']; momentum: BroadcastAnalysis['momentum'] } }
+    | { kind: 'lowerThird'; tag: string; text: string; playerId: string | null; durationMs: number }
+    | { kind: 'stinger'; text: string; tone: 'cut' | 'key' | 'lethal'; durationMs: number }
+    | { kind: 'caster'; role: 'playByPlay' | 'color'; text: string }
+    | { kind: 'focus'; cardId?: string; playerId?: string; zoom: number; durationMs: number }
+    | { kind: 'sound'; cue: 'highlight' | 'lineCut' | 'lethal' | 'bigCast' | 'elimination' | 'victory' }
+    | { kind: 'tension'; level: number };
+
+export const BROADCAST_MOTION: Readonly<Record<string, number>>;
+export function lowerThirdDuration(text: string): number;
+export function tensionBand(level: number): 'calm' | 'tension' | 'climax';
+
+export interface BroadcastDirector {
+    mode: 'replay' | 'live';
+    bufferFrames: number;
+    settings: BroadcastSettings;
+    setScenes(scenes: PixiScene[]): void;
+    pushScene(scene: PixiScene): void;
+    /** Last frame whose cues are decided (live: the newest frame minus bufferFrames, or the end). */
+    readyFrame(): number;
+    cuesAt(frameIndex: number): BroadcastCue[];
+    playbackRateAt(frameIndex: number): number;
+    narrationAt(frameIndex: number): BroadcastNarrationEntry[];
+    momentumAt(frameIndex: number): { byPlayer: Record<string, number>; source: 'estimate'; leaderId: string | null; text: string } | null;
+    analysis(): BroadcastAnalysis;
+}
+
+export function createBroadcastDirector(options?: {
+    context?: BroadcastMatchContext;
+    settings?: BroadcastSettingsInput;
+    mode?: 'replay' | 'live';
+    bufferFrames?: number;
+    labels?: PixiLabelOverrides | Record<string, string>;
+}): BroadcastDirector;
 
 export * from './shared/PixiReplayV2Element.mjs';
