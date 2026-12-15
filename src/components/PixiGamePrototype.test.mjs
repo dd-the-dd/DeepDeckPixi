@@ -103,6 +103,18 @@ describe('Pixi game controls', () => {
         }));
         wrapper.unmount();
     });
+    test('the linked-exile tag comes from the labels (French default, host override)', async () => {
+        const scene = liveScene();
+        scene.players = [{
+            battlefield: [], hand: [], id: 'player-1', life: 20, local: true, name: 'Etienne',
+            zones: [{ cards: [{ id: 'exile-1', imageUrl: '/x.jpg', linkedTo: 'source', name: 'Linked card' }], count: 1, id: 'exile' }],
+        }];
+        const wrapper = mount(PixiGamePrototype, { props: { labels: { linkedExile: 'Linked exile', linkedExileShort: 'LINKED' }, scene } });
+        await wrapper.vm.openKnownZone(scene.players[0], scene.players[0].zones[0]);
+        expect(wrapper.get('.pixi-zone-inspector').text()).toContain('Linked exile');
+        expect(wrapper.get('.pixi-zone-inspector').text()).not.toContain('Exil lié');
+        wrapper.unmount();
+    });
 
     test('shows two readable players and compact summaries on a four-player phone', async () => {
         const previousWidth = window.innerWidth;
