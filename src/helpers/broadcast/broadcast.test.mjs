@@ -1,0 +1,416 @@
+import { describe, expect, test } from 'vitest';
+import {
+    BROADCAST_PRESETS,
+    analyzeGame,
+    createBroadcastDirector,
+    estimateMomentum,
+    explainMomentum,
+    lowerThirdDuration,
+    narrateTransition,
+    resolveBroadcastSettings,
+    smoothMomentum,
+} from '../../index.mjs';
+import { createTable, duelContext as context, fourPlayerScenes, longGame, scriptedDuel } from './__fixtures__/scenes.mjs';
+
+const sum = values => Object.values(values).reduce((total, value) => total + value, 0);
+const last = list => list[list.length - 1];
+
+function duelTable() {
+    return createTable([{ id: 'ana', name: 'Ana' }, { id: 'eli', name: 'Eli' }]);
+}
+
+describe('narrateTransition', () => {
+    test('a key card cast is a highlight, explained to beginners and terse for experts', () => {
+        const table = duelTable();
+        table.give('ana', 'Adeline, Resplendent Cathar');
+        table.snap().cast('ana', 'Adeline, Resplendent Cathar');
+        const [before, after] = table.frames;
+        const [entry] = narrateTransition(before, after, { context });
+        expect(entry).toMatchObject({
+            cardName: 'Adeline, Resplendent Cathar',
+            kind: 'cast',
+            playerId: 'ana',
+            text: 'Ana lance Adeline, Resplendent Cathar.',
+        });
+        expect(entry.detail).toContain('carries 68% of the wins before turn 6');
+        expect(entry.highlight).toMatchObject({ kind: 'keyCard', text: 'Carte clé pour Boros : Adeline, Resplendent Cathar.' });
+        expect(entry.highlight.score).toBeGreaterThan(0.5);
+        const [expert] = narrateTransition(before, after, { context, level: 'expert' });
+        expect(expert.text).toBe('Ana : Adeline, Resplendent Cathar.');
+        expect(expert.detail).toBeNull();
+    });
+
+    test('without a match context there is no key card and no matchup detail', () => {
+        const table = duelTable();
+        table.give('ana', 'Adeline, Resplendent Cathar');
+        table.snap().cast('ana', 'Adeline, Resplendent Cathar');
+        const [entry] = narrateTransition(table.frames[0], table.frames[1], { context: null });
+        expect(entry.highlight).toBeNull();
+        expect(entry.detail).toBeNull();
+        expect(narrateTransition(table.frames[0], table.frames[1], { context: { status: 'pending' } })[0].highlight).toBeNull();
+    });
+
+    test('an answer that removes a plan piece cuts the line, with the plan share', () => {
+        const table = duelTable();
+        table.give('ana', 'Adeline, Resplendent Cathar');
+        table.cast('ana', 'Adeline, Resplendent Cathar').resolve();
+        const adeline = table.permanent('ana', 'Adeline, Resplendent Cathar');
+        table.give('eli', 'Swords to Plowshares');
+        table.cast('eli', 'Swords to Plowshares', [adeline.id]).resolve(t => {
+            t.move(adeline.id, 'exile');
+            t.setLife('ana', 23);
+        });
+        const entries = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
+        const removal = entries.find(entry => entry.kind === 'leave');
+        expect(removal.text).toBe('Swords to Plowshares exile Adeline, Resplendent Cathar.');
+        expect(removal.highlight).toMatchObject({ kind: 'lineCut', text: 'Coupe le plan qui porte 68 % des victoires de Boros.' });
+        expect(entries.find(entry => entry.kind === 'life').text).toBe('Ana gagne 3 points de vie et remonte à 23.');
+    });
+
+    test('an attack tells beginners what happens without an answer', () => {
+        const table = duelTable();
+        for (const name of ['Adeline, Resplendent Cathar', 'Thalia, Guardian of Thraben', 'Ragavan, Nimble Pilferer']) {
+            table.give('ana', name);
+            table.cast('ana', name).resolve();
+        }
+        table.give('eli', 'Murktide Regent');
+        table.cast('eli', 'Murktide Regent').resolve();
+        table.setLife('eli', 14);
+        table.snap();
+        const attackers = table.state.players[0].battlefield.map(card => card.id);
+        table.attack('ana', attackers, 'eli');
+        const [entry] = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
+        expect(entry.kind).toBe('attack');
+        expect(entry.text).toBe('Ana attaque avec Adeline, Resplendent Cathar, Thalia, Guardian of Thraben et Ragavan, Nimble Pilferer.');
+        expect(entry.detail).toBe('Eli n’a qu’un bloqueur ; sans réponse, il tomberait à 7.');
+        expect(entry.highlight).toBeNull();
+    });
+
+    test('an attack the defender cannot survive unblocked is lethal on board', () => {
+        const table = duelTable();
+        table.give('eli', 'Murktide Regent');
+        table.cast('eli', 'Murktide Regent').resolve();
+        table.setLife('ana', 6);
+        table.snap().attack('eli', [table.permanent('eli', 'Murktide Regent').id], 'ana');
+        const [entry] = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
+        expect(entry.detail).toBe('C’est létal sur le plateau : Ana doit répondre tout de suite.');
+        expect(entry.highlight).toMatchObject({ kind: 'lethalOnBoard' });
+        expect(entry.highlight.score).toBeGreaterThanOrEqual(0.8);
+    });
+
+    test('a counterspell that stops a plan piece is a counter and a line cut', () => {
+        const table = duelTable();
+        table.give('ana', 'Adeline, Resplendent Cathar');
+        table.give('eli', 'Force of Will');
+        table.cast('ana', 'Adeline, Resplendent Cathar').cast('eli', 'Force of Will').counterTop();
+        const entries = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({ cardName: 'Force of Will', kind: 'counter', text: 'Force of Will contre Adeline, Resplendent Cathar.' });
+        expect(entries[0].detail).toContain('ne se résout jamais');
+        expect(entries[0].highlight.kind).toBe('lineCut');
+    });
+
+    test('life lost to a resolving spell names the spell', () => {
+        const table = duelTable();
+        table.give('ana', 'Lightning Bolt');
+        table.cast('ana', 'Lightning Bolt', ['eli']).resolve(t => t.setLife('eli', 17));
+        const entries = narrateTransition(table.frames.at(-2), table.frames.at(-1), { context });
+        expect(entries.map(entry => entry.text)).toEqual(['Lightning Bolt inflige 3 à Eli, qui tombe à 17.']);
+    });
+
+    test('host labels translate every template', () => {
+        const table = duelTable();
+        table.give('ana', 'Adeline, Resplendent Cathar');
+        table.snap().cast('ana', 'Adeline, Resplendent Cathar');
+        const labels = { broadcast: { casts: '{player} casts {card}.', highlightKeyCard: 'Key card for {deck}: {card}.' } };
+        const [entry] = narrateTransition(table.frames[0], table.frames[1], { context, labels });
+        expect(entry.text).toBe('Ana casts Adeline, Resplendent Cathar.');
+        expect(entry.highlight.text).toBe('Key card for Boros: Adeline, Resplendent Cathar.');
+    });
+
+    test('a priority pass tells nothing; spectator narration only uses player names', () => {
+        const { frames } = scriptedDuel();
+        expect(narrateTransition(frames[3], frames[4], { context })).toEqual([]);
+        const texts = frames.slice(1).flatMap((scene, index) => narrateTransition(frames[index], scene, { context }))
+            .flatMap(entry => [entry.text, entry.detail ?? '']);
+        expect(texts.length).toBeGreaterThan(30);
+        expect(texts.join(' ')).not.toMatch(/\b(Toi|Tu|Vous|You|tu|vous)\b/u);
+        expect(narrateTransition(null, frames[0])).toEqual([]);
+    });
+});
+
+describe('estimateMomentum', () => {
+    test('shares sum to 1, favour the stronger side and give the winner everything', () => {
+        const { frames } = scriptedDuel();
+        for (const scene of frames) {
+            const { byPlayer, source } = estimateMomentum(scene, context);
+            expect(source).toBe('estimate');
+            expect(sum(byPlayer)).toBeCloseTo(1, 10);
+        }
+        const table = duelTable();
+        table.give('ana', 'Murktide Regent');
+        table.cast('ana', 'Murktide Regent').resolve();
+        expect(estimateMomentum(last(table.frames), context).byPlayer.ana).toBeGreaterThan(0.6);
+        expect(estimateMomentum(last(frames), context).byPlayer).toEqual({ ana: 0, eli: 1 });
+    });
+
+    test('four players: eliminated players get 0, the rest share 1', () => {
+        const frames = fourPlayerScenes();
+        const { byPlayer } = estimateMomentum(last(frames), null);
+        expect(Object.keys(byPlayer)).toEqual(['p1', 'p2', 'p3', 'p4']);
+        expect(byPlayer.p4).toBe(0);
+        expect(sum(byPlayer)).toBeCloseTo(1, 10);
+        expect(byPlayer.p1).toBeGreaterThan(byPlayer.p2);
+        expect(estimateMomentum(frames[0], null).byPlayer.p4).toBeLessThan(estimateMomentum(frames[0], null).byPlayer.p1);
+    });
+
+    test('smoothing blends, renormalises and keeps eliminated players at 0', () => {
+        expect(smoothMomentum(null, { a: 0.8, b: 0.2 })).toEqual({ a: 0.8, b: 0.2 });
+        const smoothed = smoothMomentum({ a: 0.4, b: 0.6 }, { a: 0.8, b: 0.2 }, 0.5);
+        expect(smoothed.a).toBeCloseTo(0.6, 10);
+        expect(smoothMomentum({ a: 0.5, b: 0.3, c: 0.2 }, { a: 0.7, b: 0.3, c: 0 }).c).toBe(0);
+    });
+
+    test('explainMomentum names why the leader is ahead, or calls it even', () => {
+        const table = duelTable();
+        table.give('eli', 'Murktide Regent');
+        table.cast('eli', 'Murktide Regent').resolve();
+        table.setLife('ana', 6);
+        const explanation = explainMomentum(table.snap().frames.at(-1), context);
+        expect(explanation.leaderId).toBe('eli');
+        expect(explanation.text).toBe('Esper mène : létal possible au prochain tour, Boros à 6.');
+        expect(explanation.reasons.map(reason => reason.kind)).toEqual(['lethal', 'lowLife']);
+        expect(explanation.factors.eli.board).toBeGreaterThan(0);
+        const even = explainMomentum(duelTable().snap().frames[0], context);
+        expect(even).toMatchObject({ leaderId: null, text: 'Partie équilibrée.' });
+        const english = explainMomentum(table.frames.at(-1), null, { labels: { explainLead: '{deck} leads: {reasons}.', reasonLethal: 'lethal next turn', reasonLowLife: '{player} at {life}' } });
+        expect(english.text).toBe('Eli leads: lethal next turn, Ana at 6.');
+    });
+});
+
+describe('analyzeGame', () => {
+    test('finds the story of a duel: key cards, the cut, the topdeck, the comeback and the win', () => {
+        const { frames } = scriptedDuel();
+        const analysis = analyzeGame(frames, context, 'broadcast');
+        const kinds = new Set(analysis.highlights.map(item => item.kind));
+        for (const kind of ['keyCard', 'lineCut', 'lifeSwing', 'topdeck', 'comeback', 'gameWon']) expect(kinds).toContain(kind);
+        for (const item of analysis.highlights) {
+            expect(item.score).toBeGreaterThanOrEqual(0);
+            expect(item.score).toBeLessThanOrEqual(1);
+            expect(item.text).toBeTruthy();
+        }
+        const swords = analysis.highlights.find(item => item.kind === 'lineCut');
+        expect(swords).toMatchObject({ cardName: 'Swords to Plowshares', playerId: 'eli' });
+        const topdeck = analysis.highlights.find(item => item.kind === 'topdeck');
+        expect(topdeck).toMatchObject({ cardName: 'Murktide Regent', playerId: 'eli' });
+        expect(analysis.highlights.find(item => item.kind === 'comeback').playerId).toBe('eli');
+        expect(last(analysis.highlights)).toMatchObject({ frame: frames.length - 1, kind: 'gameWon', playerId: 'eli' });
+        const cold = analysis.highlights.find(item => item.frame === analysis.coldOpenFrame && item.kind !== 'gameWon');
+        expect(cold.kind).toBe('lineCut');
+        expect(analysis.cardOfTheMatch).toMatchObject({ playerId: 'eli' });
+        expect(['Toxic Deluge', 'Swords to Plowshares', 'Murktide Regent']).toContain(analysis.cardOfTheMatch.name);
+        expect(analysis.deadSpans[0]).toEqual({ from: 1, to: 18 });
+        expect(analysis.momentum).toHaveLength(frames.length);
+        for (const point of analysis.momentum) expect(sum(point.byPlayer)).toBeCloseTo(1, 10);
+        expect(last(analysis.momentum).byPlayer).toEqual({ ana: 0, eli: 1 });
+    });
+
+    test('four players: a lethal attack, then an elimination', () => {
+        const analysis = analyzeGame(fourPlayerScenes(), null, 'broadcast');
+        expect(analysis.highlights.map(item => [item.kind, item.playerId])).toEqual([
+            ['lethalOnBoard', 'p1'],
+            ['elimination', 'p4'],
+        ]);
+        expect(analysis.highlights[0]).toMatchObject({ approximate: true, targetPlayerId: 'p4' });
+    });
+
+    test('an empty game has no highlights', () => {
+        expect(analyzeGame([], null)).toEqual({ cardOfTheMatch: null, coldOpenFrame: null, deadSpans: [], highlights: [], momentum: [] });
+    });
+
+    test('a 600-frame replay is analysed quickly and deterministically', () => {
+        const frames = longGame(67);
+        expect(frames.length).toBeGreaterThanOrEqual(600);
+        analyzeGame(structuredClone(frames), context, 'broadcast');
+        const copy = structuredClone(frames);
+        const started = performance.now();
+        const analysis = analyzeGame(copy, context, 'broadcast');
+        const elapsed = performance.now() - started;
+        // Target < 50 ms; the bound is loose so a busy CI machine does not flake.
+        expect(elapsed).toBeLessThan(400);
+        expect(analyzeGame(structuredClone(frames), context, 'broadcast')).toEqual(analysis);
+    });
+});
+
+describe('createBroadcastDirector', () => {
+    const cueKinds = cues => cues.map(cue => cue.kind);
+
+    function replay(settings = 'broadcast', frames = scriptedDuel().frames) {
+        const director = createBroadcastDirector({ context, mode: 'replay', settings });
+        director.setScenes(frames);
+        return { director, frames };
+    }
+
+    test('broadcast replay: cold open on the decisive frame, then the intro', () => {
+        const { director, frames } = replay();
+        const cues = director.cuesAt(0);
+        expect(cueKinds(cues).slice(0, 2)).toEqual(['coldOpen', 'intro']);
+        expect(cues[0]).toMatchObject({ durationMs: 2500, frame: director.analysis().coldOpenFrame, tag: 'LIGNE COUPÉE' });
+        expect(director.cuesAt(frames.length)).toEqual([]);
+        expect(director.cuesAt(-1)).toEqual([]);
+    });
+
+    test('one lower third at a time, each turn change or highlight, with a readable hold', () => {
+        const { director, frames } = replay();
+        let turnThirds = 0;
+        frames.forEach((scene, frame) => {
+            const thirds = director.cuesAt(frame).filter(cue => cue.kind === 'lowerThird');
+            expect(thirds.length).toBeLessThanOrEqual(1);
+            for (const third of thirds) {
+                expect(third.durationMs).toBe(lowerThirdDuration(`${third.tag} ${third.text}`));
+                expect(third.durationMs).toBeGreaterThanOrEqual(3500);
+                expect(third.durationMs).toBeLessThanOrEqual(6000);
+                if (third.tag.startsWith('TOUR')) turnThirds += 1;
+            }
+        });
+        expect(turnThirds).toBeGreaterThan(8);
+        expect(director.cuesAt(1).find(cue => cue.kind === 'lowerThird')).toMatchObject({ tag: 'TOUR 1', text: 'Accéléré ×3 : rien de décisif pour l’instant.' });
+    });
+
+    test('stingers are rare: high scores only, 20 s of playback apart (the win always gets one)', () => {
+        const { director, frames } = replay();
+        let time = 0;
+        const stingers = [];
+        frames.forEach((scene, frame) => {
+            for (const cue of director.cuesAt(frame)) if (cue.kind === 'stinger') stingers.push({ cue, frame, time });
+            time += director.settings.frameMs / director.playbackRateAt(frame);
+        });
+        expect(stingers.length).toBeGreaterThanOrEqual(2);
+        expect(stingers[0].cue).toMatchObject({ durationMs: 900, text: 'LIGNE COUPÉE', tone: 'cut' });
+        expect(last(stingers).cue).toMatchObject({ text: 'VICTOIRE', tone: 'lethal' });
+        stingers.slice(0, -1).forEach((entry, index) => {
+            if (index > 0) expect(entry.time - stingers[index - 1].time).toBeGreaterThanOrEqual(20000);
+        });
+    });
+
+    test('time-lapse speeds up dead spans only, never a highlight lead-in', () => {
+        const { director, frames } = replay();
+        const analysis = director.analysis();
+        const rates = frames.map((scene, frame) => director.playbackRateAt(frame));
+        expect(new Set(rates)).toEqual(new Set([1, 3]));
+        for (let frame = 2; frame <= 15; frame += 1) expect(rates[frame]).toBe(3);
+        for (const item of analysis.highlights) {
+            for (let frame = Math.max(0, item.frame - 3); frame <= item.frame; frame += 1) expect(rates[frame]).toBe(1);
+        }
+        const short = replay('short').director;
+        expect(short.playbackRateAt(5)).toBe(4);
+        expect(cueKinds(short.cuesAt(0))).toContain('coldOpen');
+        expect(cueKinds(short.cuesAt(0))).not.toContain('intro');
+    });
+
+    test('casters alternate play-by-play and colour, and anticipate from the buffer', () => {
+        const { director, frames } = replay();
+        const lines = frames.flatMap((scene, frame) => director.cuesAt(frame).filter(cue => cue.kind === 'caster'));
+        expect(lines.some(line => line.role === 'playByPlay')).toBe(true);
+        expect(lines.some(line => line.role === 'color')).toBe(true);
+        expect(lines.map(line => line.text)).toContain('Surveillez Swords to Plowshares dans la main de Eli.');
+        frames.forEach((scene, frame) => {
+            const roles = director.cuesAt(frame).filter(cue => cue.kind === 'caster').map(cue => cue.role);
+            expect(['', 'playByPlay', 'color', 'playByPlay,color']).toContain(roles.join(','));
+        });
+    });
+
+    test('highlights get focus and sound; tension follows the game; the outro sums it up', () => {
+        const { director, frames } = replay();
+        const lineCut = director.analysis().highlights.find(item => item.kind === 'lineCut');
+        const cues = director.cuesAt(lineCut.frame);
+        expect(cues).toContainEqual({ cardId: lineCut.cardId, durationMs: 700, kind: 'focus', zoom: expect.any(Number) });
+        expect(cues).toContainEqual({ cue: 'lineCut', kind: 'sound' });
+        const zoom = cues.find(cue => cue.kind === 'focus').zoom;
+        expect(zoom).toBeGreaterThanOrEqual(1.35);
+        expect(zoom).toBeLessThanOrEqual(1.8);
+        const tension = frames.flatMap((scene, frame) => director.cuesAt(frame)).filter(cue => cue.kind === 'tension');
+        expect(tension[0].level).toBeLessThan(0.4);
+        expect(tension.some(cue => cue.level >= 0.75)).toBe(true);
+        expect(last(tension).level).toBe(0);
+        const end = director.cuesAt(frames.length - 1);
+        expect(end).toContainEqual({ cue: 'victory', kind: 'sound' });
+        const outro = end.find(cue => cue.kind === 'outro');
+        expect(outro.summary).toMatchObject({ text: 'Eli gagne au tour 14.', winnerId: 'eli', winnerName: 'Eli' });
+        expect(outro.summary.momentum).toHaveLength(frames.length);
+        expect(director.momentumAt(frames.length - 2)).toMatchObject({ leaderId: 'eli', source: 'estimate' });
+        expect(director.narrationAt(lineCut.frame).some(entry => entry.highlight?.kind === 'lineCut')).toBe(true);
+    });
+
+    test('the spectator preset directs nothing', () => {
+        const { director, frames } = replay('spectator');
+        frames.forEach((scene, frame) => {
+            expect(director.cuesAt(frame)).toEqual([]);
+            expect(director.playbackRateAt(frame)).toBe(1);
+        });
+    });
+
+    test('live: frames are decided bufferFrames late, and match the replay once the buffer has passed', () => {
+        const { frames } = scriptedDuel();
+        // Same horizon in both modes: a replay director with bufferFrames 6.
+        const replayWithSameBuffer = createBroadcastDirector({ bufferFrames: 6, context, mode: 'replay', settings: 'broadcast' });
+        replayWithSameBuffer.setScenes(frames);
+        const live = createBroadcastDirector({ bufferFrames: 6, context, mode: 'live', settings: 'broadcast' });
+        expect(live.readyFrame()).toBe(-7);
+        frames.forEach((scene, index) => {
+            live.pushScene(scene);
+            const ready = live.readyFrame();
+            expect(ready).toBe(index === frames.length - 1 ? index : index - 6);
+            if (ready + 1 <= index) {
+                expect(live.cuesAt(ready + 1)).toEqual([]);
+                expect(live.playbackRateAt(ready + 1)).toBe(1);
+            }
+            if (ready >= 0) {
+                expect(live.cuesAt(ready).filter(cue => cue.kind !== 'coldOpen'))
+                    .toEqual(replayWithSameBuffer.cuesAt(ready).filter(cue => cue.kind !== 'coldOpen'));
+            }
+        });
+        frames.forEach((scene, frame) => {
+            expect(live.playbackRateAt(frame)).toBe(replayWithSameBuffer.playbackRateAt(frame));
+            expect(live.cuesAt(frame).filter(cue => cue.kind !== 'coldOpen'))
+                .toEqual(replayWithSameBuffer.cuesAt(frame).filter(cue => cue.kind !== 'coldOpen'));
+        });
+        // Live has no cold open unless the first buffer holds a highlight.
+        expect(cueKinds(live.cuesAt(0))).not.toContain('coldOpen');
+        expect(cueKinds(replayWithSameBuffer.cuesAt(0))).toContain('coldOpen');
+    });
+
+    test('live cold open comes from a highlight already in the buffer', () => {
+        const frames = fourPlayerScenes();
+        const live = createBroadcastDirector({ bufferFrames: 8, mode: 'live', settings: 'broadcast' });
+        for (const scene of frames) live.pushScene(scene);
+        expect(live.readyFrame()).toBe(-1 + frames.length - 8);
+        expect(live.cuesAt(0)).toEqual([]);
+        const longer = createBroadcastDirector({ bufferFrames: 4, mode: 'live', settings: 'broadcast' });
+        for (const scene of frames) longer.pushScene(scene);
+        expect(longer.cuesAt(0)[0]).toMatchObject({ frame: 4, kind: 'coldOpen' });
+    });
+
+    test('directors are deterministic', () => {
+        const { frames } = scriptedDuel();
+        const first = replay('broadcast', frames).director;
+        const second = replay('broadcast', structuredClone(frames)).director;
+        frames.forEach((scene, frame) => expect(first.cuesAt(frame)).toEqual(second.cuesAt(frame)));
+    });
+});
+
+describe('broadcast settings', () => {
+    test('presets: spectator directs nothing, broadcast everything, short is a hard-cut 9:16', () => {
+        expect(BROADCAST_PRESETS.spectator).toMatchObject({ casters: false, coldOpen: false, decklists: true, lowerThirds: false, stingers: false });
+        expect(Object.values(BROADCAST_PRESETS.broadcast).filter(value => value === false)).toEqual([]);
+        expect(BROADCAST_PRESETS.short).toMatchObject({ coldOpen: true, format: '9:16', intro: false, stingers: true, timelapse: true, timelapseRate: 4 });
+    });
+
+    test('resolveBroadcastSettings merges overrides and clamps the time-lapse rate', () => {
+        expect(resolveBroadcastSettings('nonsense').preset).toBe('spectator');
+        expect(resolveBroadcastSettings().preset).toBe('spectator');
+        const settings = resolveBroadcastSettings({ format: '9:16', intro: 0, level: 'expert', preset: 'broadcast', timelapseRate: 9 });
+        expect(settings).toMatchObject({ format: '9:16', intro: false, level: 'expert', preset: 'broadcast', timelapseRate: 4 });
+        expect(resolveBroadcastSettings(settings)).toEqual(settings);
+    });
+});
