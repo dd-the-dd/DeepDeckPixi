@@ -1,3 +1,5 @@
+import { defaultBroadcastLabels } from './PixiBroadcastLabels.mjs';
+
 /**
  * Visible text of the Pixi table. Hosts pass a partial `labels` prop so the
  * whole table reads in the host's language; anything left out keeps these
@@ -12,6 +14,7 @@ export const defaultPixiLabels = Object.freeze({
     // {count|one|other} and French elision {de:name}; always player or deck
     // names, never the second person.
     broadcast: Object.freeze({
+        ...defaultBroadcastLabels,
         and: 'et',
         attacks: '{player} attaque avec {attackers}.',
         attacksPlayer: '{player} attaque {defender} avec {attackers}.',

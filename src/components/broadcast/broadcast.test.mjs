@@ -1,0 +1,382 @@
+import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { describe, expect, test } from 'vitest';
+import BroadcastLayer from './BroadcastLayer.vue';
+import BroadcastSettings from './BroadcastSettings.vue';
+import CasterBubbles from './CasterBubbles.vue';
+import ColdOpen from './ColdOpen.vue';
+import DecklistDrawer from './DecklistDrawer.vue';
+import IntroVersus from './IntroVersus.vue';
+import LowerThird from './LowerThird.vue';
+import OutroSummary from './OutroSummary.vue';
+import PlanTracker from './PlanTracker.vue';
+import Stinger from './Stinger.vue';
+import TopThree from './TopThree.vue';
+import {
+    BROADCAST_PRESETS, BROADCAST_SEATS, broadcastSeats, findContextCard, formatPercent, mainPlan,
+    matchingBroadcastPreset, momentumPoints, normalizeBroadcastSettings, planPieces,
+} from './broadcastModel.mjs';
+import { defaultBroadcastLabels, fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
+import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
+import { resolvePixiLabels } from '../../helpers/PixiLabels.mjs';
+
+const img = name => `https://cards.scryfall.io/normal/front/${name}.jpg`;
+const players = [{ id: 'p1', life: 20, name: 'Alpha' }, { id: 'p2', life: 20, name: 'Beta' }];
+
+function deck(overrides = {}) {
+    return {
+        answers: [],
+        archetype: 'Aggro',
+        colors: ['R', 'W'],
+        deckName: 'Boros Aggro',
+        deckVersionId: 'v1',
+        main: [
+            { count: 4, imageUrl: img('adeline'), name: 'Adeline', rank: 1, tone: 'good', type: 'Legendary Creature' },
+            { count: 4, imageUrl: img('bolt'), name: 'Lightning Bolt', rank: null, tone: 'bad', type: 'Instant' },
+            { count: 20, imageUrl: img('mountain'), name: 'Mountain', rank: null, tone: null, type: 'Basic Land' },
+        ],
+        pilot: { kind: 'ai', label: 'AI v12' },
+        plans: [
+            { id: 'a', kind: 'tempo', label: 'Adeline beats', pieces: ['Adeline', 'Lightning Bolt', 'Ragavan'], share: 0.68, typicalTurn: 5 },
+            { id: 'b', kind: 'burn', label: 'Burn out', pieces: ['Lightning Bolt'], share: 0.2, typicalTurn: 8 },
+        ],
+        rating: 1612,
+        record: { losses: 3, wins: 14 },
+        sideboard: [{ count: 2, imageUrl: img('solitude'), name: 'Solitude' }],
+        top: [
+            { imageUrl: img('adeline'), name: 'Adeline', reason: 'Carries 68 % of the wins.' },
+            { imageUrl: img('ragavan'), name: 'Ragavan', reason: 'Extra mana.' },
+            { imageUrl: img('bolt'), name: 'Lightning Bolt', reason: 'Finisher.' },
+        ],
+        ...overrides,
+    };
+}
+
+const context = {
+    event: { label: 'Legacy Challenge', score: '1-0', stage: 'Final' },
+    favourite: { playerId: 'p1', samples: 2000, winRate: 0.61 },
+    players: {
+        p1: deck(),
+        p2: deck({
+            archetype: 'Control',
+            deckName: 'Esper Control',
+            main: [{ count: 4, imageUrl: img('solitude'), name: 'Solitude', rank: 1, tone: 'good' }],
+            plans: [{ id: 'c', kind: 'control', label: 'Answer', pieces: ['Solitude'], share: 0.57, typicalTurn: 11 }],
+            top: [{ imageUrl: img('solitude'), name: 'Solitude', reason: 'Free removal.' }],
+        }),
+    },
+    status: 'ready',
+};
+
+const english = { broadcast: { coldOpenKicker: 'How did we get here?', wins: '{name} wins' } };
+
+describe('broadcast model', () => {
+    test('settings default to the broadcast preset and keep known values only', () => {
+        const settings = normalizeBroadcastSettings({ format: '9:16', intro: false, level: 'expert', unknown: true });
+        expect(settings.intro).toBe(false);
+        expect(settings.casters).toBe(true);
+        expect(settings.format).toBe('9:16');
+        expect(settings.level).toBe('expert');
+        expect(settings.unknown).toBeUndefined();
+        expect(normalizeBroadcastSettings(null).format).toBe('16:9');
+    });
+
+    test('a preset is recognised only when every value matches', () => {
+        expect(matchingBroadcastPreset(BROADCAST_PRESETS.short)).toBe('short');
+        expect(matchingBroadcastPreset(BROADCAST_PRESETS.spectator)).toBe('spectator');
+        expect(matchingBroadcastPreset({ ...BROADCAST_PRESETS.broadcast, music: false })).toBeNull();
+        expect(BROADCAST_PRESETS.spectator.intro).toBe(false);
+        expect(BROADCAST_PRESETS.short.intro).toBe(false);
+        expect(BROADCAST_PRESETS.short.format).toBe('9:16');
+    });
+
+    test('seats get the colour-blind-safe palette with a glyph each; an explicit colour wins', () => {
+        const seats = broadcastSeats([...players, { id: 'p3' }, { color: '#123456', id: 'p4' }]);
+        expect(seats.get('p1')).toEqual(BROADCAST_SEATS.a);
+        expect(seats.get('p2')).toEqual(BROADCAST_SEATS.b);
+        expect(seats.get('p3').glyph).toBe('▲');
+        expect(seats.get('p4')).toEqual({ color: '#123456', glyph: '■' });
+    });
+
+    test('card lookups, main plan and plan pieces read the match context', () => {
+        expect(findContextCard(context, 'Solitude')).toEqual({ imageUrl: img('solitude'), name: 'Solitude', playerId: 'p1' });
+        expect(findContextCard(context, 'Solitude', 'p2').playerId).toBe('p2');
+        expect(findContextCard(context, 'Nope')).toBeNull();
+        expect(mainPlan(context.players.p1).id).toBe('a');
+        const pieces = planPieces(context.players.p1.plans[0], context.players.p1.main, ['Adeline'], ['Lightning Bolt'], defaultBroadcastLabels);
+        expect(pieces.map(piece => piece.state)).toEqual(['have', 'cut', 'missing']);
+        expect(pieces[1].stateLabel).toBe(defaultBroadcastLabels.planCut);
+        expect(pieces[2].imageUrl).toBe('');
+    });
+
+    test('momentum points rise with the player share across the frame span', () => {
+        const points = momentumPoints([
+            { byPlayer: { p1: 0.5 }, frame: 10 },
+            { byPlayer: { p2: 1 }, frame: 15 },
+            { byPlayer: { p1: 1 }, frame: 20 },
+        ], 'p1', 100, 50);
+        expect(points).toEqual([{ frame: 10, x: 0, y: 25 }, { frame: 20, x: 100, y: 0 }]);
+        expect(momentumPoints([], 'p1')).toEqual([]);
+    });
+
+    test('labels: French defaults, host overrides through the broadcast group, placeholders', () => {
+        expect(resolvePixiLabels().broadcast.coldOpenKicker).toBe('Comment en est-on arrivé là ?');
+        expect(resolvePixiLabels(english).broadcast.coldOpenKicker).toBe('How did we get here?');
+        expect(resolvePixiLabels(english).broadcast.keyCard).toBe('Carte clé');
+        expect(fillBroadcastLabel('{name} wins {x}', { name: 'Esper' })).toBe('Esper wins {x}');
+        expect(formatPercent(0.61, 'en-US')).toBe('61%');
+    });
+
+    test('Scryfall images go through the host image cache', () => {
+        expect(pixiImageUrl(img('a'))).toBe('/api/scryfall-images/normal/front/a.jpg');
+        expect(pixiImageUrl('/local.png')).toBe('/local.png');
+        expect(pixiImageUrl('')).toBe('');
+    });
+});
+
+describe('BroadcastLayer', () => {
+    const mountLayer = props => mount(BroadcastLayer, { props: { matchContext: context, players, ...props } });
+
+    test('renders nothing but the frame without cues, and works without a match context', () => {
+        const wrapper = mountLayer({ cues: [], matchContext: null });
+        expect(wrapper.find('[data-test=broadcast-layer]').exists()).toBe(true);
+        expect(wrapper.find('[data-test=intro]').exists()).toBe(false);
+        const intro = mountLayer({ cues: [{ kind: 'intro' }], matchContext: { status: 'pending' } });
+        expect(intro.findAll('[data-test=intro-deck]').map(node => node.text())).toEqual([
+            expect.stringContaining('Alpha'), expect.stringContaining('Beta'),
+        ]);
+        expect(intro.find('[data-test=intro-odds]').exists()).toBe(false);
+    });
+
+    test('one full-screen shot at a time: cold open, then outro, then intro', () => {
+        const wrapper = mountLayer({ cues: [{ kind: 'intro' }, { frame: 4, kind: 'coldOpen', text: 'Hook' }, { kind: 'lowerThird', tag: 'T3', text: 'x' }] });
+        expect(wrapper.find('[data-test=cold-open]').exists()).toBe(true);
+        expect(wrapper.find('[data-test=intro]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=lower-third]').exists()).toBe(false);
+    });
+
+    test('settings switch each element off', async () => {
+        const cues = [
+            { kind: 'lowerThird', playerId: 'p2', tag: 'Combat', text: 'Seven damage. Big.' },
+            { kind: 'stinger', text: 'Plan cut', tone: 'cut' },
+            { kind: 'caster', role: 'playByPlay', text: 'Go.' },
+            { kind: 'caster', role: 'color', text: 'Wow.' },
+            { cue: 'lethal', kind: 'sound' },
+            { kind: 'tension', level: 0.4 },
+            null,
+        ];
+        const wrapper = mountLayer({ cues });
+        expect(wrapper.find('[data-test=lower-third]').text()).toContain('Combat');
+        expect(wrapper.find('[data-test=lower-third]').text()).toContain('●');
+        expect(wrapper.find('[data-test=stinger]').classes()).toContain('is-cut');
+        expect(wrapper.findAll('[data-test=caster-line]')).toHaveLength(2);
+        await wrapper.setProps({ settings: { casters: false, lowerThirds: false, stingers: false } });
+        expect(wrapper.find('[data-test=lower-third]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=stinger]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=casters]').exists()).toBe(false);
+        await wrapper.setProps({ cues: [{ kind: 'intro' }], settings: { intro: false } });
+        expect(wrapper.find('[data-test=intro]').exists()).toBe(false);
+    });
+
+    test('9:16 keeps one caption: the lower third wins over casters', async () => {
+        const cues = [{ kind: 'caster', role: 'playByPlay', text: 'One.' }, { kind: 'caster', role: 'color', text: 'Two.' }];
+        const wrapper = mountLayer({ cues, settings: { format: '9:16' } });
+        expect(wrapper.classes()).toContain('is-portrait');
+        expect(wrapper.findAll('[data-test=caster-line]').map(node => node.text())).toEqual([expect.stringContaining('Two.')]);
+        await wrapper.setProps({ cues: [...cues, { kind: 'lowerThird', tag: 'T', text: 'x' }] });
+        expect(wrapper.find('[data-test=casters]').exists()).toBe(false);
+    });
+
+    test('cold open cards and reason come from the analysis highlights, answer first', () => {
+        const analysis = {
+            highlights: [
+                { cardName: 'Adeline', frame: 9, kind: 'keyCard', playerId: 'p1', score: 0.9 },
+                { cardName: 'Solitude', frame: 9, kind: 'lineCut', playerId: 'p2', score: 0.95 },
+                { cardName: 'Lightning Bolt', frame: 3, kind: 'lifeSwing', playerId: 'p1', score: 1 },
+            ],
+            momentum: [],
+        };
+        const wrapper = mountLayer({ analysis, cues: [{ frame: 9, kind: 'coldOpen', text: 'One card.' }], labels: english });
+        const cards = wrapper.findAll('.bc-cold__card [role=img]');
+        expect(cards.map(card => card.attributes('aria-label'))).toEqual(['Solitude', 'Adeline']);
+        expect(cards[0].attributes('style')).toContain('/api/scryfall-images/normal/front/solitude.jpg');
+        expect(wrapper.find('[data-test=shot-reason]').text()).toBe('Plan coupé');
+        expect(wrapper.find('[data-test=cold-open-kicker]').text()).toBe('How did we get here?');
+    });
+
+    test('the stinger shows the card it is about beside the stamp', () => {
+        const wrapper = mountLayer({ cues: [{ cardName: 'Solitude', kind: 'stinger', playerId: 'p2', text: 'Plan cut', tone: 'cut' }] });
+        expect(wrapper.find('.bc-stinger__card').attributes('aria-label')).toBe('Solitude');
+        expect(wrapper.find('[data-test=plan-line]').exists()).toBe(true);
+    });
+
+    test('the decklist drawer opens for a player and closes back through the model', async () => {
+        const wrapper = mountLayer({ cues: [], decklistPlayerId: 'p2' });
+        expect(wrapper.find('[data-test=decklist]').text()).toContain('Esper Control');
+        await wrapper.find('[data-test=decklist]').trigger('keydown', { key: 'Escape' });
+        expect(wrapper.emitted('update:decklistPlayerId')).toEqual([[null]]);
+        await wrapper.findAll('[data-test=decklist-tab]')[0].trigger('click');
+        expect(wrapper.emitted('update:decklistPlayerId')[1]).toEqual(['p1']);
+        await wrapper.setProps({ settings: { decklists: false } });
+        expect(wrapper.find('[data-test=decklist]').exists()).toBe(false);
+    });
+});
+
+describe('IntroVersus', () => {
+    test('two decks side by side with facts, top three, plan line and the favourite odds', () => {
+        const wrapper = mount(IntroVersus, { props: { matchContext: context, players } });
+        const decks = wrapper.findAll('[data-test=intro-deck]');
+        expect(decks).toHaveLength(2);
+        expect(decks[0].text()).toContain('Boros Aggro');
+        expect(decks[0].text()).toContain('14–3');
+        expect(decks[0].text()).toContain('Cote 1612');
+        expect(decks[0].text()).toContain('Tour 5');
+        expect(decks[0].text()).toContain('◆');
+        expect(decks[1].classes()).toContain('is-right');
+        expect(decks[0].findAll('[data-test=intro-top] li')).toHaveLength(3);
+        expect(decks[0].findAll('[data-test=plan-node]')).toHaveLength(3);
+        expect(wrapper.find('.bc-intro__event').text()).toBe('Legacy Challenge · Final · 1-0');
+        const odds = wrapper.find('[data-test=intro-odds]');
+        expect(odds.text()).toContain('Boros Aggro favori');
+        expect(odds.text()).toContain('2');
+        expect(odds.find('.bc-odds__bar i').attributes('style')).toContain('61%');
+    });
+
+    test('top three and plan follow their settings; four players use a 2 x 2 grid', () => {
+        const four = [...players, { id: 'p3', name: 'C' }, { id: 'p4', name: 'D' }];
+        const wrapper = mount(IntroVersus, { props: { matchContext: context, players: four, showPlan: false, showTop: false } });
+        expect(wrapper.find('.bc-intro__grid').classes()).toContain('has-4');
+        expect(wrapper.find('[data-test=intro-top]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=intro-plan]').exists()).toBe(false);
+        expect(wrapper.find('.bc-intro__vs').exists()).toBe(false);
+        expect(wrapper.find('.bc-odds__bar').exists()).toBe(false);
+        expect(wrapper.find('[data-test=intro-odds]').text()).toContain('61');
+    });
+});
+
+describe('overlay pieces', () => {
+    test('ColdOpen keeps two cards at most and marks the key card', () => {
+        const wrapper = mount(ColdOpen, {
+            props: { cards: [{ name: 'A', role: 'answer' }, { name: 'B', role: 'key' }, { name: 'C' }], text: 'Hook' },
+        });
+        expect(wrapper.findAll('.bc-cold__card')).toHaveLength(2);
+        expect(wrapper.find('.bc-cold__ribbon').text()).toContain(defaultBroadcastLabels.keyCard);
+        expect(wrapper.find('h2').text()).toBe('Hook');
+    });
+
+    test('LowerThird reads the first sentence in bold and carries the seat glyph', () => {
+        const wrapper = mount(LowerThird, { props: { color: '#56b4e9', glyph: '●', tag: 'Combat', text: 'Seven damage. Esper drops to 7.' } });
+        expect(wrapper.find('strong').text()).toBe('Seven damage.');
+        expect(wrapper.find('.bc-lower__text span').text()).toBe('Esper drops to 7.');
+        expect(wrapper.find('.bc-lower__glyph').text()).toBe('●');
+        expect(mount(LowerThird, { props: { tag: 'T', text: 'No split' } }).find('strong').text()).toBe('No split');
+    });
+
+    test('Stinger tones fall back to key', () => {
+        expect(mount(Stinger, { props: { text: 'x', tone: 'lethal' } }).classes()).toContain('is-lethal');
+        expect(mount(Stinger, { props: { text: 'x', tone: 'nope' } }).classes()).toContain('is-key');
+        expect(mount(Stinger, { props: { text: 'x', tone: 'key' } }).find('[data-test=plan-line]').exists()).toBe(false);
+    });
+
+    test('CasterBubbles shows the newest line per role with initials, or only the newest line', () => {
+        const lines = [
+            { role: 'playByPlay', text: 'Old.' }, { role: 'color', text: 'Colour.' }, { role: 'playByPlay', text: 'New.' },
+        ];
+        const wrapper = mount(CasterBubbles, { props: { labels: { broadcast: { casterPlayByPlayName: 'Leo Martin' } }, lines } });
+        const shown = wrapper.findAll('[data-test=caster-line]');
+        expect(shown.map(node => node.find('.bc-caster__text').text())).toEqual(['New.', 'Colour.']);
+        expect(shown[0].find('.bc-caster__avatar').text()).toBe('LM');
+        const one = mount(CasterBubbles, { props: { limit: 1, lines } });
+        expect(one.findAll('[data-test=caster-line]').map(node => node.find('.bc-caster__text').text())).toEqual(['New.']);
+    });
+
+    test('OutroSummary: headline from the winner, curve, one marker per frame, card of the match', () => {
+        const wrapper = mount(OutroSummary, {
+            props: {
+                cardOfTheMatch: { name: 'Solitude', playerId: 'p2', reason: 'Swung it.' },
+                highlights: [
+                    { cardName: 'Solitude', frame: 5, score: 0.9 },
+                    { cardName: 'Adeline', frame: 5, score: 0.5 },
+                    { cardName: 'Bolt', frame: 0, score: 0.4 },
+                ],
+                labels: english,
+                matchContext: context,
+                momentum: [0, 5, 10].map(frame => ({ byPlayer: { p1: 0.6 - frame / 50, p2: 0.4 + frame / 50 }, frame })),
+                momentumSource: 'ai',
+                players,
+                summary: { winnerId: 'p2' },
+            },
+        });
+        expect(wrapper.find('h2').text()).toBe('Esper Control wins');
+        expect(wrapper.findAll('.bc-outro__line')).toHaveLength(1);
+        expect(wrapper.findAll('.bc-outro__marks span').map(node => node.text())).toEqual(['Solitude', 'Bolt']);
+        expect(wrapper.find('[data-test=outro-momentum] small').text()).toBe(defaultBroadcastLabels.momentumAi);
+        expect(wrapper.find('[data-test=outro-card] [role=img]').attributes('style')).toContain('solitude.jpg');
+        expect(mount(OutroSummary, { props: { players, summary: { text: 'Custom' } } }).find('h2').text()).toBe('Custom');
+    });
+
+    test('DecklistDrawer groups by type, shows sideboard, ranks and tones, and closes on Escape', async () => {
+        const wrapper = mount(DecklistDrawer, { attachTo: document.body, props: { matchContext: context, open: true, playerId: 'p1', players } });
+        const groups = wrapper.findAll('.bc-drawer__group h4').map(node => node.text());
+        expect(groups).toEqual(['Créatures4', 'Éphémères4', 'Terrains20', 'Réserve2']);
+        expect(wrapper.find('.bc-drawer__rank').text()).toBe('#1');
+        expect(wrapper.find('.bc-drawer__tone.is-good').exists()).toBe(true);
+        expect(wrapper.find('.bc-drawer__tone.is-bad').exists()).toBe(true);
+        expect(wrapper.find('[data-test=decklist]').classes()).toContain('is-right');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(wrapper.emitted('close')).toHaveLength(1);
+        await wrapper.setProps({ open: false });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(wrapper.emitted('close')).toHaveLength(1);
+        wrapper.unmount();
+    });
+
+    test('DecklistDrawer without types keeps one main group', () => {
+        const flat = { ...context, players: { p2: context.players.p2 } };
+        const wrapper = mount(DecklistDrawer, { props: { matchContext: flat, open: true, playerId: 'p2', players } });
+        expect(wrapper.findAll('.bc-drawer__group h4').map(node => node.text())).toEqual(['Deck principal4', 'Réserve2']);
+        expect(wrapper.findAll('[data-test=decklist-tab]')).toHaveLength(0);
+    });
+
+    test('TopThree shows a tooltip with the reason on focus and opens the list', async () => {
+        const wrapper = mount(TopThree, { props: { cards: context.players.p1.top, listButton: true, teleport: false } });
+        expect(wrapper.findAll('[data-test=top-three-card]')).toHaveLength(3);
+        await wrapper.findAll('[data-test=top-three-card]')[1].trigger('focus');
+        const tip = wrapper.find('[data-test=top-three-tip]');
+        expect(tip.text()).toContain('N° 2 dans ce matchup');
+        expect(tip.text()).toContain('Extra mana.');
+        await wrapper.findAll('[data-test=top-three-card]')[1].trigger('blur');
+        expect(wrapper.find('[data-test=top-three-tip]').exists()).toBe(false);
+        await wrapper.find('[data-test=top-three-list]').trigger('click');
+        expect(wrapper.emitted('open-list')).toHaveLength(1);
+        expect(mount(TopThree, { props: { cards: [] } }).find('[data-test=top-three]').exists()).toBe(false);
+    });
+
+    test('PlanTracker lights found pieces and slices the line at a cut', () => {
+        const wrapper = mount(PlanTracker, {
+            props: { cards: context.players.p1.main, cut: ['Lightning Bolt'], found: ['Adeline', 'Ragavan'], plan: context.players.p1.plans[0] },
+        });
+        const nodes = wrapper.findAll('[data-test=plan-node]');
+        expect(nodes.map(node => node.attributes('data-state'))).toEqual(['have', 'cut', 'have']);
+        expect(nodes[2].classes()).toContain('is-after-cut');
+        expect(wrapper.find('.bc-line__slash').exists()).toBe(true);
+        expect(wrapper.find('.bc-plan__share').text()).toContain('68');
+        expect(mount(PlanTracker, { props: { plan: null } }).find('[data-test=plan-tracker]').exists()).toBe(false);
+    });
+
+    test('BroadcastSettings emits whole settings for presets, toggles, format and level', async () => {
+        const wrapper = mount(BroadcastSettings, { props: { settings: BROADCAST_PRESETS.broadcast } });
+        expect(wrapper.find('[data-test=settings-preset]').element.value).toBe('broadcast');
+        await wrapper.find('[data-test=settings-preset]').setValue('short');
+        expect(wrapper.emitted('update:settings')[0][0]).toEqual(normalizeBroadcastSettings(BROADCAST_PRESETS.short));
+        await wrapper.find('[data-test=settings-music]').setValue(false);
+        expect(wrapper.emitted('update:settings')[1][0]).toMatchObject({ format: '16:9', music: false });
+        await wrapper.find('[data-test="settings-format-9:16"]').trigger('click');
+        expect(wrapper.emitted('update:settings')[2][0].format).toBe('9:16');
+        await wrapper.find('[data-test=settings-level-expert]').trigger('click');
+        expect(wrapper.emitted('update:settings')[3][0].level).toBe('expert');
+        await wrapper.setProps({ settings: { ...BROADCAST_PRESETS.broadcast, music: false } });
+        await nextTick();
+        expect(wrapper.find('[data-test=settings-preset] option').text()).toBe(defaultBroadcastLabels.presetCustom);
+    });
+});

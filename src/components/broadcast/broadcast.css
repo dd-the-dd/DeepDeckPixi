@@ -1,0 +1,177 @@
+/* Shared look of the broadcast overlays (art-direction tokens, critique 1).
+   `.dd-bc` carries the spectator UI sizes in px. `.dd-bc-scale` switches to
+   the broadcast sizes: one `--bc-px` is a pixel of a 1080p frame (it scales
+   with the overlay container, or the viewport when a piece is mounted
+   alone), and 9:16 multiplies it by 1.45. `--bc-1` stays a raw frame pixel,
+   for title-safe margins. */
+.dd-bc {
+    --bc-bg: #0e1116;
+    --bc-surface: #161b22;
+    --bc-surface-2: #1e242d;
+    --bc-line: rgba(255, 255, 255, 0.1);
+    --bc-ink: #edeae3;
+    --bc-ink-2: #b8bfc8;
+    --bc-muted: #9aa3ad;
+    --bc-key: #ffe08a;
+    --bc-danger: #ff4d5e;
+    --bc-danger-strong: #d6324a;
+    --bc-good: #7ee081;
+    --bc-info: #62b6ff;
+    --bc-on-fill: #0e1116;
+    --bc-caster-color: #e07ab8;
+
+    --bc-r-sm: 4px;
+    --bc-r-md: 8px;
+    --bc-r-lg: 16px;
+
+    --bc-shadow-1: 0 2px 6px rgba(0, 0, 0, 0.45);
+    --bc-shadow-2: 0 8px 24px rgba(0, 0, 0, 0.55);
+    --bc-shadow-3: 0 16px 48px rgba(0, 0, 0, 0.65);
+
+    --bc-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --bc-ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --bc-ease-snap: cubic-bezier(0.2, 1.5, 0.4, 1);
+    --bc-dur-fast: 160ms;
+    --bc-dur-base: 240ms;
+    --bc-dur-camera: 700ms;
+
+    --bc-font-ui: Inter, "Inter FXH", "Segoe UI", system-ui, sans-serif;
+    --bc-font-display: "Barlow Condensed", "Bahnschrift SemiCondensed", Bahnschrift, "Arial Narrow", sans-serif;
+
+    color: var(--bc-ink);
+    font-family: var(--bc-font-ui);
+    font-size: var(--bc-fs-body);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    box-sizing: border-box;
+}
+.dd-bc *, .dd-bc *::before, .dd-bc *::after { box-sizing: inherit; }
+
+/* Spectator UI sizes, unless the piece sits inside a broadcast overlay. */
+.dd-bc:not(.dd-bc-scale, .dd-bc-scale *) {
+    --bc-px: 1px;
+    --bc-fs-micro: 12px;
+    --bc-fs-small: 14px;
+    --bc-fs-body: 16px;
+    --bc-fs-title: 20px;
+    --bc-fs-headline: 28px;
+    --bc-fs-display: 40px;
+    --bc-slant: 10px;
+}
+
+.dd-bc-scale {
+    --bc-1: calc(100cqmin / 1080);
+    --bc-px: var(--bc-1);
+    --bc-fs-micro: calc(16 * var(--bc-px));
+    --bc-fs-small: calc(20 * var(--bc-px));
+    --bc-fs-body: calc(24 * var(--bc-px));
+    --bc-fs-title: calc(32 * var(--bc-px));
+    --bc-fs-headline: calc(44 * var(--bc-px));
+    --bc-fs-display: calc(72 * var(--bc-px));
+    --bc-slant: calc(14 * var(--bc-px));
+    --bc-safe-x: calc(96 * var(--bc-1));
+    --bc-safe-y: calc(54 * var(--bc-1));
+    font-size: var(--bc-fs-body);
+}
+.dd-bc-scale.is-portrait, .is-portrait .dd-bc-scale {
+    --bc-px: calc(1.45 * var(--bc-1));
+}
+
+/* Text levels. */
+.dd-bc-micro { font-size: var(--bc-fs-micro); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.dd-bc-display { font-family: var(--bc-font-display); font-stretch: 75%; line-height: 1; }
+
+.dd-bc-panel {
+    background: var(--bc-surface);
+    border: 1px solid var(--bc-line);
+    border-radius: var(--bc-r-lg);
+    box-shadow: var(--bc-shadow-2);
+}
+
+/* The signature tag: a 10 degree cut on the leading edge. */
+.dd-bc-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2em 0.7em 0.2em calc(var(--bc-slant) + 0.45em);
+    background: var(--bc-key);
+    color: var(--bc-on-fill);
+    font-family: var(--bc-font-display);
+    font-stretch: 75%;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    clip-path: polygon(var(--bc-slant) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.dd-bc-kicker {
+    color: var(--bc-key);
+    font-family: var(--bc-font-display);
+    font-size: var(--bc-fs-small);
+    font-stretch: 75%;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+}
+
+.dd-bc-card {
+    position: relative;
+    aspect-ratio: 488 / 680;
+    border-radius: var(--bc-r-md);
+    background: var(--bc-surface-2) center / cover no-repeat;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), var(--bc-shadow-2);
+    overflow: hidden;
+}
+
+.dd-bc-art { background: var(--bc-surface-2) center 22% / 165% auto no-repeat; }
+
+/* Full-screen shots: cold open, introductions, outro. Content stays inside
+   the title-safe area; 9:16 keeps clear of the Shorts UI (top 140 px,
+   bottom 360 px, right 180 px of a 1080 x 1920 frame). */
+.dd-bc-shot {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(24 * var(--bc-px));
+    padding: var(--bc-safe-y) var(--bc-safe-x);
+    background:
+        radial-gradient(ellipse 75% 65% at 50% 45%, rgba(22, 27, 34, 0.92), rgba(9, 11, 15, 0.98)),
+        var(--bc-bg);
+    pointer-events: none;
+    overflow: hidden;
+}
+.dd-bc-shot.is-portrait {
+    padding: calc(140 * var(--bc-1)) calc(180 * var(--bc-1)) calc(360 * var(--bc-1)) calc(48 * var(--bc-1));
+}
+
+.dd-bc-headline {
+    max-width: 24em;
+    margin: 0;
+    font-family: var(--bc-font-display);
+    font-size: var(--bc-fs-headline);
+    font-stretch: 75%;
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+    text-wrap: balance;
+}
+
+@keyframes dd-bc-slide-left { from { opacity: 0; transform: translateX(calc(-24 * var(--bc-px, 1px))); } }
+@keyframes dd-bc-slide-right { from { opacity: 0; transform: translateX(calc(24 * var(--bc-px, 1px))); } }
+@keyframes dd-bc-rise { from { opacity: 0; transform: translateY(calc(16 * var(--bc-px, 1px))); } }
+@keyframes dd-bc-fade { from { opacity: 0; } }
+
+/* Reduced motion: no scale, shake or stamp; short crossfades only. */
+@media (prefers-reduced-motion: reduce) {
+    .dd-bc, .dd-bc * {
+        animation-duration: 1ms !important;
+        animation-delay: 0ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 160ms !important;
+        transition-delay: 0ms !important;
+        transition-property: opacity !important;
+    }
+}
