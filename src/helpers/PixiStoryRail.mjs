@@ -84,6 +84,29 @@ export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}
     return entries;
 }
 
+const COACH_MAX = 90;
+
+/**
+ * The Beginner coach line, from the stack as the current scene shows it
+ * (`stack` bottom first, the top object last): the rule a beginner needs
+ * for the top object, or '' when the stack is empty, so the line never
+ * contradicts the stack panel. At most 90 characters.
+ */
+export function pixiCoachLine(stack = [], labels = {}) {
+    const top = Array.isArray(stack) ? stack.at(-1) : null;
+    if (!top) return '';
+    const text = {
+        abilityDetail: 'An ability waits on the stack; players can respond before it resolves.',
+        spellDetail: 'The spell waits on the stack; the opponent can respond before it resolves.',
+        ...labels,
+    };
+    const type = String(top.type ?? top.kind ?? '');
+    const line = String(/^(spell|instant|sorcery)$/iu.test(type) ? text.spellDetail : text.abilityDetail).trim();
+    if (line.length <= COACH_MAX) return line;
+    const cut = line.slice(0, COACH_MAX - 1);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), COACH_MAX - 20)).replace(/[\s,;:]+$/u, '')}…`;
+}
+
 /** The rail after new entries: newest first, at most `limit`. */
 export function pixiAppendStory(list = [], entries = [], limit = PIXI_STORY_LIMIT) {
     if (!entries.length) return list;
