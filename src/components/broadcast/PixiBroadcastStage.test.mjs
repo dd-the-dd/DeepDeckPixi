@@ -6,7 +6,7 @@ import * as images from './broadcastImages.mjs';
 
 vi.mock('./broadcastImages.mjs', async original => ({ ...(await original()), preloadBroadcastImages: vi.fn(() => Promise.resolve({ failed: 0, loaded: 0, timedOut: false, urls: [] })) }));
 import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
-import { pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
+import { pixiBroadcastSafeArea, pixiCameraClip, pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
 
 const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels', 'format'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
 const BroadcastLayerStub = { name: 'BroadcastLayer', props: ['cues', 'matchContext', 'settings', 'players', 'labels', 'analysis', 'decklistPlayerId'], template: '<div class="layer-stub"></div>' };
@@ -226,7 +226,16 @@ describe('PixiBroadcastStage', () => {
                 if (table().props('camera')) seen.push(table().props('camera'));
             }
             expect(seen.length).toBeGreaterThan(0);
-            expect(seen).toContainEqual(pixiCameraShot(bounds));
+            const safe = pixiBroadcastSafeArea(1080);
+            const expected = pixiCameraShot({ ...bounds, insets: safe });
+            expect(seen).toContainEqual({ ...expected, clip: pixiCameraClip(expected, bounds.viewport, safe) });
+            // On screen, the clip is exactly the safe area: 150 px top, 360 px sides, 170 px bottom.
+            const shot = seen.find(entry => entry.clip);
+            const toScreen = (local, origin) => origin + (local - origin) * shot.zoom;
+            expect(toScreen(shot.clip.top, shot.y)).toBeCloseTo(150, 5);
+            expect(toScreen(shot.clip.left, shot.x)).toBeCloseTo(360, 5);
+            expect(toScreen(1080 - shot.clip.bottom, shot.y)).toBeCloseTo(1080 - 170, 5);
+            expect(toScreen(1920 - shot.clip.right, shot.x)).toBeCloseTo(1920 - 360, 5);
             // The stage itself no longer scales: no transform on its own elements.
             expect(wrapper.find('.pixi-broadcast-stage__camera').exists()).toBe(false);
         });

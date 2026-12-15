@@ -440,7 +440,7 @@
       </div>
     </div>
     <div
-      v-if="spectatorMomentum?.why || coachLine"
+      v-if="spectatorMomentum?.why || (coachLine && !spectatorMulti)"
       class="pixi-spectator-why"
       role="status"
       aria-live="polite"
@@ -448,7 +448,7 @@
       <p v-if="spectatorMomentum?.why" class="pixi-why-line">
         {{ spectatorMomentum.why }}
       </p>
-      <p v-if="coachLine" class="pixi-coach-line">
+      <p v-if="coachLine && !spectatorMulti" class="pixi-coach-line">
         {{ coachLine }}
       </p>
     </div>
@@ -554,6 +554,10 @@
               >{{ labels.story[value] }}</button>
             </span>
           </div>
+          <!-- Four players: no free table space for the coach, so it leads the rail. -->
+          <p v-if="coachLine && spectatorMulti" class="pixi-coach-line pixi-coach-rail" role="status">
+            {{ coachLine }}
+          </p>
           <ol aria-live="polite">
             <template v-for="row in storyRows" :key="row.entry.id">
               <li v-if="row.turnHeader" class="pixi-story-turn">
@@ -1286,8 +1290,16 @@ const directed = computed(() => props.directed);
 const cameraShotStyle = computed(() => {
     const shot = props.camera;
     const zoom = Number(shot?.zoom);
-    if (!props.directed || !(zoom > 1)) return null;
-    return { transform: `scale(${zoom})`, transformOrigin: `${Math.round(shot.x)}px ${Math.round(shot.y)}px` };
+    if (!props.directed) return null;
+    // An explicit zero clip at rest lets the safe-area clip ease in with the zoom.
+    if (!(zoom > 1)) return { clipPath: 'inset(0px 0px 0px 0px)' };
+    const clip = shot.clip;
+    return {
+        transform: `scale(${zoom})`,
+        transformOrigin: `${Math.round(shot.x)}px ${Math.round(shot.y)}px`,
+        // Only the safe area of the zoomed board shows: nothing slides under the HUD.
+        ...(clip ? { clipPath: `inset(${['top', 'right', 'bottom', 'left'].map(side => `${Math.round(clip[side])}px`).join(' ')})` } : {}),
+    };
 });
 const logList = ref(null);
 // Hosts render the current decision at the bottom of the drawer.
@@ -2507,8 +2519,11 @@ function renderLiveScene() {
             cardLayer.addChild(view);
             return view;
         });
+        // Four-player spectators: a hand card without a face to show is a
+        // card back, not a text placeholder.
+        const hiddenAsBack = card => (spectatorMulti.value && !card.faceDown && !card.imageUrl ? { ...card, faceDown: true } : card);
         const playerHandViews = (player.hand ?? []).map(card => {
-            const view = createLiveCardView(card, player, 'hand', indexedViews);
+            const view = createLiveCardView(hiddenAsBack(card), player, 'hand', indexedViews);
             if (player.local) {
                 handLayer.addChild(view);
             } else {
@@ -3901,12 +3916,30 @@ function sceneCardImage(scene, cardId) {
     }
     return '';
 }
+function pixiLifeDropPosition(portrait, { width, height }) {
+    if (!width || !height) return { x: portrait.x, y: portrait.y };
+    // 9cqh orb plus its border, at the 1.12 peak of the pop-in.
+    const radius = (height * 0.045 + height * 0.004) * 1.12;
+    const deltaWidth = height * 0.08;
+    const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+    // A Short keeps it 48 px inside every edge; on 16:9 the top margin stays
+    // small so the orb ends above the deck plate's title.
+    const tall = height > width;
+    const side = 48;
+    const top = tall ? 48 : 24;
+    return {
+        x: clamp(portrait.x, side + radius, width - side - radius - deltaWidth),
+        y: clamp(portrait.y, top + radius, height - top - radius),
+    };
+}
 function showLifeDrop(delta, reduced) {
     const portrait = portraitPosition(delta.playerId);
     if (!portrait) return;
-    // Keep the big number clear of the top edge.
-    const height = tableRoot.value?.getBoundingClientRect().height ?? 0;
-    const position = { x: portrait.x, y: Math.max(portrait.y, height * 0.15) };
+    // The big number sits on the portrait itself, its delta beside it on the
+    // right (never below, over the deck plate); both stay 48 px inside the
+    // edges (a Short's portrait can sit at the very edge).
+    const box = tableRoot.value?.getBoundingClientRect();
+    const position = pixiLifeDropPosition(portrait, { height: box?.height ?? 0, width: box?.width ?? 0 });
     const drop = { from: delta.from, id: (cinematicSerial += 1), playerId: delta.playerId, shown: reduced ? delta.to : delta.from, to: delta.to, ...position };
     lifeDrops.value = [...lifeDrops.value, drop];
     if (!reduced) {
@@ -4450,6 +4483,10 @@ button {
 
 /* A life change flashes on the portrait's life orb. */
 .pixi-life-orb.hit { color: #ff6b55; animation: pixi-orb-hit .7s ease-out; }
+/* Life totals never shift width as they tick. */
+.pixi-life-orb,
+.pixi-sb-life,
+.pixi-life-last { font-variant-numeric: tabular-nums; }
 .pixi-life-orb.heal { color: #8fe39a; }
 
 .pixi-orb-float {
@@ -5203,6 +5240,9 @@ button {
 .pixi-view-spectator .pixi-game-canvas {
     transition: transform .8s cubic-bezier(.2, .8, .2, 1);
 }
+.pixi-directed .pixi-game-canvas {
+    transition: transform .8s cubic-bezier(.2, .8, .2, 1), clip-path .8s cubic-bezier(.2, .8, .2, 1);
+}
 
 /* Camera emphasis: lean gently toward the side that acts. */
 .pixi-game-canvas.pixi-camera-a {
@@ -5441,6 +5481,14 @@ button {
 .pixi-why-line { font-size: max(15px, 1.6cqh); font-weight: 600; }
 /* 18 px at 1080p, at most 90 characters. */
 .pixi-coach-line { color: var(--gold-soft, #e6cf8f); font-size: max(15px, 1.67cqh); }
+.pixi-coach-rail {
+    margin: 0 0 .6cqh;
+    padding: .6cqh 1cqh;
+    border-left: 3px solid var(--gold);
+    border-radius: .6cqh;
+    background: rgb(201 162 74 / 10%);
+    font-size: max(14px, 1.5cqh);
+}
 
 .pixi-evaluation {
     position: absolute;
@@ -5898,9 +5946,13 @@ button {
 .pixi-life-drop {
     position: absolute;
     z-index: 30;
-    display: grid;
-    justify-items: center;
-    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    /* The number's centre on the portrait, the delta in its own slot to the right. */
+    transform: translate(-4.5cqh, -50%);
+    font-variant-numeric: tabular-nums;
+    transform-origin: 4.5cqh 50%;
     color: #fff;
     text-shadow: 0 .4cqh 1.4cqh rgb(0 0 0 / 90%);
     animation: pixi-life-drop 1.9s ease-out forwards;
@@ -6015,7 +6067,7 @@ button {
 
 @keyframes pixi-life-drop {
     0% { opacity: 0; scale: .5; }
-    12% { opacity: 1; scale: 1.25; }
+    12% { opacity: 1; scale: 1.12; }
     22% { scale: 1; }
     80% { opacity: 1; }
     100% { opacity: 0; }
@@ -6266,6 +6318,14 @@ button {
     top: 5cqh;
     height: 88cqh;
     max-height: 88cqh;
+}
+/* The rail's last 56 px are the Counters button's: it never covers an entry. */
+.pixi-view-spectator .pixi-drawer-inner { margin-bottom: 56px; }
+.pixi-view-spectator.pixi-drawer-open .pixi-counter-inspector {
+    top: auto;
+    bottom: calc(7cqh + 10px);
+}
+.pixi-view-spectator .pixi-drawer {
     background: linear-gradient(160deg, rgb(20 24 30 / 90%), rgb(9 11 14 / 86%));
     backdrop-filter: blur(6px);
 }
