@@ -55,6 +55,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch } from 'vue';
 import PixiGame from '../PixiGamePrototype.vue';
 import BroadcastLayer from './BroadcastLayer.vue';
+import { preloadBroadcastImages } from './broadcastImages.mjs';
 import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
 import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
 import { pixiSeatColors, pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
@@ -106,6 +107,19 @@ let lastFrame = -1;
 let clock = null;
 let holdUntil = 0;
 
+/**
+ * Start loading the images the opening and highlights show (deck tops,
+ * early frames, the cold open and highlight frames, the card of the match)
+ * while the intro plays; the overlays show a designed fallback meanwhile.
+ */
+function warmImages() {
+    if (!directed.value || props.matchContext?.status !== 'ready') return;
+    const frames = replay.value ? toRaw(props.scenes) ?? [] : liveScenes.value;
+    const marked = (analysis.value?.highlights ?? []).map(item => item.frame);
+    if (Number.isInteger(analysis.value?.coldOpenFrame)) marked.push(analysis.value.coldOpenFrame);
+    preloadBroadcastImages(props.matchContext, frames, { extraFrames: [...new Set(marked)].slice(0, 24) });
+}
+
 function buildDirector() {
     const next = createBroadcastDirector({
         bufferFrames: props.bufferFrames ?? undefined,
@@ -118,6 +132,7 @@ function buildDirector() {
     else for (const scene of liveScenes.value) next.pushScene(scene);
     director.value = next;
     analysis.value = replay.value ? next.analysis() : null;
+    warmImages();
     activeCues.value = [];
     lastFrame = -1;
 }

@@ -2,6 +2,9 @@ import { mount } from '@vue/test-utils';
 import { nextTick, toRaw } from 'vue';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import PixiBroadcastStage from './PixiBroadcastStage.vue';
+import * as images from './broadcastImages.mjs';
+
+vi.mock('./broadcastImages.mjs', async original => ({ ...(await original()), preloadBroadcastImages: vi.fn(() => Promise.resolve({ failed: 0, loaded: 0, timedOut: false, urls: [] })) }));
 import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
 
 const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
@@ -102,6 +105,19 @@ describe('PixiBroadcastStage', () => {
         const spectator = mountStage({ frameIndex: last, matchContext: duelContext, scenes: all, settings: 'spectator' });
         await nextTick();
         expect(spectator.findComponent(PixiGameStub).props('scene').evaluation).toBe(all[last].evaluation);
+    });
+
+    test('directed with a ready context: the opening and highlight images are preloaded; spectator does not preload', async () => {
+        images.preloadBroadcastImages.mockClear();
+        const all = scenes();
+        mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'spectator' });
+        expect(images.preloadBroadcastImages).not.toHaveBeenCalled();
+        mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        expect(images.preloadBroadcastImages).toHaveBeenCalled();
+        const [context, frames, options] = images.preloadBroadcastImages.mock.calls[0];
+        expect(context).toBe(duelContext);
+        expect(frames.length).toBe(all.length);
+        expect(options.extraFrames.length).toBeGreaterThan(0);
     });
 
     test('cues expire after their duration', async () => {
