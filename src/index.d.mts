@@ -14,6 +14,8 @@ export const PixiGame: DefineComponent<{
 }>;
 
 export interface PixiLabels {
+    /** Broadcast overlay texts (see `defaultBroadcastLabels`). */
+    broadcast: Record<string, string>;
     advance: string;
     attackAll: string;
     clearAttackers: string;
