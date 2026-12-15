@@ -1232,8 +1232,17 @@ describe('spectated table of three or four players', () => {
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: fourScene() } });
         expect(wrapper.get('.pixi-player-hud[data-player-id="c"]').classes()).toContain('pixi-seat-out');
         expect(wrapper.get('.pixi-player-hud[data-player-id="d"]').classes()).not.toContain('pixi-seat-out');
-        // No momentum estimate yet: no threat tag anywhere.
+        // An even table: nobody leads the momentum estimate, no threat.
         expect(wrapper.find('.pixi-seat-threat').exists()).toBe(false);
+    });
+
+    test('rims the clear momentum leader as the threat', () => {
+        const scene = fourScene();
+        const big = n => ({ id: `d${n}`, kind: 'creature', name: 'Construct', raw: { currentPower: 6, currentToughness: 6 } });
+        scene.players[3].battlefield = [big(1), big(2), big(3)];
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene } });
+        expect(wrapper.get('.pixi-player-hud[data-player-id="d"]').classes()).toContain('pixi-seat-threat');
+        expect(wrapper.findAll('.pixi-seat-threat')).toHaveLength(1);
     });
 
     test('puts each deck, with its list button and top three, inside the seat plate', async () => {

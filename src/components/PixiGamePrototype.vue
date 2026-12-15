@@ -1055,6 +1055,7 @@ import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStop
 import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
 import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
+import { estimateMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
@@ -3525,11 +3526,13 @@ const eliminationTurns = ref({});
 watch(() => activeScene.value, scene => {
     eliminationTurns.value = pixiEliminationTurns(scene?.players ?? [], scene?.turn?.number, eliminationTurns.value);
 }, { immediate: true });
-// The player to watch. The director's momentum estimate (Contract 3,
-// estimateMomentum) is not on this branch yet: until it is, no threat.
-const threatPlayerId = computed(() => (spectatorMulti.value
-    ? pixiThreatPlayerId(null, allPlayers.value)
-    : null));
+// The player to watch: the clear leader of the director's momentum
+// estimate (Contract 3), among the players still in.
+const threatPlayerId = computed(() => {
+    if (!spectatorMulti.value) return null;
+    const context = pixiMatchContextReady(props.matchContext) ? props.matchContext : null;
+    return pixiThreatPlayerId(estimateMomentum(activeScene.value, context).byPlayer, allPlayers.value);
+});
 const turnRing = computed(() => {
     const layout = tableLayout.value;
     if (!spectatorMulti.value || !layout?.multi) return null;

@@ -459,7 +459,7 @@ export function pixiEliminationTurns(players = [], turn = null, known = {}) {
  * when it clearly leads (`margin` above an even share). `byPlayer` is the
  * director's estimate (Contract 3); without one there is no threat.
  */
-export function pixiThreatPlayerId(byPlayer, players = [], { margin = 0.06 } = {}) {
+export function pixiThreatPlayerId(byPlayer, players = [], { margin = 0.05 } = {}) {
     if (!byPlayer) return null;
     const alive = players.filter(player => !pixiPlayerEliminated(player));
     if (alive.length < 3) return null;
