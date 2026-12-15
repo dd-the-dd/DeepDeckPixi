@@ -64,6 +64,8 @@ export interface PixiLabels {
     stopPassTurn: string;
     turn: string;
     turnShort: string;
+    /** Spectator view: the active player's tag ("TO PLAY"). */
+    toPlay: string;
     /** Stack object kinds as the engine names them (spell, triggeredAbility, activatedAbility). */
     stackKinds: Record<'activatedAbility' | 'spell' | 'triggeredAbility', string>;
     /** The spectated table of three or four players. */

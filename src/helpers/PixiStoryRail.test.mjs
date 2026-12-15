@@ -23,6 +23,7 @@ describe('story rail entries', () => {
         const entries = pixiStoryEntriesFromEvents(pixiSpectatorEvents(previous, next), { next, serial: 7 });
         expect(entries).toEqual([{
             cardName: 'Bolt',
+            concept: 'The spell waits on the stack; the opponent can respond before it resolves.',
             detail: 'Deal 3 damage.',
             highlight: null,
             id: 'story-7-s1',

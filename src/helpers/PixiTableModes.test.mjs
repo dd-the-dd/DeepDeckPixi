@@ -435,6 +435,13 @@ describe('spectated table of three or four players', () => {
         expect(layout.opponents.map(seat => seat.playerId)).toEqual(['b', 'c', 'd']);
     });
 
+    test('keeps creatures at least 96 px tall on small tables', () => {
+        for (const [width, height] of [[1920, 1080], [1280, 720], [1100, 620]]) {
+            const layout = pixiSpectatorMultiLayout({ width, height, players: four });
+            for (const seat of layout.seats) expect(seat.board.creatureHeight).toBeGreaterThanOrEqual(96);
+        }
+    });
+
     test('keeps each board, hand and plate inside its quadrant, creatures toward the middle', () => {
         for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 720]]) {
             const layout = pixiSpectatorMultiLayout({ width, height, players: four, drawerWidth: Math.min(width * 0.22, 340) });

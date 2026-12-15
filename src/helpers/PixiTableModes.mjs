@@ -368,8 +368,10 @@ export function pixiSpectatorMultiLayout({ width, height, players = [], drawerWi
         const boardInner = upper ? rect.y1 - ringClear : rect.y0 + ringClear;
         const depth = Math.abs(boardInner - boardOuter);
         const gap = 1.1 * vh;
-        const creatureHeight = Math.min(16 * vh, (depth - gap) / 1.62);
-        const landHeight = creatureHeight * 0.62;
+        // Creatures stay readable on a small embedded table: never under
+        // 96 px (critique 2, item 13); the lands give up depth first.
+        const creatureHeight = Math.max(Math.min(16 * vh, (depth - gap) / 1.62), Math.min(96, depth - gap));
+        const landHeight = Math.max(creatureHeight * 0.45, Math.min(creatureHeight * 0.62, depth - gap - creatureHeight));
         const used = creatureHeight + gap + landHeight;
         // Creatures meet in the middle; spare depth goes to the outer side.
         const y0 = upper ? boardInner - used : boardInner;
