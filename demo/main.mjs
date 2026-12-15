@@ -4,6 +4,7 @@
 import { createApp, h, shallowRef } from 'vue';
 import { PixiGame, pixiDemoScene } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
+import { demoMatchContext } from './matchContext.mjs';
 
 const query = new URLSearchParams(window.location.search);
 const players = Number(query.get('players')) === 4 ? 4 : 2;
@@ -96,16 +97,20 @@ if (viewMode === 'spectator' && query.get('script') !== 'off') {
             };
         }],
     ];
-    let delay = 0;
+    let delay = Number(query.get('delay')) || 0;
     for (const [wait, change] of steps) {
         delay += wait;
         setTimeout(() => nextScene(change), delay);
     }
 }
 
+// Spectators see the matchup context; `&context=off` hides it.
+const matchContext = viewMode === 'spectator' && query.get('context') !== 'off' ? demoMatchContext() : null;
+
 createApp({
     render: () => h(PixiGame, {
         autoPassStops: false,
+        matchContext,
         brandName: 'DeepDeck',
         mode: viewMode === 'spectator' ? 'replay' : 'play',
         scene: scene.value,

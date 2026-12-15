@@ -1,0 +1,88 @@
+/**
+ * The spectator story rail: a plain-language list of what happened, newest
+ * first. Entries have the director's shape (Contract 3, `narrateTransition`):
+ * `{ id, playerId, cardName, imageUrl, text, detail, highlight }`, plus the
+ * `turn` they happened in. Until the director exists they are read from
+ * the cinema events (`pixiSpectatorEvents`) of two displayed scenes.
+ */
+import { pixiCardHighlight } from './broadcast/planProgress.mjs';
+
+/** Most entries the rail keeps. */
+export const PIXI_STORY_LIMIT = 60;
+
+export const PIXI_STORY_LEVELS = Object.freeze(['beginner', 'expert']);
+
+/** A valid level, or the fallback. */
+export function pixiStoryLevel(value, fallback = 'beginner') {
+    return PIXI_STORY_LEVELS.includes(value) ? value : fallback;
+}
+
+function stackRulesText(item) {
+    const text = item?.raw?.rulesText ?? item?.rulesText ?? item?.card?.oracleText ?? item?.card?.raw?.oracleText ?? '';
+    return String(text).replace(/\s+/gu, ' ').trim();
+}
+
+/**
+ * Story entries for one transition. `events` is pixiSpectatorEvents'
+ * result for (previous → next); `serial` makes ids unique. Each newly cast
+ * spell or ability is one entry; life losses without a cast are another.
+ */
+export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}, next = null, serial = 0 } = {}) {
+    const text = {
+        abilityDetail: 'An ability waits on the stack; players can respond before it resolves.',
+        casts: 'casts',
+        cuts: 'Cuts the line',
+        keyCard: 'Key card',
+        life: 'Life',
+        loses: 'loses',
+        on: 'on',
+        spellDetail: 'The spell waits on the stack; the opponent can respond before it resolves.',
+        uses: 'uses',
+        ...labels,
+    };
+    const turn = Number(next?.turn?.number ?? 0) || null;
+    const players = next?.players ?? [];
+    const playerName = id => players.find(player => player.id === id)?.name ?? '';
+    const entries = [];
+    const cast = events?.stackCast;
+    for (const card of cast?.cards ?? []) {
+        if (!card.isNew) continue;
+        const item = (next?.stack ?? []).find(candidate => candidate.id === card.id);
+        const who = card.caster?.name ?? '';
+        const verb = card.kind === 'spell' ? text.casts : text.uses;
+        const target = card.target?.name ? ` ${text.on} ${card.target.name}` : '';
+        const rules = stackRulesText(item);
+        entries.push({
+            cardName: card.name,
+            detail: rules || (card.kind === 'spell' ? text.spellDetail : text.abilityDetail),
+            highlight: pixiCardHighlight(context, card.caster?.id, card.name, { cuts: text.cuts, keyCard: text.keyCard }),
+            id: `story-${serial}-${card.id}`,
+            imageUrl: card.imageUrl ?? '',
+            playerId: card.caster?.id ?? null,
+            text: `${who ? `${who} ${verb} ` : ''}${card.name}${target}`,
+            turn,
+        });
+    }
+    if (!entries.length) {
+        for (const delta of events?.lifeDeltas ?? []) {
+            if (delta.delta >= 0) continue;
+            entries.push({
+                cardName: '',
+                detail: `${text.life} ${delta.from} → ${delta.to}`,
+                highlight: null,
+                id: `story-${serial}-life-${delta.playerId}`,
+                imageUrl: '',
+                playerId: delta.playerId,
+                text: `${playerName(delta.playerId)} ${text.loses} ${-delta.delta}`,
+                turn,
+            });
+        }
+    }
+    return entries;
+}
+
+/** The rail after new entries: newest first, at most `limit`. */
+export function pixiAppendStory(list = [], entries = [], limit = PIXI_STORY_LIMIT) {
+    if (!entries.length) return list;
+    return [...[...entries].reverse(), ...list].slice(0, Math.max(1, limit));
+}

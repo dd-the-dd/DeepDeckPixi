@@ -2326,6 +2326,74 @@ describe('GameSessionClient', () => {
 
         expect(card.currentPower).toBe(2);
         expect(card.currentToughness).toBe(3);
+        // No keyword list from the engine: the table draws no keyword icons.
+        expect(card.keywords).toBeNull();
+        expect(card.grantedKeywords).toBeNull();
+    });
+
+    test('Feature: Rust effective keywords reach each permanent, with the ones not printed on it marked as granted.', () => {
+        const base = sessionView();
+        const knight = {
+            controller: 'player-1',
+            counters: {},
+            definition: {
+                id: 'knight',
+                manaCost: '{1}{W}',
+                name: 'Knight of the Test',
+                power: '2',
+                rules: [
+                    { ability: { kind: 'firstStrike' }, kind: 'keywordAbility', source: { kind: 'self' } },
+                    { effects: [{ keyword: 'vigilance', kind: 'keyword' }], kind: 'staticAbility' },
+                    // A back-face keyword is not printed on the face shown.
+                    { ability: { kind: 'flying' }, activeFaceIndex: 1, kind: 'keywordAbility' },
+                ],
+                toughness: '2',
+                typeLine: 'Creature — Human Knight',
+            },
+            instanceId: 'player-1:knight',
+            owner: 'player-1',
+            tapped: false,
+        };
+        const projected = projectGameSessionView(sessionView({
+            calculatedStats: {
+                'player-1:knight': {
+                    currentPower: 3,
+                    currentToughness: 3,
+                    keywords: ['firstStrike', 'flying', 'lifelink', 'vigilance'],
+                },
+            },
+            state: {
+                ...base.state,
+                players: [{ ...base.state.players[0], battlefield: [knight], hand: [] }],
+            },
+        }));
+        const card = projected.players[0].zones.battlefield.creatures[0];
+
+        expect(card.keywords).toEqual(['firstStrike', 'flying', 'lifelink', 'vigilance']);
+        expect(card.grantedKeywords).toEqual(['flying', 'lifelink']);
+    });
+
+    test('Feature: effective keywords are read from the state copy of calculatedStats too (replay traces).', () => {
+        const base = sessionView();
+        const bird = {
+            controller: 'player-1',
+            counters: {},
+            definition: { id: 'bird', name: 'Bird', power: '1', rules: [], toughness: '1', typeLine: 'Creature — Bird' },
+            instanceId: 'player-1:bird',
+            owner: 'player-1',
+            tapped: false,
+        };
+        const projected = projectGameSessionView(sessionView({
+            state: {
+                ...base.state,
+                calculatedStats: { 'player-1:bird': { currentPower: 1, currentToughness: 1, keywords: ['flying'] } },
+                players: [{ ...base.state.players[0], battlefield: [bird], hand: [] }],
+            },
+        }));
+        const card = projected.players[0].zones.battlefield.creatures[0];
+
+        expect(card.keywords).toEqual(['flying']);
+        expect(card.grantedKeywords).toEqual(['flying']);
     });
 
     test.each([

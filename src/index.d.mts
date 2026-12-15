@@ -4,6 +4,10 @@ export const PixiGame: DefineComponent<{
     brandLogoUrl?: string;
     brandName?: string;
     labels?: PixiLabelOverrides;
+    /** Spectator commentary level; empty: the viewer's remembered choice. Emits `update:level`. */
+    level?: '' | 'beginner' | 'expert';
+    /** Matchup context for spectator plates (decklists, top three, plans); null hides them. */
+    matchContext?: PixiMatchContext | null;
     mode?: 'play' | 'replay';
     scene?: Record<string, unknown> | null;
     showDiagnostics?: boolean;
@@ -56,6 +60,41 @@ export interface PixiMatchScene {
 
 export interface PixiMatchPlayer {
     matchWins?: number;
+}
+
+/** One player's matchup data, keyed by engine player id in `PixiMatchContext.players`. */
+export interface PixiMatchContextPlayer {
+    deckVersionId: string;
+    deckName: string;
+    archetype: string | null;
+    colors: string[];
+    pilot: { label: string; kind: 'ai' | 'human' };
+    record: { wins: number; losses: number } | null;
+    rating: number | null;
+    main: Array<{ name: string; count: number; imageUrl: string; tone: 'good' | 'neutral' | 'bad' | null; rank: number | null }>;
+    sideboard: Array<{ name: string; count: number; imageUrl: string }>;
+    top: Array<{ name: string; imageUrl: string; reason: string }>;
+    plans: Array<{ id: string; label: string; kind: string; typicalTurn: number | null; share: number; pieces: string[] }>;
+    answers: Array<{ card: string; cuts: string[]; text: string }>;
+}
+
+export interface PixiMatchContext {
+    status: 'ready' | 'pending' | 'unavailable';
+    players: Record<string, PixiMatchContextPlayer>;
+    favourite: { playerId: string; winRate: number; samples: number } | null;
+    event: { label: string; stage: string | null; score: string | null } | null;
+}
+
+/** A story rail entry (same shape as the director's narrateTransition). */
+export interface PixiStoryEntry {
+    id: string;
+    playerId: string | null;
+    cardName: string;
+    imageUrl: string;
+    text: string;
+    detail: string;
+    highlight: null | { kind: string; text: string; score: number };
+    turn?: number | null;
 }
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';

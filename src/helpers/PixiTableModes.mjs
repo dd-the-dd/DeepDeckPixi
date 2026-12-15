@@ -26,12 +26,16 @@ const MODE_LAYERS = Object.freeze({
         handFan: true,
         handsVisible: false,
         letterbox: false,
+        // Deck panels from the host's matchup context: spectators only, since
+        // they reveal every decklist.
+        matchContext: false,
         opponentHandBacks: true,
         plates: true,
         prompt: true,
         scoreboard: false,
         spectatorControls: false,
         stackCard: true,
+        story: false,
     }),
     spectator: Object.freeze({
         actions: false,
@@ -43,6 +47,7 @@ const MODE_LAYERS = Object.freeze({
         handFan: false,
         handsVisible: true,
         letterbox: false,
+        matchContext: true,
         opponentHandBacks: false,
         // Each player keeps the player view's portrait and life plate by their
         // board; the scoreboard shrinks to turn, phase and match score.
@@ -51,6 +56,8 @@ const MODE_LAYERS = Object.freeze({
         scoreboard: true,
         spectatorControls: true,
         stackCard: false,
+        // The plain-language story rail with its Beginner / Expert level.
+        story: true,
     }),
 });
 
@@ -76,7 +83,11 @@ export function pixiTableLayers(mode, { playerCount = 2, overrides = {} } = {}) 
     for (const [key, value] of Object.entries(overrides ?? {})) {
         if (key in layers && typeof value === 'boolean') layers[key] = value;
     }
-    if (viewMode === 'player') layers.evaluation = false;
+    if (viewMode === 'player') {
+        layers.evaluation = false;
+        // Player mode keeps the rules' hidden information: no decklists.
+        layers.matchContext = false;
+    }
     return layers;
 }
 
@@ -123,7 +134,7 @@ export function pixiSeatBoards(entries = [], players = []) {
             board,
             player,
             seat,
-            tag: seat ? { color: seat.color, id: player.id, key: seat.key, name: player.name ?? '', side: board.side, x: corner.x, y: corner.y } : null,
+            tag: seat ? { color: seat.color, glyph: seat.glyph, id: player.id, key: seat.key, name: player.name ?? '', side: board.side, x: corner.x, y: corner.y } : null,
         };
     });
 }
@@ -141,8 +152,13 @@ export function pixiAttackLean(from, target, forward, distance) {
     return { x: (dx / length) * distance, y: (dy / length) * distance };
 }
 
-/** Seat colours: a and b are the scoreboard's left and right sides. */
-export const PIXI_SEAT_COLORS = Object.freeze({ a: '#e0703c', b: '#4aa8ff', c: '#59c97a', d: '#b07cff' });
+/**
+ * Seat colours: a and b are the scoreboard's left and right sides. Okabe-Ito
+ * based hues, distinct under every colour-vision deficiency, each with its
+ * own glyph so colour is never the only cue.
+ */
+export const PIXI_SEAT_COLORS = Object.freeze({ a: '#f5a623', b: '#56b4e9', c: '#1fbf8f', d: '#e07ab8' });
+export const PIXI_SEAT_GLYPHS = Object.freeze({ a: '◆', b: '●', c: '▲', d: '■' });
 
 /**
  * Each player's seat colour, by seat: the scoreboard's seat a (the local
@@ -155,7 +171,7 @@ export function pixiSeatColors(players = []) {
     const ordered = a ? [a, ...players.filter(player => player !== a)] : [];
     return new Map(ordered.map((player, index) => {
         const key = keys[index % keys.length];
-        return [player.id, { color: PIXI_SEAT_COLORS[key], key }];
+        return [player.id, { color: PIXI_SEAT_COLORS[key], glyph: PIXI_SEAT_GLYPHS[key], key }];
     }));
 }
 

@@ -301,6 +301,12 @@ describe('stack showcase', () => {
         expect(pixiTableLayers('player').stackCard).toBe(true);
         expect(pixiTableLayers('spectator').stackCard).toBe(false);
     });
+
+    test('decklists and the story rail are spectator layers; player mode never shows decklists', () => {
+        expect(pixiTableLayers('spectator')).toEqual(expect.objectContaining({ matchContext: true, story: true }));
+        expect(pixiTableLayers('player', { overrides: { matchContext: true } }).matchContext).toBe(false);
+        expect(pixiTableLayers('player').story).toBe(false);
+    });
 });
 
 describe('seat colours', () => {
@@ -313,15 +319,15 @@ describe('seat colours', () => {
         const players = [{ id: 'opp', name: 'Naya Energy Pilot' }, { id: 'me', local: true, name: 'Legacy pilot' }];
         const scoreboard = pixiScoreboard({ players });
         const colors = pixiSeatColors(players);
-        expect(colors.get(scoreboard.a.id)).toEqual({ color: PIXI_SEAT_COLORS.a, key: 'a' });
-        expect(colors.get(scoreboard.b.id)).toEqual({ color: PIXI_SEAT_COLORS.b, key: 'b' });
+        expect(colors.get(scoreboard.a.id)).toEqual({ color: PIXI_SEAT_COLORS.a, glyph: '◆', key: 'a' });
+        expect(colors.get(scoreboard.b.id)).toEqual({ color: PIXI_SEAT_COLORS.b, glyph: '●', key: 'b' });
         const seats = pixiSeatBoards([
             { board: board('local', 500), player: players[1] },
             { board: board('opponent', 200), player: players[0] },
         ], players);
-        expect(seats.map(seat => [seat.player.id, seat.tag.key, seat.tag.color])).toEqual([
-            ['me', 'a', '#e0703c'],
-            ['opp', 'b', '#4aa8ff'],
+        expect(seats.map(seat => [seat.player.id, seat.tag.key, seat.tag.color, seat.tag.glyph])).toEqual([
+            ['me', 'a', '#f5a623', '◆'],
+            ['opp', 'b', '#56b4e9', '●'],
         ]);
         // Tags sit at the outer edge: below the middle for the bottom board, above it for the other.
         expect(seats[0].tag.y).toBeGreaterThan(seats[1].tag.y);
