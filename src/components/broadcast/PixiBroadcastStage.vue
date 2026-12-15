@@ -207,9 +207,18 @@ const displayScene = computed(() => {
  *  player, else the first), so a deck keeps one colour on the table and in
  *  every overlay. */
 /** The director's momentum for the shown frame, once the frame is decided. */
+/** True while a full-screen opening shot (cold open, intro) is on screen. */
+const openingOnScreen = computed(() => activeCues.value.some(cue => cue.kind === 'intro' || cue.kind === 'coldOpen'));
+
+/**
+ * The director's momentum for the shown frame, once the frame is decided.
+ * While the opening shot is up, the bar shows the series' first value, the
+ * same odds the intro quotes, so the two never disagree on screen.
+ */
 const momentum = computed(() => {
     if (!director.value || displayFrame.value > director.value.readyFrame()) return null;
-    return director.value.momentumAt(displayFrame.value);
+    const frame = openingOnScreen.value ? 0 : displayFrame.value;
+    return director.value.momentumAt(frame);
 });
 
 /**
