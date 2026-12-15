@@ -1,8 +1,11 @@
 // Static demo of the match table with the sample scene of the approved mockups.
 // Run `npm run demo`, then open http://localhost:5180/?players=2 (or 3, 4), and
 // add &view=spectator for the broadcast view, which plays a short sequence.
+// &format=9:16 lays the spectator table out for a Short; &stage=short mounts
+// it in the broadcast stage with the Short preset (a letterboxed 9:16 frame
+// whatever the window's shape).
 import { createApp, h, shallowRef } from 'vue';
-import { PixiGame, pixiDemoScene } from '../src/index.mjs';
+import { PixiBroadcastStage, PixiGame, pixiDemoScene } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
 import { demoMatchContext, demoMultiplayerContext } from './matchContext.mjs';
 
@@ -115,15 +118,20 @@ const matchContext = viewMode === 'spectator' && query.get('context') !== 'off'
     ? (players > 2 ? demoMultiplayerContext() : demoMatchContext())
     : null;
 
+const tableProps = () => ({
+    autoPassStops: false,
+    matchContext,
+    brandName: 'DeepDeck',
+    mode: viewMode === 'spectator' ? 'replay' : 'play',
+    scene: scene.value,
+    showDiagnostics: false,
+    onPassPriority: () => console.info('pass-priority'),
+    onCardClick: payload => console.info('card-click', payload.card?.name, payload.zone),
+});
+const stage = query.get('stage');
+
 createApp({
-    render: () => h(PixiGame, {
-        autoPassStops: false,
-        matchContext,
-        brandName: 'DeepDeck',
-        mode: viewMode === 'spectator' ? 'replay' : 'play',
-        scene: scene.value,
-        showDiagnostics: false,
-        onPassPriority: () => console.info('pass-priority'),
-        onCardClick: payload => console.info('card-click', payload.card?.name, payload.zone),
-    }),
+    render: () => (stage
+        ? h(PixiBroadcastStage, { ...tableProps(), bufferFrames: 0, settings: stage })
+        : h(PixiGame, { ...tableProps(), format: query.get('format') })),
 }).mount('#app');

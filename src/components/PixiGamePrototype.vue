@@ -10,9 +10,12 @@
       [`pixi-view-${viewMode}`]: true,
       'pixi-spectator-duel': spectatorDuel,
       'pixi-spectator-multi': spectatorMulti,
+      'pixi-portrait': portrait,
+      'pixi-portrait-grid': portrait && tableLayout?.grid,
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
+    :data-format="portrait ? '9:16' : undefined"
     :style="seatColorVars"
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
@@ -773,7 +776,10 @@
       :data-seat="tag.key"
       :style="{ left: `${Math.round(tag.x)}px`, top: `${Math.round(tag.y)}px`, '--seat-color': tag.color }"
       aria-hidden="true"
-    ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}</span>
+    ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}<b
+      v-if="portrait && tableLayout?.grid"
+      class="pixi-board-tag-life"
+    >{{ playerById(tag.id)?.life }}</b></span>
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
@@ -1019,6 +1025,8 @@ import {
     pixiPhaseTrackStep,
     pixiPileOffset,
     pixiPlayerAvatarUrl,
+    pixiPortraitLayout,
+    pixiPortraitTable,
     pixiQuadrantAttackPath,
     pixiTableLayout,
     pixiZoneFilters,
@@ -1096,6 +1104,13 @@ const props = defineProps({
     // viewer's own choice, remembered on this device.
     level: {
         default: '',
+        type: String,
+    },
+    // Broadcast frame: '9:16' lays the spectator table out for a Short
+    // (portrait bands). Without it, a host taller than 1.3x its width also
+    // gets the portrait table.
+    format: {
+        default: null,
         type: String,
     },
     // The host's matchup context (decklists, top three, plans, answers),
@@ -1177,10 +1192,17 @@ const seatColorVars = Object.fromEntries(Object.entries(PIXI_SEAT_COLORS).map(([
 // overlay layers; the battlefield, cards, arrows, phases, zone viewer and
 // hover preview are shared.
 const viewMode = computed(() => pixiViewMode(activeScene.value));
+// The table host's size, kept by layoutScene: a tall host gets the portrait table.
+const tableHostSize = ref({ height: 0, width: 0 });
+const portrait = computed(() => viewMode.value === 'spectator'
+    && pixiPortraitTable({ ...tableHostSize.value, format: props.format }));
 const layers = computed(() => pixiTableLayers(viewMode.value, {
     overrides: activeScene.value.layers,
     playerCount: (activeScene.value.players ?? []).length,
+    portrait: portrait.value,
 }));
+// A new format (or a host turning portrait) lays the table out again.
+watch(portrait, () => layoutScene());
 const spectatorHandsChoice = ref(null);
 const handsShown = computed(() => spectatorHandsChoice.value ?? layers.value.handsVisible);
 const spectatorDuel = computed(() => viewMode.value === 'spectator' && layers.value.scoreboard);
@@ -2779,6 +2801,7 @@ function layoutSpectatorHand(views, hand) {
 }
 
 function handsVisible() {
+    if (portrait.value) return false;
     return viewMode.value === 'player' || handsShown.value;
 }
 
@@ -2801,16 +2824,20 @@ function layoutScene() {
         return;
     }
     const { width, height } = app.screen;
+    tableHostSize.value = { height, width };
     const localEntry = livePlayerViews.find(entry => entry.player.local) ?? livePlayerViews[0];
     const opponents = livePlayerViews.filter(entry => entry !== localEntry);
     const duel = spectatorDuel.value && opponents.length === 1;
-    const multi = spectatorMulti.value && opponents.length >= 2;
-    const layout = duel
+    const multi = !portrait.value && spectatorMulti.value && opponents.length >= 2;
+    const playerSeats = livePlayerViews.map(entry => ({ id: entry.player.id, local: entry === localEntry }));
+    const layout = portrait.value
+        ? pixiPortraitLayout({ height, players: playerSeats, width })
+        : duel
         ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, width })
         : multi ? pixiSpectatorMultiLayout({
             drawerWidth: drawerCoverWidth(width),
             height,
-            players: livePlayerViews.map(entry => ({ id: entry.player.id, local: entry === localEntry })),
+            players: playerSeats,
             width,
         }) : pixiTableLayout({
             drawerWidth: drawerCoverWidth(width),
@@ -2822,14 +2849,14 @@ function layoutScene() {
     livePlayerAnchors = new Map();
     // Every portrait first: attackers lean toward the player they attack.
     // A quadrant table aims at the defender's board instead of a corner.
-    const anchorOf = seat => (multi ? boardCenterAnchor(seat.board) : seat.avatar);
+    const anchorOf = seat => (multi || layout.grid ? boardCenterAnchor(seat.board) : seat.avatar);
     if (localEntry) livePlayerAnchors.set(localEntry.player.id, anchorOf(layout.local));
     opponents.forEach((entry, index) => {
         if (layout.opponents[index]) livePlayerAnchors.set(entry.player.id, anchorOf(layout.opponents[index]));
     });
     if (localEntry) {
         layoutBoard(localEntry, layout.local.board, width);
-        if (duel || multi) {
+        if (duel || multi || layout.portrait) {
             layoutSpectatorHand(localEntry.handViews, layout.local.hand);
         } else {
             layoutLocalHand(localEntry.handViews, layout.local.hand, width, height);
@@ -2838,7 +2865,7 @@ function layoutScene() {
     opponents.forEach((entry, index) => {
         const seat = layout.opponents[index];
         layoutBoard(entry, seat.board, width);
-        if (duel || multi) {
+        if (duel || multi || layout.portrait) {
             layoutSpectatorHand(entry.handViews, seat.hand);
         } else {
             layoutOpponentHand(entry.handViews, seat.hand);
@@ -6286,6 +6313,92 @@ button {
 .pixi-quadrant-tag-threat::before { content: "⚠ "; }
 .pixi-quadrant-tag-threat.corner-upper { transform: translate(-50%, -100%); }
 .pixi-quadrant-tag-threat.corner-lower { transform: translate(-50%, 0); }
+
+
+/* Portrait (9:16) spectator table for Shorts, on the bands of
+   pixiPortraitLayout (1080x1920 frame: 1cqh = 19.2 px, 1cqw = 10.8 px).
+   0-150 scorebug, 150-700 opponent board, 700-1160 focus card and the
+   broadcast lower third, 1160-1520 our board, 1520-1920 left to the
+   Shorts interface. No text in the right 180 px (16.67cqw). */
+.pixi-portrait .pixi-game-corner,
+.pixi-portrait .pixi-turn-track,
+.pixi-portrait .pixi-counter-inspector,
+.pixi-portrait .pixi-lower-third,
+.pixi-portrait .pixi-sb-sub,
+.pixi-portrait .pixi-sb-portrait,
+.pixi-portrait .pixi-sb-lifebar,
+.pixi-portrait .pixi-sb-score,
+.pixi-portrait .pixi-evaluation-labels,
+.pixi-portrait .pixi-stack-showcase-below,
+.pixi-portrait .pixi-stack-showcase-caption,
+.pixi-portrait .pixi-spectator-hand-label,
+.pixi-portrait .pixi-mobile-player-navigator,
+.pixi-portrait .pixi-mobile-player-summaries,
+.pixi-portrait .pixi-decklist { display: none; }
+
+/* One scorebug row: the opponent on the left, us on the right, lives at 56 px. */
+.pixi-portrait .pixi-scoreboard { filter: drop-shadow(0 .6cqh 1.2cqh rgb(0 0 0 / 60%)); }
+.pixi-portrait .pixi-sb-side { gap: 1.2cqw; padding: 0 1.6cqw; }
+.pixi-portrait .pixi-sb-b {
+    grid-column: 1;
+    flex-direction: row;
+    border-right: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 1.4cqh 0 0 1.4cqh;
+    text-align: left;
+}
+.pixi-portrait .pixi-sb-a {
+    grid-column: 3;
+    flex-direction: row-reverse;
+    border-right: 1px solid var(--line);
+    border-left: 0;
+    border-radius: 0 1.4cqh 1.4cqh 0;
+    text-align: right;
+}
+.pixi-portrait .pixi-sb-a .pixi-sb-name { justify-content: flex-end; }
+.pixi-portrait .pixi-sb-b.active { box-shadow: inset .4cqh 0 0 var(--seat-b); }
+.pixi-portrait .pixi-sb-a.active { box-shadow: inset -.4cqh 0 0 var(--seat-a); }
+.pixi-portrait .pixi-sb-name { font-size: 1.45cqh; }
+.pixi-portrait .pixi-sb-life { min-width: 4cqh; font-size: 2.92cqh; }
+.pixi-portrait .pixi-sb-mid { justify-content: flex-start; padding-top: 1.2cqh; }
+.pixi-portrait .pixi-sb-turn { font-size: 1.05cqh; }
+.pixi-portrait .pixi-sb-phase { font-size: 1.25cqh; }
+/* The win bar, 12 px, between the two lives. */
+.pixi-portrait .pixi-evaluation-bar { height: .625cqh; border-radius: .3125cqh; }
+
+/* The focus card: 420 px tall at the left of the focus band. */
+.pixi-portrait .pixi-stack-showcase,
+.pixi-portrait .pixi-cast-rail {
+    top: 37.5cqh;
+    right: auto;
+    left: 4.444cqw;
+    width: 15.66cqh;
+}
+.pixi-portrait .pixi-cast-rail {
+    grid-template-columns: 1fr;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+}
+.pixi-portrait .pixi-cast-card:not(.newest),
+.pixi-portrait .pixi-cast-more,
+.pixi-portrait .pixi-cast-arrow,
+.pixi-portrait .pixi-cast-target,
+.pixi-portrait .pixi-cast-target-player,
+.pixi-portrait .pixi-stack-showcase ~ .pixi-cast-rail { display: none; }
+.pixi-portrait .pixi-cast-card.newest .pixi-cast-art { width: 100%; }
+
+/* Board names stay left; a grid table shows each life on its tag. */
+.pixi-portrait .pixi-board-tag { max-width: 38cqw; font-size: 1.15cqh; opacity: 1; }
+.pixi-portrait .pixi-board-tag-local { transform: translate(0, 12%); }
+.pixi-board-tag-life { margin-left: .6cqh; color: var(--ink); font-size: 1.4cqh; font-weight: 900; }
+
+/* The watch dock stays usable but out of the recorded frame. */
+.pixi-portrait .pixi-actions { transition: opacity .2s; }
+.pixi-portrait .pixi-actions:not(:hover, :focus-within) { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) {
     .pixi-game-canvas.pixi-camera-a,

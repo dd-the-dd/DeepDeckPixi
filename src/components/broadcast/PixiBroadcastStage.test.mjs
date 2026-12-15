@@ -7,7 +7,7 @@ import * as images from './broadcastImages.mjs';
 vi.mock('./broadcastImages.mjs', async original => ({ ...(await original()), preloadBroadcastImages: vi.fn(() => Promise.resolve({ failed: 0, loaded: 0, timedOut: false, urls: [] })) }));
 import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
 
-const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
+const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels', 'format'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
 const BroadcastLayerStub = { name: 'BroadcastLayer', props: ['cues', 'matchContext', 'settings', 'players', 'labels', 'analysis', 'decklistPlayerId'], template: '<div class="layer-stub"></div>' };
 
 function scenes() {
@@ -26,6 +26,25 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('PixiBroadcastStage', () => {
+    test('9:16: the table sits in a centred portrait frame and gets the format', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ scene: all[0], settings: { preset: 'broadcast', format: '9:16' } });
+        await nextTick();
+        expect(wrapper.classes()).toContain('is-portrait');
+        const frame = wrapper.find('.pixi-broadcast-stage__frame');
+        expect(frame.exists()).toBe(true);
+        expect(frame.find('.table-stub').exists()).toBe(true);
+        expect(frame.find('.layer-stub').exists()).toBe(true);
+        expect(wrapper.findComponent(PixiGameStub).props('format')).toBe('9:16');
+    });
+
+    test('16:9: the same frame fills the host, the table gets the landscape format', async () => {
+        const wrapper = mountStage({ scene: scenes()[0], settings: 'broadcast' });
+        await nextTick();
+        expect(wrapper.classes()).not.toContain('is-portrait');
+        expect(wrapper.findComponent(PixiGameStub).props('format')).toBe('16:9');
+    });
+
     test('spectator preset: the plain table, no overlay, the newest live frame', async () => {
         const all = scenes();
         const wrapper = mountStage({ scene: all[0], settings: 'spectator' });

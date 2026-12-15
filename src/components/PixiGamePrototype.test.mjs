@@ -836,6 +836,30 @@ describe('view modes', () => {
         expect(wrapper.get('.pixi-sb-score').text()).toBe('1 – 0');
     });
 
+    test('9:16 spectator table: scorebug with both lives, no plates, drawer, hands or deck panels', () => {
+        const wrapper = mount(PixiGamePrototype, {
+            props: { format: '9:16', matchContext: null, mode: 'replay', scene: duelScene({ evaluation: 0.54, viewMode: 'spectator' }) },
+        });
+        const root = wrapper.get('.pixi-game-prototype');
+        expect(root.classes()).toContain('pixi-portrait');
+        expect(root.attributes('data-format')).toBe('9:16');
+        expect(wrapper.find('.pixi-player-hud').exists()).toBe(false);
+        expect(wrapper.find('.pixi-drawer').exists()).toBe(false);
+        expect(wrapper.find('.pixi-deck-panel').exists()).toBe(false);
+        expect(wrapper.find('.pixi-story').exists()).toBe(false);
+        // The scorebug carries the lives once the plates are gone.
+        const board = wrapper.get('.pixi-scoreboard');
+        expect(board.classes()).not.toContain('pixi-scoreboard-compact');
+        expect(board.findAll('.pixi-sb-side')).toHaveLength(2);
+        expect(wrapper.find('.pixi-evaluation-bar').exists()).toBe(true);
+    });
+
+    test('the 9:16 format never changes a player\'s own table', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { format: '9:16', scene: duelScene() } });
+        expect(wrapper.get('.pixi-game-prototype').classes()).not.toContain('pixi-portrait');
+        expect(wrapper.find('.pixi-player-hud').exists()).toBe(true);
+    });
+
     test('the win-probability bar shows the host value and hides without one', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene: duelScene({ viewMode: 'spectator' }) } });
         expect(wrapper.find('.pixi-evaluation').exists()).toBe(false);
