@@ -1,0 +1,85 @@
+import { mount } from '@vue/test-utils';
+import { nextTick, toRaw } from 'vue';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import PixiBroadcastStage from './PixiBroadcastStage.vue';
+import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
+
+const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
+const BroadcastLayerStub = { name: 'BroadcastLayer', props: ['cues', 'matchContext', 'settings', 'players', 'labels', 'analysis', 'decklistPlayerId'], template: '<div class="layer-stub"></div>' };
+
+function scenes() {
+    const result = scriptedDuel();
+    return Array.isArray(result) ? result : result.frames;
+}
+
+function mountStage(props) {
+    return mount(PixiBroadcastStage, {
+        global: { stubs: { BroadcastLayer: BroadcastLayerStub, PixiGame: PixiGameStub } },
+        props,
+    });
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('PixiBroadcastStage', () => {
+    test('spectator preset: the plain table, no overlay, the newest live frame', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ scene: all[0], settings: 'spectator' });
+        await wrapper.setProps({ scene: all[1] });
+        await wrapper.setProps({ scene: all[2] });
+        expect(wrapper.find('.layer-stub').exists()).toBe(false);
+        expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(all[2]);
+    });
+
+    test('replay broadcast: frame 0 carries the intro and asks the host to hold', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        const layer = wrapper.findComponent(BroadcastLayerStub);
+        expect(layer.exists()).toBe(true);
+        const kinds = layer.props('cues').map(cue => cue.kind);
+        expect(kinds).toContain('intro');
+        expect(wrapper.emitted('hold')?.length).toBeGreaterThan(0);
+        expect(layer.props('analysis')).toBeTruthy();
+    });
+
+    test('replay: the director rate for the shown frame goes to the host, and sound cues are emitted, not shown', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        for (let frame = 1; frame < all.length; frame += 1) await wrapper.setProps({ frameIndex: frame });
+        const rates = wrapper.emitted('update:playbackRate').map(([rate]) => rate);
+        expect(rates.length).toBe(all.length);
+        expect(rates.some(rate => rate > 1)).toBe(true);
+        const shown = wrapper.findComponent(BroadcastLayerStub).props('cues');
+        expect(shown.every(cue => cue.kind !== 'sound' && cue.kind !== 'tension')).toBe(true);
+        expect((wrapper.emitted('broadcast-cue') ?? []).length).toBeGreaterThan(0);
+    });
+
+    test('cues expire after their duration', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        expect(wrapper.findComponent(BroadcastLayerStub).props('cues').length).toBeGreaterThan(0);
+        vi.advanceTimersByTime(8000);
+        vi.setSystemTime(Date.now() + 8000);
+        vi.advanceTimersByTime(200);
+        await nextTick();
+        const left = wrapper.findComponent(BroadcastLayerStub).props('cues');
+        expect(left.every(cue => cue.kind === 'outro')).toBe(true);
+    });
+
+    test('live broadcast: the table runs behind the newest frame by the buffer', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ bufferFrames: 3, matchContext: duelContext, scene: all[0], settings: 'broadcast' });
+        for (let index = 1; index < 8; index += 1) await wrapper.setProps({ scene: all[index] });
+        // 8 frames known, 3 of delay: at most frame 4 may be shown, and the clock walks there.
+        for (let step = 0; step < 100; step += 1) {
+            vi.setSystemTime(Date.now() + 500);
+            vi.advanceTimersByTime(100);
+        }
+        await nextTick();
+        const shown = wrapper.findComponent(PixiGameStub).props('scene');
+        expect(all.indexOf(toRaw(shown))).toBe(4);
+    });
+});
