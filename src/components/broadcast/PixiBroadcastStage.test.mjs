@@ -56,6 +56,14 @@ describe('PixiBroadcastStage', () => {
         expect((wrapper.emitted('broadcast-cue') ?? []).length).toBeGreaterThan(0);
     });
 
+    test('replay: the host scene is shown when given, the frames only feed the director', async () => {
+        const all = scenes();
+        const rich = { ...all[3], rich: true };
+        const wrapper = mountStage({ frameIndex: 3, scene: rich, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        expect(toRaw(wrapper.findComponent(PixiGameStub).props('scene'))).toBe(rich);
+    });
+
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
