@@ -5,22 +5,11 @@
  * director (Contract 3) pass in.
  */
 import { resolvePixiLabels } from '../../helpers/PixiLabels.mjs';
+import { BROADCAST_PRESETS, BROADCAST_SETTING_KEYS } from '../../helpers/broadcast/presets.mjs';
 import { PIXI_SEAT_COLORS, PIXI_SEAT_GLYPHS, pixiSeatColors } from '../../helpers/PixiTableModes.mjs';
 
-export const BROADCAST_SETTING_KEYS = Object.freeze([
-    'coldOpen', 'intro', 'topThree', 'decklists', 'plan', 'momentum', 'coach',
-    'casters', 'lowerThirds', 'stingers', 'timelapse', 'outro', 'music',
-]);
-
-const allOn = Object.fromEntries(BROADCAST_SETTING_KEYS.map(key => [key, true]));
-const allOff = Object.fromEntries(BROADCAST_SETTING_KEYS.map(key => [key, false]));
-
-/** Presets of Contract 3: spectator (no direction), broadcast (all on), short (9:16 clip). */
-export const BROADCAST_PRESETS = Object.freeze({
-    spectator: Object.freeze({ ...allOff, decklists: true, topThree: true, plan: true, momentum: true, coach: true, format: '16:9', level: 'beginner' }),
-    broadcast: Object.freeze({ ...allOn, format: '16:9', level: 'beginner' }),
-    short: Object.freeze({ ...allOff, coldOpen: true, stingers: true, lowerThirds: true, timelapse: true, outro: true, music: true, format: '9:16', level: 'beginner' }),
-});
+// One source of truth for the setting keys and presets: the director's (Contract 3).
+export { BROADCAST_PRESETS, BROADCAST_SETTING_KEYS };
 
 /** Settings with every missing key taken from the broadcast preset. */
 export function normalizeBroadcastSettings(settings) {

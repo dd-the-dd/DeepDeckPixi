@@ -83,5 +83,5 @@ export const broadcastLabelsEn = {
     typeSorcery: 'Sorceries',
     typicalWin: 'Usually wins',
     versus: 'VS',
-    wins: '{name} wins',
+    outroWins: '{name} wins',
 };

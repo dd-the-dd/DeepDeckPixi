@@ -68,7 +68,7 @@ const context = {
     status: 'ready',
 };
 
-const english = { broadcast: { coldOpenKicker: 'How did we get here?', wins: '{name} wins' } };
+const english = { broadcast: { coldOpenKicker: 'How did we get here?', outroWins: '{name} wins' } };
 
 describe('broadcast model', () => {
     test('settings default to the broadcast preset and keep known values only', () => {
