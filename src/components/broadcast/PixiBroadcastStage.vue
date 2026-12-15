@@ -122,8 +122,14 @@ function buildDirector() {
     lastFrame = -1;
 }
 
-watch(() => [props.matchContext, resolved.value, props.labels, props.bufferFrames, replay.value], buildDirector);
-watch(() => props.scenes, () => { if (replay.value) buildDirector(); });
+/** A new director (late match context, new settings or frames): in replay,
+ *  play the shown frame again so its cold open, intro and hold are not lost. */
+function rebuild() {
+    buildDirector();
+    if (replay.value) playFrame(displayFrame.value);
+}
+watch(() => [props.matchContext, resolved.value, props.labels, props.bufferFrames, replay.value], rebuild);
+watch(() => props.scenes, () => { if (replay.value) rebuild(); });
 watch(() => props.scene, value => {
     const scene = toRaw(value);
     if (replay.value || !scene || scene === liveScenes.value.at(-1)) return;
