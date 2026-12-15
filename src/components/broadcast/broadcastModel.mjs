@@ -78,7 +78,7 @@ export function findContextCard(matchContext, name, preferredPlayerId = null) {
         const deck = matchContext.players[playerId];
         const card = [...(deck?.top ?? []), ...(deck?.main ?? []), ...(deck?.sideboard ?? [])]
             .find(candidate => candidate?.name === name);
-        if (card) return { imageUrl: card.imageUrl ?? '', name, playerId };
+        if (card) return { imageUrl: card.imageUrl ?? '', name, playerId, typeLine: cardTypeLine(deck, name) };
     }
     return null;
 }
@@ -142,3 +142,17 @@ export function planPieces(plan, cards = [], found = [], cut = [], labels = {}) 
         return { imageUrl: cards.find(card => card?.name === name)?.imageUrl ?? '', name, state, stateLabel: stateLabel ?? '' };
     });
 }
+
+/** Type line of a card in a deck's lists (`typeLine` or `type`), or ''. */
+export function cardTypeLine(deck, name) {
+    const card = [...(deck?.main ?? []), ...(deck?.sideboard ?? []), ...(deck?.top ?? [])]
+        .find(candidate => candidate?.name === name && (candidate.typeLine || candidate.type));
+    return card ? String(card.typeLine || card.type) : '';
+}
+
+/** Label key of each highlight kind (Contract 3), for reason chips. */
+export const HIGHLIGHT_REASON_LABELS = Object.freeze({
+    bigBlock: 'reasonBigBlock', comeback: 'reasonComeback', elimination: 'reasonElimination', gameWon: 'reasonGameWon',
+    keyCard: 'reasonKeyCard', lethalOnBoard: 'reasonLethalOnBoard', lifeSwing: 'reasonLifeSwing', lineCut: 'reasonLineCut',
+    topdeck: 'reasonTopdeck',
+});

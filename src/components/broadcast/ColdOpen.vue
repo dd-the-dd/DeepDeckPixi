@@ -11,9 +11,9 @@
             <svg viewBox="0 0 64 32"><path pathLength="1" d="M2 16h48M38 4l14 12-14 12" /></svg>
           </div>
           <figure class="bc-cold__card" :class="[`is-${card.role || 'plain'}`, { 'is-target': index > 0 }]" :style="{ '--i': index }">
-            <div class="dd-bc-card" :style="imageStyle(card.imageUrl)" role="img" :aria-label="card.name">
+            <BroadcastCardImage :name="card.name" :type-line="card.typeLine || ''" :image-url="card.imageUrl || ''" :color="card.color || null">
               <span v-if="index > 0" class="bc-cold__flash" aria-hidden="true" />
-            </div>
+            </BroadcastCardImage>
             <figcaption v-if="card.role === 'key'" class="dd-bc-tag bc-cold__ribbon">
               ★ {{ t.keyCard }}
             </figcaption>
@@ -33,8 +33,8 @@
 <script setup>
 import { computed } from 'vue';
 import './broadcast.css';
+import BroadcastCardImage from './BroadcastCardImage.vue';
 import { broadcastLabels } from './broadcastModel.mjs';
-import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
 
 /**
  * Cold open (2.5 s): the decisive cards push in over the blurred board, the
@@ -60,10 +60,6 @@ const t = computed(() => broadcastLabels(props.labels));
 const portrait = computed(() => props.format === '9:16');
 const shownCards = computed(() => props.cards.filter(card => card?.name).slice(0, 2));
 
-function imageStyle(url) {
-    const src = pixiImageUrl(url);
-    return src ? { backgroundImage: `url("${src}")` } : {};
-}
 </script>
 
 <style scoped>

@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import BroadcastCardImage from './BroadcastCardImage.vue';
+import { broadcastImageUrls, preloadBroadcastImages } from './broadcastImages.mjs';
 import BroadcastLayer from './BroadcastLayer.vue';
 import BroadcastSettings from './BroadcastSettings.vue';
 import CasterBubbles from './CasterBubbles.vue';
@@ -99,7 +101,8 @@ describe('broadcast model', () => {
     });
 
     test('card lookups, main plan and plan pieces read the match context', () => {
-        expect(findContextCard(context, 'Solitude')).toEqual({ imageUrl: img('solitude'), name: 'Solitude', playerId: 'p1' });
+        expect(findContextCard(context, 'Solitude')).toEqual({ imageUrl: img('solitude'), name: 'Solitude', playerId: 'p1', typeLine: '' });
+        expect(findContextCard(context, 'Adeline').typeLine).toBe('Legendary Creature');
         expect(findContextCard(context, 'Solitude', 'p2').playerId).toBe('p2');
         expect(findContextCard(context, 'Nope')).toBeNull();
         expect(mainPlan(context.players.p1).id).toBe('a');
@@ -169,6 +172,9 @@ describe('BroadcastLayer', () => {
         expect(wrapper.find('[data-test=lower-third]').text()).toContain('Combat');
         expect(wrapper.find('[data-test=lower-third]').text()).toContain('●');
         expect(wrapper.find('[data-test=stinger]').classes()).toContain('is-cut');
+        // One channel per fact: a lower third silences the casters in every format.
+        expect(wrapper.findAll('[data-test=caster-line]')).toHaveLength(0);
+        await wrapper.setProps({ settings: { lowerThirds: false } });
         expect(wrapper.findAll('[data-test=caster-line]')).toHaveLength(2);
         await wrapper.setProps({ settings: { casters: false, lowerThirds: false, stingers: false } });
         expect(wrapper.find('[data-test=lower-third]').exists()).toBe(false);
@@ -199,7 +205,7 @@ describe('BroadcastLayer', () => {
         const wrapper = mountLayer({ analysis, cues: [{ frame: 9, kind: 'coldOpen', text: 'One card.' }], labels: english });
         const cards = wrapper.findAll('.bc-cold__card [role=img]');
         expect(cards.map(card => card.attributes('aria-label'))).toEqual(['Solitude', 'Adeline']);
-        expect(cards[0].attributes('style')).toContain('/api/scryfall-images/normal/front/solitude.jpg');
+        expect(cards[0].find('img').attributes('src')).toBe('/api/scryfall-images/normal/front/solitude.jpg');
         expect(wrapper.find('[data-test=shot-reason]').text()).toBe('Plan coupé');
         expect(wrapper.find('[data-test=cold-open-kicker]').text()).toBe('How did we get here?');
     });
@@ -309,9 +315,22 @@ describe('overlay pieces', () => {
         });
         expect(wrapper.find('h2').text()).toBe('Esper Control wins');
         expect(wrapper.findAll('.bc-outro__line')).toHaveLength(1);
-        expect(wrapper.findAll('.bc-outro__marks span').map(node => node.text())).toEqual(['Solitude', 'Bolt']);
+        // Marks in time order, alternating above and below so labels never collide.
+        expect(wrapper.findAll('[data-test=outro-mark]').map(node => [node.text(), node.attributes('data-side')]))
+            .toEqual([['Bolt', 'above'], ['Solitude', 'below']]);
+        expect(wrapper.findAll('[data-test=outro-highlights] li strong').map(node => node.text())).toEqual(['Solitude', 'Adeline', 'Bolt']);
         expect(wrapper.find('[data-test=outro-momentum] small').text()).toBe(defaultBroadcastLabels.momentumAi);
-        expect(wrapper.find('[data-test=outro-card] [role=img]').attributes('style')).toContain('solitude.jpg');
+        expect(wrapper.find('[data-test=outro-card] img').attributes('src')).toContain('solitude.jpg');
+        expect(wrapper.find('[data-test=outro-score]').exists()).toBe(false);
+        const directed = mount(OutroSummary, {
+            props: {
+                markers: [{ frame: 0, label: 'Ragavan' }, { frame: 5, label: 'Solitude' }, { frame: 10, label: 'Lethal' }, { frame: 10, label: 'Extra' }],
+                momentum: [0, 5, 10].map(frame => ({ byPlayer: { p1: 0.5, p2: 0.5 }, frame })),
+                players,
+            },
+        });
+        expect(directed.findAll('[data-test=outro-mark]').map(node => node.text())).toEqual(['Ragavan', 'Solitude', 'Lethal']);
+        expect(mount(OutroSummary, { props: { players, summary: { score: '1-1', winnerId: 'p2' } } }).find('[data-test=outro-score]').text()).toBe('1-1');
         expect(mount(OutroSummary, { props: { players, summary: { text: 'Custom' } } }).find('h2').text()).toBe('Custom');
     });
 
@@ -378,5 +397,121 @@ describe('overlay pieces', () => {
         await wrapper.setProps({ settings: { ...BROADCAST_PRESETS.broadcast, music: false } });
         await nextTick();
         expect(wrapper.find('[data-test=settings-preset] option').text()).toBe(defaultBroadcastLabels.presetCustom);
+    });
+});
+
+describe('pass 2: images, queues and clean unmounts', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    test('the card image shows a designed fallback until the image loads, then fades it in', async () => {
+        const wrapper = mount(BroadcastCardImage, { props: { color: '#f5a623', imageUrl: img('bolt'), name: 'Lightning Bolt', typeLine: 'Instant' } });
+        const fallback = wrapper.find('[data-test=card-fallback]');
+        expect(fallback.text()).toContain('Lightning Bolt');
+        expect(fallback.text()).toContain('Instant');
+        expect(wrapper.attributes('style')).toContain('#f5a623');
+        expect(wrapper.find('img').attributes('src')).toBe('/api/scryfall-images/normal/front/bolt.jpg');
+        expect(wrapper.classes()).not.toContain('is-loaded');
+        await wrapper.find('img').trigger('load');
+        expect(wrapper.classes()).toContain('is-loaded');
+        await wrapper.setProps({ imageUrl: img('ragavan') });
+        expect(wrapper.classes()).not.toContain('is-loaded');
+        await wrapper.find('img').trigger('error');
+        expect(wrapper.find('img').exists()).toBe(false);
+        expect(wrapper.find('[data-test=card-fallback]').text()).toContain('Lightning Bolt');
+        const empty = mount(BroadcastCardImage, { props: { name: 'Ragavan' } });
+        expect(empty.find('img').exists()).toBe(false);
+        expect(empty.text()).toContain('Ragavan');
+    });
+
+    test('the intro rank badge sits outside the card, which shows its type line while loading', () => {
+        const wrapper = mount(IntroVersus, { props: { matchContext: context, players } });
+        const first = wrapper.find('[data-test=intro-top] li');
+        expect(first.find('.bc-deck__rank').exists()).toBe(true);
+        expect(first.find('[data-test=card-image] .bc-deck__rank').exists()).toBe(false);
+        expect(first.find('[data-test=card-fallback]').text()).toContain('Legendary Creature');
+    });
+
+    test('image URLs: decks of a ready context, then the first frames and the highlight frames, deduplicated', () => {
+        const scene = name => ({ players: [{ battlefield: [{ imageUrl: img(name) }] }], stack: [{ imageUrl: img('bolt') }] });
+        const scenes = [scene('f0'), scene('f1'), scene('f2'), scene('f3')];
+        const urls = broadcastImageUrls(context, scenes, { extraFrames: [3, 99], frames: 2 });
+        expect(urls).toContain('/api/scryfall-images/normal/front/adeline.jpg');
+        expect(urls).toContain('/api/scryfall-images/normal/front/f1.jpg');
+        expect(urls).toContain('/api/scryfall-images/normal/front/f3.jpg');
+        expect(urls).not.toContain('/api/scryfall-images/normal/front/f2.jpg');
+        expect(new Set(urls).size).toBe(urls.length);
+        expect(broadcastImageUrls({ status: 'loading' }, null)).toEqual([]);
+    });
+
+    test('preloadBroadcastImages resolves when every image settles, or at the timeout', async () => {
+        const made = [];
+        const createImage = () => { const image = {}; made.push(image); return image; };
+        const done = preloadBroadcastImages(context, [], { createImage });
+        made.forEach((image, index) => (index === 0 ? image.onerror() : image.onload()));
+        const result = await done;
+        expect(result.timedOut).toBe(false);
+        expect(result.failed).toHaveLength(1);
+        expect(result.loaded).toHaveLength(made.length - 1);
+        expect(made[0].src).toMatch(/^\/api\/scryfall-images\//);
+
+        vi.useFakeTimers();
+        const slow = preloadBroadcastImages(context, [], { createImage: () => ({}), timeoutMs: 1500 });
+        vi.advanceTimersByTime(1500);
+        const late = await slow;
+        expect(late.timedOut).toBe(true);
+        expect(late.loaded).toEqual([]);
+        expect((await preloadBroadcastImages(null)).urls).toEqual([]);
+    });
+
+    test('stingers queue: one at a time, the next after the previous one\'s duration', async () => {
+        vi.useFakeTimers();
+        const cues = [
+            { frame: 4, kind: 'stinger', text: 'PLAN CUT', tone: 'cut' },
+            { durationMs: 500, frame: 4, kind: 'stinger', text: 'LETHAL CHECK', tone: 'lethal' },
+        ];
+        const wrapper = mount(BroadcastLayer, { props: { cues, players } });
+        expect(wrapper.findAll('[data-test=stinger]').map(node => node.text())).toEqual(['PLAN CUT']);
+        vi.advanceTimersByTime(1800);
+        await nextTick();
+        expect(wrapper.find('[data-test=stinger]').text()).toContain('LETHAL CHECK');
+        expect(wrapper.text()).not.toContain('PLAN CUT');
+        vi.advanceTimersByTime(500);
+        await nextTick();
+        expect(wrapper.find('[data-test=stinger]').exists()).toBe(false);
+        // A seek away and back replays the stingers.
+        await wrapper.setProps({ cues: [] });
+        await wrapper.setProps({ cues });
+        expect(wrapper.find('[data-test=stinger]').text()).toContain('PLAN CUT');
+    });
+
+    test('lower thirds, stingers and casters stay hidden under a cold open or intro', async () => {
+        const overlays = [
+            { kind: 'lowerThird', playerId: 'p1', tag: 'Key card', text: 'Adeline.' },
+            { kind: 'stinger', text: 'KEY', tone: 'key' },
+            { kind: 'caster', speaker: 'pbp', text: 'Here we go.' },
+        ];
+        const wrapper = mount(BroadcastLayer, { props: { cues: [{ frame: 0, kind: 'coldOpen', text: 'Cut.' }, ...overlays], matchContext: context, players } });
+        expect(wrapper.find('[data-test=cold-open]').exists()).toBe(true);
+        expect(wrapper.find('[data-test=lower-third]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=stinger]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=caster-line]').exists()).toBe(false);
+        await wrapper.setProps({ cues: [{ kind: 'intro' }, ...overlays] });
+        expect(wrapper.find('[data-test=lower-third]').exists()).toBe(false);
+    });
+
+    test('overlays unmount when their cues end: no leftover nodes across seeks', async () => {
+        const wrapper = mount(BroadcastLayer, { props: { cues: [], matchContext: context, players } });
+        const baseline = wrapper.findAll('*').length;
+        for (let frame = 0; frame < 6; frame += 1) {
+            await wrapper.setProps({ cues: [
+                { frame, kind: 'lowerThird', playerId: 'p1', tag: 'Tag', text: `Line ${frame}.` },
+                { frame, kind: 'stinger', text: `S${frame}`, tone: 'key' },
+                { frame, kind: 'caster', speaker: 'pbp', text: `Caster ${frame}.` },
+            ] });
+        }
+        await wrapper.setProps({ cues: [] });
+        await new Promise(resolve => setTimeout(resolve, 400));
+        expect(wrapper.findAll('*').length).toBe(baseline);
+        expect(wrapper.html()).not.toContain('display: none');
     });
 });
