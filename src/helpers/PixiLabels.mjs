@@ -143,6 +143,10 @@ export const defaultPixiLabels = Object.freeze({
     handOf: 'Main de',
     inHand: 'en main',
     libraryShort: 'Biblio',
+    // A card exiled by a permanent ("until … leaves"): its tag in the zone
+    // viewer, and the short name on the pile badge.
+    linkedExile: 'Exil lié',
+    linkedExileShort: 'LIÉ',
     counters: 'Marqueurs',
     exitToMenu: 'Retour au menu',
     liveHint: 'Les cartes et les actions proviennent de la session Rust active.',

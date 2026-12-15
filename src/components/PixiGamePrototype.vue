@@ -999,7 +999,7 @@
           >
             <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
             <span>{{ card.name }}</span>
-            <small v-if="card.linkedTo">Exil lié</small>
+            <small v-if="card.linkedTo">{{ labels.linkedExile }}</small>
           </button>
           <p v-if="!zoneCardsNewestFirst.length" class="pixi-zone-empty">
             {{ labels.zoneEmpty }}
@@ -1898,7 +1898,7 @@ function createZoneBadge(container, zoneId, count) {
         commandZone: 'CMD',
         exile: 'EX',
         graveyard: 'GY',
-        linkedExile: 'LIÉ',
+        linkedExile: labels.value.linkedExileShort,
         library: 'LIB',
     }[zoneId] ?? zoneId.toUpperCase();
     const label = new Text(
@@ -3909,6 +3909,16 @@ function portraitPosition(playerId) {
     const origin = root.getBoundingClientRect();
     return { x: box.left - origin.left + box.width / 2, y: box.top - origin.top + box.height / 2 };
 }
+// Where an effect on a player lands: the portrait table has no portraits,
+// so a card or impact aimed at a player lands on the near edge of their
+// board, never on the scorebug's life total.
+function playerTargetPosition(playerId) {
+    if (portrait.value) {
+        const edge = livePlayerBoardEdges.get(playerId);
+        return edge ? { x: (edge.x0 + edge.x1) / 2, y: edge.y } : null;
+    }
+    return portraitPosition(playerId);
+}
 function sceneCardImage(scene, cardId) {
     for (const player of scene?.players ?? []) {
         const card = (player.battlefield ?? []).find(candidate => candidate.id === cardId);
@@ -3968,7 +3978,7 @@ function playSnap(snap, previous, reduced, onImpact, exiledIds = new Set()) {
     const from = snap.sourceCardId
         ? permanentRestPosition(snap.sourceCardId)
         : origin ? { x: origin.width / 2, y: origin.height / 2 } : null;
-    const to = snap.targetPlayerId ? portraitPosition(snap.targetPlayerId) : permanentRestPosition(snap.targetCardId);
+    const to = snap.targetPlayerId ? playerTargetPosition(snap.targetPlayerId) : permanentRestPosition(snap.targetCardId);
     const destroyed = snap.destroyedIds.map(id => ({ id, position: permanentRestPosition(id) })).filter(entry => entry.position);
     const duration = reduced ? 0 : 480;
     if (from && to && !reduced) {
