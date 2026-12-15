@@ -52,9 +52,12 @@ export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}
         const verb = card.kind === 'spell' ? text.casts : text.uses;
         const target = card.target?.name ? ` ${text.on} ${card.target.name}` : '';
         const rules = stackRulesText(item);
+        const concept = card.kind === 'spell' ? text.spellDetail : text.abilityDetail;
         entries.push({
             cardName: card.name,
-            detail: rules || (card.kind === 'spell' ? text.spellDetail : text.abilityDetail),
+            // The general rule a beginner needs (the Beginner coach line).
+            concept,
+            detail: rules || concept,
             highlight: pixiCardHighlight(context, card.caster?.id, card.name, { cuts: text.cuts, keyCard: text.keyCard }),
             id: `story-${serial}-${card.id}`,
             imageUrl: card.imageUrl ?? '',

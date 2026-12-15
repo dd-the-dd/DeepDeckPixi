@@ -195,6 +195,8 @@ export const defaultPixiLabels = Object.freeze({
     stopPassStack: 'Arrêter auto-pass',
     stopPassTurn: 'Arrêter de passer',
     theirTurn: 'SON TOUR',
+    // Spectators: the active player's tag (nobody watching is "you").
+    toPlay: 'À JOUER',
     turn: 'Tour',
     turnShort: 'T',
     winChance: 'chances de victoire (estimation)',

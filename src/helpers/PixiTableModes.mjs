@@ -244,15 +244,20 @@ const tall = width => width * CARD_RATIO;
  * and lean away from the viewer. The result has the shape of
  * pixiTableLayout's, plus the scoreboard and the face-up hands.
  */
-export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox = false }) {
+export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox = false, topReserve = 0 }) {
     const vw = width / 100;
     const vh = height / 100;
     const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
     const x0 = 16 * vw;
     const x1 = Math.max(x0 + 20 * vw, Math.min(84 * vw, rightLimit));
-    const creatureHeight = tall(13 * vh);
-    const landHeight = tall(8.5 * vh);
-    const gap = 1.2 * vh;
+    // `topReserve` px are kept free above seat B's board (the spectator's
+    // why and coach lines): both boards shrink alike so nothing moves into
+    // the middle, and seat B's board starts that much lower.
+    const fullDepth = tall(13 * vh) + 1.2 * vh + tall(8.5 * vh);
+    const shrink = Math.max(0.6, (fullDepth - Math.max(0, topReserve)) / fullDepth);
+    const creatureHeight = tall(13 * vh) * shrink;
+    const landHeight = tall(8.5 * vh) * shrink;
+    const gap = 1.2 * vh * shrink;
     const depth = creatureHeight + gap + landHeight;
     const sideWidth = Math.min(30 * vw, 520);
     const midWidth = Math.max(9 * vw, 96);
@@ -368,8 +373,10 @@ export function pixiSpectatorMultiLayout({ width, height, players = [], drawerWi
         const boardInner = upper ? rect.y1 - ringClear : rect.y0 + ringClear;
         const depth = Math.abs(boardInner - boardOuter);
         const gap = 1.1 * vh;
-        const creatureHeight = Math.min(16 * vh, (depth - gap) / 1.62);
-        const landHeight = creatureHeight * 0.62;
+        // Creatures stay readable on a small embedded table: never under
+        // 96 px (critique 2, item 13); the lands give up depth first.
+        const creatureHeight = Math.max(Math.min(16 * vh, (depth - gap) / 1.62), Math.min(96, depth - gap));
+        const landHeight = Math.max(creatureHeight * 0.45, Math.min(creatureHeight * 0.62, depth - gap - creatureHeight));
         const used = creatureHeight + gap + landHeight;
         // Creatures meet in the middle; spare depth goes to the outer side.
         const y0 = upper ? boardInner - used : boardInner;

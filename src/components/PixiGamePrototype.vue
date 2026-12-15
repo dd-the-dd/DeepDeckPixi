@@ -56,7 +56,7 @@
 
     <div v-if="scene?.outcome" class="pixi-game-outcome" role="status" aria-live="polite">
       <span>{{ scene.outcome.draw ? 'Game over' : 'Victory' }}</span>
-      <strong>{{ scene.outcome.draw ? 'Draw game' : `GG, ${scene.outcome.winnerName}!` }}</strong>
+      <strong>{{ scene.outcome.draw ? 'Draw game' : outcomeShout }}</strong>
       <small>{{ outcomeDetail }}</small>
     </div>
 
@@ -121,7 +121,7 @@
               :class="lastLifeChange[player.id] > 0 ? 'heal' : 'hit'"
               :title="labels.story.life"
             >{{ lastLifeChange[player.id] > 0 ? '+' : '−' }}{{ Math.abs(lastLifeChange[player.id]) }}</span>
-            <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ player.local && viewMode === 'player' ? labels.yourTurn : labels.theirTurn }}</span>
+            <span v-if="player.active && labels.yourTurn" class="pixi-tag pixi-tag-turn">{{ turnTag(player) }}</span>
             <span v-if="player.priority && labels.priority" class="pixi-tag pixi-tag-priority">{{ labels.priority }}</span>
             <span
               v-if="matchWinsNeeded"
@@ -439,6 +439,19 @@
         <span><b>{{ evaluation.bPercent }} %</b> {{ scoreboard.b?.name }}</span>
       </div>
     </div>
+    <div
+      v-if="spectatorMomentum?.why || coachLine"
+      class="pixi-spectator-why"
+      role="status"
+      aria-live="polite"
+    >
+      <p v-if="spectatorMomentum?.why" class="pixi-why-line">
+        {{ spectatorMomentum.why }}
+      </p>
+      <p v-if="coachLine" class="pixi-coach-line">
+        {{ coachLine }}
+      </p>
+    </div>
     <span
       v-for="label in spectatorHandLabels"
       :key="`spectator-hand-${label.id}`"
@@ -558,7 +571,7 @@
                 <span v-else class="pixi-story-thumb pixi-story-thumb-empty" aria-hidden="true" />
                 <span class="pixi-story-text">
                   <strong>{{ row.entry.text }}</strong>
-                  <small v-if="storyLevel === 'beginner' && row.entry.detail" class="pixi-story-detail">{{ row.entry.detail }}</small>
+                  <small v-if="storyLevel === 'beginner' && row.showDetail" class="pixi-story-detail">{{ row.entry.detail }}</small>
                   <em v-if="row.entry.highlight" class="pixi-story-highlight">{{ row.entry.highlight.text }}</em>
                 </span>
               </li>
@@ -1065,7 +1078,7 @@ import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStop
 import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
 import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
-import { estimateMomentum } from '../helpers/broadcast/momentum.mjs';
+import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
@@ -2906,7 +2919,7 @@ function layoutScene() {
     const layout = portrait.value
         ? pixiPortraitLayout({ height, players: playerSeats, width })
         : duel
-        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, width })
+        ? pixiSpectatorLayout({ drawerWidth: drawerCoverWidth(width), height, topReserve: spectatorLinesReserve(height), width })
         : multi ? pixiSpectatorMultiLayout({
             drawerWidth: drawerCoverWidth(width),
             height,
@@ -3482,7 +3495,67 @@ const px = value => `${Math.round(value)}px`;
 const scoreboard = computed(() => (spectatorDuel.value
     ? pixiScoreboard(activeScene.value, { avatarUrl: pixiPlayerAvatarUrl, winsNeeded: matchWinsNeeded.value })
     : null));
-const evaluation = computed(() => pixiEvaluation(activeScene.value, layers.value));
+// Spectator (undirected) with a ready matchup context: the director's
+// momentum explains who leads and why, and feeds the win bar when the host
+// gives no evaluation (or the game is over). A directed stage feeds its own.
+const spectatorMomentum = computed(() => {
+    if (props.directed || viewMode.value !== 'spectator' || !spectatorDuel.value) return null;
+    if (!pixiMatchContextReady(props.matchContext)) return null;
+    const scene = activeScene.value;
+    const explanation = explainMomentum(scene, props.matchContext, { labels: labels.value });
+    return { bar: broadcastWinBar(scene, props.matchContext), why: explanation.text || '' };
+});
+// "GG, name!" from the outcome's winner name, else the winner seat's name,
+// else a neutral "GG!" (never "undefined").
+const outcomeShout = computed(() => {
+    const outcome = props.scene?.outcome;
+    const name = String(outcome?.winnerName ?? '').trim() ||
+        String(allPlayers.value.find(player => player.id === outcome?.winnerId)?.name ?? '').trim();
+    return name ? `GG, ${name}!` : 'GG!';
+});
+const evaluation = computed(() => {
+    const scene = activeScene.value;
+    const bar = spectatorMomentum.value?.bar;
+    const hostGave = scene.evaluation !== null && scene.evaluation !== undefined && Number.isFinite(Number(scene.evaluation));
+    if (bar && (bar.final || !hostGave)) {
+        const { a } = pixiSpectatorSeats(allPlayers.value);
+        const share = a ? bar.byPlayer[a.id] : undefined;
+        if (Number.isFinite(share)) return pixiEvaluation({ evaluation: share }, layers.value);
+    }
+    return pixiEvaluation(scene, layers.value);
+});
+// The why and coach lines never cover cards: while they can show (a ready
+// context, Beginner level), the duel layout keeps their height free above
+// seat B's board. Stable per view, so the board does not jump per event.
+const spectatorLineSlots = computed(() => {
+    if (props.directed || viewMode.value !== 'spectator' || !spectatorDuel.value) return 0;
+    const why = pixiMatchContextReady(props.matchContext) ? 1 : 0;
+    const coach = storyLevel.value === 'beginner' ? 1 : 0;
+    return why + coach;
+});
+function spectatorLinesReserve(height) {
+    const slots = spectatorLineSlots.value;
+    if (!slots) return 0;
+    const cq = height / 100;
+    // One line: its font (with its px floor) × 1.3, plus 1cqh of padding;
+    // the CSS below keeps each line on a single row.
+    const line = Math.max(15, 1.67 * cq) * 1.3 + cq;
+    return slots * line + (slots - 1) * 0.4 * cq + 1.2 * cq;
+}
+// Beginner coach: one sentence (90 characters at most) on the newest event.
+const COACH_MAX = 90;
+const coachLine = computed(() => {
+    if (props.directed || viewMode.value !== 'spectator' || storyLevel.value !== 'beginner') return '';
+    // Only a rule explanation (a spell or ability on the stack), never a life count.
+    const text = String(storyEntries.value[0]?.concept ?? '').trim();
+    if (text.length <= COACH_MAX) return text;
+    const cut = text.slice(0, COACH_MAX - 1);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), COACH_MAX - 20)).replace(/[\s,;:]+$/u, '')}…`;
+});
+function turnTag(player) {
+    if (player.local && viewMode.value === 'player') return labels.value.yourTurn;
+    return viewMode.value === 'spectator' ? labels.value.toPlay : labels.value.theirTurn;
+}
 // The bar is an estimate unless the host says an AI evaluation produced it.
 const winChanceLabel = computed(() => (activeScene.value.evaluationSource === 'ai'
     ? labels.value.winChanceAi
@@ -3625,10 +3698,29 @@ function setStoryLevel(value) {
 // first. Read from the cinema events for now; the director's
 // narrateTransition (Contract 3) will feed the same shape.
 const storyEntries = ref([]);
-const storyRows = computed(() => storyEntries.value.map((entry, index) => {
-    const previous = storyEntries.value[index - 1];
-    return { entry, turnHeader: entry.turn && entry.turn !== previous?.turn ? entry.turn : null };
-}));
+watch(spectatorLineSlots, () => layoutScene(), { flush: 'post' });
+// Beginner: each concept explanation once per game, on its first entry
+// (the oldest); later entries show only the event line.
+const storyRows = computed(() => {
+    const list = storyEntries.value;
+    const firstExplained = new Set();
+    const seen = new Set();
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+        const detail = list[index].detail;
+        if (detail && !seen.has(detail)) {
+            seen.add(detail);
+            firstExplained.add(list[index].id);
+        }
+    }
+    return list.map((entry, index) => {
+        const previous = list[index - 1];
+        return {
+            entry,
+            showDetail: firstExplained.has(entry.id),
+            turnHeader: entry.turn && entry.turn !== previous?.turn ? entry.turn : null,
+        };
+    });
+});
 // Replays seek: rebuild the rail from the host's history when the shown
 // frame does not follow the previous one (backward, or a jump forward).
 const STORY_REBUILD_FRAMES = 160;
@@ -3691,6 +3783,25 @@ const turnRing = computed(() => {
         style: { height: px(radius * 2), left: px(x - radius), top: px(y - radius), width: px(radius * 2) },
     };
 });
+/** The strongest creature of a player on the table: its centre x and visual top. */
+function threatCardAnchor(playerId) {
+    const entry = livePlayerViews.find(candidate => candidate.player.id === playerId);
+    let best = null;
+    let bestPower = -Infinity;
+    for (const view of entry?.permanentViews ?? []) {
+        const card = view.sceneCard ?? {};
+        const raw = card.raw ?? card;
+        const power = Number(card.currentPower ?? raw.currentPower ?? card.power ?? raw.power);
+        if (!Number.isFinite(power) || !view.visible || power <= bestPower) continue;
+        best = view;
+        bestPower = power;
+    }
+    if (!best || !Number.isFinite(best.targetY)) return null;
+    const scale = best.targetScale ?? 1;
+    const halfHeight = ((best.tapped ? cardWidth : cardHeight) * scale) / 2;
+    return { top: best.targetY - halfHeight, x: best.targetX };
+}
+
 // "Out · turn N" across each eliminated quadrant, and the threat tag.
 const quadrantTags = computed(() => {
     const layout = tableLayout.value;
@@ -3702,13 +3813,19 @@ const quadrantTags = computed(() => {
         if (!out && threatPlayerId.value !== player.id) return [];
         const turn = eliminationTurns.value[player.id];
         const { x0, x1, y0, y1 } = seat.rect;
+        // The threat tag sits on the top edge of that player's strongest
+        // creature; without one, at the board's inner edge.
+        const card = out ? null : threatCardAnchor(player.id);
         return [{
             id: player.id,
             kind: out ? 'out' : 'threat',
             style: out
                 ? { left: px((x0 + x1) / 2), top: px((y0 + y1) / 2) }
-                : { left: px((seat.board.x0 + seat.board.x1) / 2), top: px(seat.slot.startsWith('t') ? y1 - 8 : y0 + 8) },
-            corner: seat.slot.startsWith('t') ? 'upper' : 'lower',
+                : card
+                    ? { left: px(card.x), top: px(card.top - 4) }
+                    : { left: px((seat.board.x0 + seat.board.x1) / 2), top: px(seat.slot.startsWith('t') ? y1 - 8 : y0 + 8) },
+            corner: card || seat.slot.startsWith('t') ? 'upper' : 'lower',
+            onCard: Boolean(card),
             text: out
                 ? [labels.value.table.eliminated, turn ? `${labels.value.turn.toLowerCase()} ${turn}` : ''].filter(Boolean).join(' · ')
                 : labels.value.table.threat,
@@ -5290,6 +5407,35 @@ button {
     font-weight: 700;
 }
 
+/* Spectator: who leads and why, and the Beginner coach, under the phase rail. */
+.pixi-spectator-why {
+    position: absolute;
+    z-index: 19;
+    top: 16cqh;
+    left: 50%;
+    display: grid;
+    justify-items: center;
+    gap: .4cqh;
+    max-width: 60cqw;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.pixi-spectator-why p {
+    max-width: 100%;
+    margin: 0;
+    overflow: hidden;
+    padding: .5cqh 1.2cqh;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: 1.2cqh;
+    background: rgb(8 10 13 / 88%);
+    color: var(--ink);
+    text-align: center;
+}
+.pixi-why-line { font-size: max(15px, 1.6cqh); font-weight: 600; }
+/* 18 px at 1080p, at most 90 characters. */
+.pixi-coach-line { color: var(--gold-soft, #e6cf8f); font-size: max(15px, 1.67cqh); }
+
 .pixi-evaluation {
     position: absolute;
     z-index: 20;
@@ -5911,7 +6057,8 @@ button {
 
 .pixi-deck-name {
     overflow: hidden;
-    font-size: max(12px, 1.65cqh);
+    /* HUD type tokens (critique 2, item 11): 20 px at 1080p. */
+    font-size: max(16px, 1.85cqh);
     font-weight: 800;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5925,8 +6072,11 @@ button {
     white-space: nowrap;
 }
 
+.pixi-deck-sub { font-size: max(13px, 1.3cqh); }
+
+/* 13 px caps at 1080p. */
 .pixi-deck-kicker {
-    font-size: max(12px, 1.1cqh);
+    font-size: max(12px, 1.2cqh);
     font-weight: 800;
     letter-spacing: .08em;
     text-transform: uppercase;
@@ -6018,7 +6168,7 @@ button {
     border: 1px solid var(--line);
     border-radius: .6cqh;
     color: var(--muted);
-    font-size: max(12px, 1.15cqh);
+    font-size: max(13px, 1.3cqh);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -6240,7 +6390,8 @@ button {
 .pixi-seat-glyph {
     color: var(--seat-color, var(--gold));
     font-style: normal;
-    font-size: .85em;
+    /* 16 px at 1080p. */
+    font-size: max(14px, 1.48cqh);
 }
 .pixi-view-spectator .pixi-life-drop em {
     margin-top: .4cqh;

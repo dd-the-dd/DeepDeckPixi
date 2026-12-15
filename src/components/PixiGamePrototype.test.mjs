@@ -1043,7 +1043,7 @@ describe('view modes', () => {
         const wrapper = mount(PixiGamePrototype, { props: { mode: 'replay', scene } });
         expect(wrapper.find('.pixi-scoreboard').exists()).toBe(false);
         expect(wrapper.findAll('.pixi-player-hud')).toHaveLength(3);
-        expect(wrapper.get('[data-player-id="a"] .pixi-tag-turn').text()).toBe('SON TOUR');
+        expect(wrapper.get('[data-player-id="a"] .pixi-tag-turn').text()).toBe('À JOUER');
     });
 
     test('the commentator slot renders only host content', () => {
@@ -1375,5 +1375,74 @@ describe('story rail on replay seeks', () => {
         await wrapper.setProps({ history: frames.slice(0, 4), scene: frames[3] });
         await nextTick();
         expect(entries(wrapper)).toHaveLength(3);
+    });
+});
+
+describe('spectator beginner pass', () => {
+    const seat = (id, name, extra = {}) => ({ battlefield: [], hand: [], id, life: 20, name, zones: [], ...extra });
+    const frame = (turn, stack = [], lifeB = 20) => ({
+        ...liveScene(),
+        phase: 'main',
+        players: [seat('a', 'Alpha', { active: true, local: true }), seat('b', 'Bêta', { life: lifeB })],
+        stack,
+        turn: { number: turn },
+        viewMode: 'spectator',
+    });
+    const spell = id => ({ controllerId: 'a', id, imageUrl: `/${id}.jpg`, name: `Bolt ${id}`, type: 'spell' });
+    const context = {
+        favourite: null,
+        players: {
+            a: { answers: [], archetype: 'Aggro', deckName: 'Boros', main: [], plans: [], sideboard: [], top: [] },
+            b: { answers: [], archetype: 'Control', deckName: 'Esper', main: [], plans: [], sideboard: [], top: [] },
+        },
+        status: 'ready',
+    };
+
+    test('the active tag reads "to play" for spectators, "your turn" for the player', () => {
+        const spectator = mount(PixiGamePrototype, { props: { mode: 'replay', scene: frame(3) } });
+        expect(spectator.get('[data-player-id="a"] .pixi-tag-turn').text()).toBe('À JOUER');
+        const player = mount(PixiGamePrototype, { props: { scene: { ...frame(3), viewMode: 'player' } } });
+        expect(player.get('[data-player-id="a"] .pixi-tag-turn').text()).toBe('TON TOUR');
+    });
+
+    test('with a ready context: the why line, and the win bar from the momentum estimate, 100/0 at game over', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { matchContext: context, mode: 'replay', scene: frame(3) } });
+        expect(wrapper.get('.pixi-why-line').text().length).toBeGreaterThan(0);
+        expect(wrapper.find('.pixi-evaluation').exists()).toBe(true);
+        const over = frame(6, [], 0);
+        over.players[1].hasLost = true;
+        const end = mount(PixiGamePrototype, { props: { matchContext: context, mode: 'replay', scene: over } });
+        expect(end.get('.pixi-evaluation').attributes('aria-valuenow')).toBe('100');
+        // No context: no why line, no estimated bar.
+        const bare = mount(PixiGamePrototype, { props: { mode: 'replay', scene: frame(3) } });
+        expect(bare.find('.pixi-why-line').exists()).toBe(false);
+        expect(bare.find('.pixi-evaluation').exists()).toBe(false);
+        // Directed: the stage feeds its own bar and scorebug.
+        const directed = mount(PixiGamePrototype, { props: { directed: true, matchContext: context, mode: 'replay', scene: frame(3) } });
+        expect(directed.find('.pixi-spectator-why').exists()).toBe(false);
+    });
+
+    test('the outcome never prints "undefined": the winner seat name, else a neutral GG', () => {
+        const byId = { ...frame(6), outcome: { winnerId: 'a' } };
+        expect(mount(PixiGamePrototype, { props: { mode: 'replay', scene: byId } }).get('.pixi-game-outcome strong').text()).toBe('GG, Alpha!');
+        const unknown = { ...frame(6), outcome: {} };
+        expect(mount(PixiGamePrototype, { props: { mode: 'replay', scene: unknown } }).get('.pixi-game-outcome strong').text()).toBe('GG!');
+    });
+
+    test('Beginner explains each concept once per game in the rail; the coach line carries the newest one', async () => {
+        const frames = [frame(1), frame(1, [spell('s1')]), frame(1), frame(2, [spell('s2')])];
+        const wrapper = mount(PixiGamePrototype, { props: { history: frames, level: 'beginner', mode: 'replay', scene: frames[3] } });
+        await nextTick();
+        const casts = wrapper.findAll('.pixi-story-entry').filter(entry => entry.text().includes('Bolt'));
+        expect(casts).toHaveLength(2);
+        // Newest first: only the oldest cast keeps its explanation.
+        expect(casts[0].find('.pixi-story-detail').exists()).toBe(false);
+        expect(casts[1].find('.pixi-story-detail').exists()).toBe(true);
+        const coach = wrapper.get('.pixi-coach-line').text();
+        expect(coach.length).toBeGreaterThan(0);
+        expect(coach.length).toBeLessThanOrEqual(90);
+        const expert = mount(PixiGamePrototype, { props: { history: frames, level: 'expert', mode: 'replay', scene: frames[3] } });
+        await nextTick();
+        expect(expert.find('.pixi-coach-line').exists()).toBe(false);
     });
 });
