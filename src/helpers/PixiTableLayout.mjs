@@ -424,7 +424,8 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         });
         const scoreTop = 18 * sy;
         const scoreHeight = 112 * sy;
-        const sideWidth = 300 * sx;
+        // Wide sides for the names; the middle keeps turn, phase and the win bar.
+        const sideWidth = 330 * sx;
         const midWidth = right - left - 2 * sideWidth;
         // Portraits are not drawn: the anchors are the life totals, opponent
         // left and ours right, for arrows and life changes.

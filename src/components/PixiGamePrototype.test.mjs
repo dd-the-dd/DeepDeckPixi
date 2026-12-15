@@ -875,6 +875,21 @@ describe('view modes', () => {
         expect(wrapper.find('.pixi-evaluation-bar').exists()).toBe(true);
     });
 
+    test('9:16 scorebug: short names (deck name, else no pilot suffix), the full name in the title', () => {
+        const scene = duelScene({ viewMode: 'spectator' });
+        scene.players = scene.players.map(player => ({ ...player, name: `${player.name} · Playbook · r12` }));
+        const wrapper = mount(PixiGamePrototype, { props: { format: '9:16', mode: 'replay', scene } });
+        const name = wrapper.get('.pixi-sb-side[data-player-id="a"] .pixi-sb-name');
+        expect(name.get('.pixi-sb-name-text').text()).toBe('Alpha');
+        expect(name.attributes('title')).toBe('Alpha · Playbook · r12');
+        const context = { players: { a: { deckName: 'Boros Humains' } }, status: 'ready' };
+        const withDeck = mount(PixiGamePrototype, { props: { format: '9:16', matchContext: context, mode: 'replay', scene } });
+        expect(withDeck.get('.pixi-sb-side[data-player-id="a"] .pixi-sb-name-text').text()).toBe('Boros Humains');
+        // Landscape keeps the host's full name.
+        const wide = mount(PixiGamePrototype, { props: { mode: 'replay', scene: { ...scene, layers: { plates: false } } } });
+        expect(wide.get('.pixi-sb-side[data-player-id="a"] .pixi-sb-name-text').text()).toBe('Alpha · Playbook · r12');
+    });
+
     test('the 9:16 format never changes a player\'s own table', () => {
         const wrapper = mount(PixiGamePrototype, { props: { format: '9:16', scene: duelScene() } });
         expect(wrapper.get('.pixi-game-prototype').classes()).not.toContain('pixi-portrait');
@@ -887,6 +902,10 @@ describe('view modes', () => {
         await wrapper.setProps({ scene: duelScene({ evaluation: 0.54, viewMode: 'spectator' }) });
         expect(wrapper.get('.pixi-evaluation-bar i').attributes('style')).toContain('width: 54%');
         expect(wrapper.get('.pixi-evaluation-labels').text()).toContain('46 %');
+        // The host sets its own typography.
+        await wrapper.setProps({ labels: { percent: '{value}%' } });
+        expect(wrapper.get('.pixi-evaluation-labels').text()).toContain('46%');
+        expect(wrapper.get('.pixi-evaluation-labels').text()).not.toContain('46 %');
     });
 
     test('a spectator plate opens the shared graveyard viewer', async () => {

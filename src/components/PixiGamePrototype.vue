@@ -249,7 +249,7 @@
       </div>
       <div v-if="panel.plan" class="pixi-deck-plan" :class="`plan-${panel.plan.state}`" data-broadcast-slot="plan-tracker">
         <div class="pixi-deck-plan-head">
-          <span class="pixi-deck-kicker">{{ labels.deck.plan }}<template v-if="panel.plan.share"> · {{ Math.round(panel.plan.share * 100) }} % {{ labels.deck.wins }}</template></span>
+          <span class="pixi-deck-kicker">{{ labels.deck.plan }}<template v-if="panel.plan.share"> · {{ percentText(Math.round(panel.plan.share * 100)) }} {{ labels.deck.wins }}</template></span>
           <span class="pixi-deck-plan-state">{{ planStateLabel(panel.plan.state) }} · {{ panel.plan.found }}/{{ panel.plan.total }}</span>
         </div>
         <strong class="pixi-deck-plan-label" :title="panel.plan.typicalTurn ? `${labels.deck.typicalTurn} ${panel.plan.typicalTurn}` : panel.plan.label">{{ panel.plan.label }}</strong>
@@ -391,8 +391,8 @@
             :style="side.avatarUrl ? { backgroundImage: `url(&quot;${domImageUrl(side.avatarUrl)}&quot;)` } : {}"
           >{{ side.avatarUrl ? '' : playerInitial(side) }}</span>
           <span class="pixi-sb-who">
-            <strong class="pixi-sb-name">
-              {{ side.name }}
+            <strong class="pixi-sb-name" :title="side.name">
+              <span class="pixi-sb-name-text">{{ portrait ? pixiShortPlayerName(side, matchContext) : side.name }}</span>
               <span v-if="side.pips.length" class="pixi-match-pips" role="img" :aria-label="`${labels.matchScore} : ${side.pips.filter(Boolean).length}/${side.pips.length}`">
                 <i v-for="(won, index) in side.pips" :key="index" :class="{ won }" />
               </span>
@@ -434,9 +434,9 @@
         <i :style="{ width: `${evaluation.aPercent}%` }" />
       </div>
       <div class="pixi-evaluation-labels">
-        <span>{{ scoreboard.a?.name }} <b>{{ evaluation.aPercent }} %</b></span>
+        <span>{{ scoreboard.a?.name }} <b>{{ percentText(evaluation.aPercent) }}</b></span>
         <span>{{ winChanceLabel }}</span>
-        <span><b>{{ evaluation.bPercent }} %</b> {{ scoreboard.b?.name }}</span>
+        <span><b>{{ percentText(evaluation.bPercent) }}</b> {{ scoreboard.b?.name }}</span>
       </div>
     </div>
     <div
@@ -1076,6 +1076,7 @@ import {
     pixiStackShowcase,
     pixiEliminationTurns,
     pixiPlayerEliminated,
+    pixiShortPlayerName,
     pixiTableLayers,
     pixiThreatPlayerId,
     pixiTurnRing,
@@ -1086,6 +1087,7 @@ import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiCardArt from './PixiCardArt.vue';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
+import { fillBroadcastLabel } from '../helpers/PixiBroadcastLabels.mjs';
 import { pixiAutoPassKey, pixiShouldAutoPass } from '../helpers/PixiPriorityStops.mjs';
 import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
@@ -3289,6 +3291,10 @@ function avatarStyle(player) {
     return url ? { backgroundImage: `url("${domImageUrl(url)}")` } : {};
 }
 
+// A percentage in the host's typography ('42 %' in French, '42%' in English).
+function percentText(value) {
+    return fillBroadcastLabel(labels.value.percent, { value });
+}
 function playerInitial(player) {
     return String(player?.name ?? '?').trim().charAt(0).toUpperCase() || '?';
 }
@@ -6710,6 +6716,17 @@ button {
     text-align: right;
 }
 .pixi-portrait .pixi-sb-a .pixi-sb-name { justify-content: flex-end; }
+/* Name over life, so the name gets the side's whole width; a long name is
+   cut on the right only (the clipping never eats its start). */
+.pixi-portrait .pixi-sb-b,
+.pixi-portrait .pixi-sb-a { flex-direction: column; justify-content: center; gap: .2cqh; }
+.pixi-portrait .pixi-sb-b { align-items: flex-start; }
+.pixi-portrait .pixi-sb-a { align-items: flex-end; }
+.pixi-portrait .pixi-sb-who { flex: none; max-width: 100%; }
+.pixi-portrait .pixi-sb-name { max-width: 100%; gap: .5cqh; font-size: 1.35cqh; }
+.pixi-portrait .pixi-sb-name .pixi-match-pips { flex: none; gap: .3cqh; }
+.pixi-portrait .pixi-sb-name .pixi-match-pips i { width: .75cqh; height: .75cqh; border-width: .15cqh; }
+.pixi-sb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pixi-portrait .pixi-sb-b.active { box-shadow: inset .4cqh 0 0 var(--seat-b); }
 .pixi-portrait .pixi-sb-a.active { box-shadow: inset -.4cqh 0 0 var(--seat-a); }
 .pixi-portrait .pixi-sb-name { font-size: 1.45cqh; }
