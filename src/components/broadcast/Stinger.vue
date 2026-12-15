@@ -7,7 +7,14 @@
     role="status"
     data-test="stinger"
   >
-    <div v-if="card?.imageUrl" class="bc-stinger__card dd-bc-card" :style="imageStyle(card.imageUrl)" role="img" :aria-label="card.name" />
+    <BroadcastCardImage
+      v-if="card?.name"
+      class="bc-stinger__card"
+      :name="card.name"
+      :type-line="card.typeLine || ''"
+      :image-url="card.imageUrl || ''"
+      :color="color"
+    />
     <div class="bc-stinger__body">
       <span class="bc-stinger__stamp dd-bc-display">
         <svg class="bc-stinger__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -31,8 +38,8 @@
 <script setup>
 import { computed } from 'vue';
 import './broadcast.css';
+import BroadcastCardImage from './BroadcastCardImage.vue';
 import PlanLine from './PlanLine.vue';
-import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
 
 const props = defineProps({
     text: { type: String, default: '' },
@@ -52,10 +59,6 @@ const linePieces = computed(() => (props.pieces.length ? props.pieces : [
     { name: '1', state: 'have' }, { name: '2', state: 'cut' }, { name: '3', state: 'missing' },
 ]));
 
-function imageStyle(url) {
-    const src = pixiImageUrl(url);
-    return src ? { backgroundImage: `url("${src}")` } : {};
-}
 </script>
 
 <style scoped>

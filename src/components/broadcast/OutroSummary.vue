@@ -1,12 +1,23 @@
 <template>
   <section class="dd-bc dd-bc-scale dd-bc-shot bc-outro" :class="{ 'is-portrait': format === '9:16' }" data-test="outro">
-    <div class="dd-bc-kicker">
-      {{ t.result }}
-    </div>
-    <h2 class="dd-bc-headline bc-outro__headline" :style="winner ? { '--seat': winner.color } : null">
-      {{ headline }}
-    </h2>
     <div class="bc-outro__grid">
+      <header class="bc-outro__head">
+        <div class="dd-bc-kicker">
+          {{ t.result }}
+        </div>
+        <h2 class="bc-outro__headline dd-bc-display" :style="winner ? { '--seat': winner.color } : null">
+          {{ headline }}
+        </h2>
+        <div v-if="score" class="bc-outro__score dd-bc-display" data-test="outro-score">
+          {{ score }}
+        </div>
+      </header>
+      <ol v-if="chips.length" class="bc-outro__chips" data-test="outro-highlights">
+        <li v-for="chip in chips" :key="`${chip.frame}:${chip.label}`" :style="{ '--seat': chip.color }">
+          <span class="dd-bc-tag">{{ chip.reason }}</span>
+          <strong><i aria-hidden="true">{{ chip.glyph }}</i> {{ chip.label }}</strong>
+        </li>
+      </ol>
       <figure v-if="chart" class="bc-outro__chart" data-test="outro-momentum">
         <figcaption>
           <span class="dd-bc-micro">{{ t.momentum }}</span>
@@ -36,8 +47,11 @@
             <span
               v-for="mark in chart.marks"
               :key="`${mark.frame}:${mark.label}`"
+              :class="`is-${mark.side}`"
               :style="{ left: `${(mark.x / W) * 100}%`, top: `${(mark.y / H) * 100}%` }"
-            ><b>{{ mark.label }}</b></span>
+              :data-side="mark.side"
+              data-test="outro-mark"
+            ><b :style="{ '--lane': mark.lane }">{{ mark.label }}</b></span>
           </div>
         </div>
         <div v-if="chart.legend" class="bc-outro__legend">
@@ -46,7 +60,7 @@
         </div>
       </figure>
       <div v-if="card" class="bc-outro__card" data-test="outro-card">
-        <div class="dd-bc-card" :style="imageStyle(card.imageUrl)" role="img" :aria-label="card.name" />
+        <BroadcastCardImage :name="card.name" :type-line="card.typeLine" :image-url="card.imageUrl" :color="card.color" />
         <div class="bc-outro__card-text">
           <span class="dd-bc-tag">★ {{ t.cardOfTheMatch }}</span>
           <div class="bc-outro__card-name dd-bc-display">
@@ -64,21 +78,26 @@
 <script setup>
 import { computed, useId } from 'vue';
 import './broadcast.css';
+import BroadcastCardImage from './BroadcastCardImage.vue';
 import {
-    broadcastLabels, broadcastSeats, findContextCard, momentumPoints, pointsToPath,
+    HIGHLIGHT_REASON_LABELS, broadcastLabels, broadcastSeats, findContextCard, momentumPoints, pointsToPath,
 } from './broadcastModel.mjs';
 import { fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
-import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
 
 const props = defineProps({
-    /** Outro cue summary: `{ text?, winnerId? }`. */
+    /** Outro cue summary: `{ text?, winnerId?, score? }`. */
     summary: { type: Object, default: null },
     players: { type: Array, default: () => [] },
     /** Momentum frames `{ frame, byPlayer }` of the whole game (Contract 3 `analyzeGame().momentum`). */
     momentum: { type: Array, default: () => [] },
     /** `'estimate'` labels the curve as an engine estimate. */
     momentumSource: { type: String, default: 'estimate' },
-    /** Highlights `{ frame, score, cardName }`: the strongest ones are marked on the curve. */
+    /**
+     * Director markers `{ frame, label, kind, playerId }` (summary.markers, at
+     * most 3, already spaced). Without them the strongest highlights are marked.
+     */
+    markers: { type: Array, default: null },
+    /** Highlights `{ frame, score, cardName }`: the outro chips, and the marks without `markers`. */
     highlights: { type: Array, default: () => [] },
     /** `{ name, playerId, reason, imageUrl? }`. */
     cardOfTheMatch: { type: Object, default: null },
@@ -121,13 +140,19 @@ const chart = computed(() => {
         const deck = props.matchContext?.status === 'ready' ? props.matchContext.players?.[id] : null;
         return deck?.deckName || props.players.find(player => player.id === id)?.name || '';
     };
-    const marks = [...props.highlights]
-        .filter(entry => Number.isFinite(entry?.frame) && entry.cardName)
-        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-        .filter((entry, index, list) => list.findIndex(other => other.frame === entry.frame) === index)
-        .slice(0, 3)
-        .map(entry => ({ frame: entry.frame, label: entry.cardName, ...pointAt(main, entry.frame) }))
-        .filter(mark => mark.x !== null);
+    const source = Array.isArray(props.markers)
+        ? props.markers.filter(entry => Number.isFinite(entry?.frame) && entry.label).slice(0, 3)
+        : [...props.highlights]
+            .filter(entry => Number.isFinite(entry?.frame) && entry.cardName)
+            .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+            .filter((entry, index, list) => list.findIndex(other => other.frame === entry.frame) === index)
+            .slice(0, 3)
+            .map(entry => ({ frame: entry.frame, label: entry.cardName }));
+    const marks = source
+        .map(entry => ({ frame: entry.frame, label: entry.label, ...pointAt(main, entry.frame) }))
+        .filter(mark => mark.x !== null)
+        .sort((a, b) => a.x - b.x)
+        .map((mark, index) => ({ ...mark, ...markPlacement(mark, index) }));
     return {
         area,
         bottomColor: colors.value.get(ids[1]) ?? '#4aa8ff',
@@ -144,8 +169,43 @@ const card = computed(() => {
     const best = props.cardOfTheMatch;
     if (!best?.name) return null;
     const found = findContextCard(props.matchContext, best.name, best.playerId);
-    return { imageUrl: best.imageUrl || found?.imageUrl || '', name: best.name, reason: best.reason || '' };
+    return {
+        color: colors.value.get(best.playerId) ?? null,
+        imageUrl: best.imageUrl || found?.imageUrl || '',
+        name: best.name,
+        reason: best.reason || '',
+        typeLine: best.typeLine || found?.typeLine || '',
+    };
 });
+
+/**
+ * Marker labels never overlap: by x order they alternate above and below the
+ * curve, and a marker too close to the top or bottom edge flips inside.
+ * `lane` stacks a second label on the same side a step further out.
+ */
+function markPlacement(mark, index) {
+    let side = index % 2 === 0 ? 'above' : 'below';
+    if (side === 'above' && mark.y < H * 0.22) side = 'below';
+    else if (side === 'below' && mark.y > H * 0.78) side = 'above';
+    return { lane: index >= 2 ? 1 : 0, side };
+}
+
+/** Highlight chips: the three strongest highlights, one per card. */
+const chips = computed(() => [...props.highlights]
+    .filter(entry => entry?.cardName || entry?.text)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .filter((entry, index, list) => list.findIndex(other => (other.cardName || other.text) === (entry.cardName || entry.text)) === index)
+    .slice(0, 3)
+    .map(entry => ({
+        color: seats.value.get(entry.playerId)?.color ?? 'var(--bc-key)',
+        frame: entry.frame,
+        glyph: seats.value.get(entry.playerId)?.glyph ?? '',
+        label: entry.cardName || entry.text,
+        reason: t.value[HIGHLIGHT_REASON_LABELS[entry.kind]] ?? t.value.reasonKeyCard,
+    })));
+
+/** Match score under the headline, from the summary only: the event's score predates this game. */
+const score = computed(() => props.summary?.score || '');
 
 /** Point of the curve at a frame, interpolated between the two nearest samples. */
 function pointAt(points, frame) {
@@ -158,25 +218,55 @@ function pointAt(points, frame) {
     return { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
 }
 
-function imageStyle(url) {
-    const src = pixiImageUrl(url);
-    return src ? { backgroundImage: `url("${src}")` } : {};
-}
 </script>
 
 <style scoped>
-.bc-outro.dd-bc-shot { gap: calc(28 * var(--bc-px)); }
-.bc-outro__headline { animation: dd-bc-rise var(--bc-dur-base) 120ms var(--bc-ease-out) both; }
-.bc-outro__headline[style] { color: color-mix(in srgb, var(--seat) 35%, var(--bc-ink)); }
+/* A 2 x 2 grid filling the title-safe frame: result and score | highlights,
+   momentum chart | card of the match. */
+.bc-outro.dd-bc-shot { justify-content: stretch; align-items: stretch; }
 .bc-outro__grid {
     display: grid;
-    grid-template-columns: 1.4fr 1fr;
-    gap: calc(48 * var(--bc-px));
-    align-items: center;
-    width: min(calc(1500 * var(--bc-px)), 100%);
+    flex: 1;
+    grid-template-columns: minmax(0, 960fr) minmax(0, 640fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: calc(40 * var(--bc-px)) calc(48 * var(--bc-px));
+    width: 100%;
+    min-height: 0;
 }
+.bc-outro__head { align-self: end; display: flex; flex-direction: column; gap: calc(10 * var(--bc-px)); animation: dd-bc-rise var(--bc-dur-base) 120ms var(--bc-ease-out) both; }
+.bc-outro__headline { margin: 0; font-size: calc(56 * var(--bc-px)); font-weight: 800; text-wrap: balance; }
+.bc-outro__headline[style] { color: color-mix(in srgb, var(--seat) 35%, var(--bc-ink)); }
+.bc-outro__score {
+    align-self: flex-start;
+    padding: calc(4 * var(--bc-px)) calc(16 * var(--bc-px));
+    border-radius: var(--bc-r-md);
+    background: var(--bc-surface-2);
+    color: var(--bc-key);
+    font-size: var(--bc-fs-title);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+.bc-outro__chips { align-self: end; display: flex; flex-direction: column; gap: calc(12 * var(--bc-px)); margin: 0; padding: 0; list-style: none; }
+.bc-outro__chips li {
+    display: flex;
+    align-items: center;
+    gap: calc(14 * var(--bc-px));
+    padding: calc(10 * var(--bc-px)) calc(16 * var(--bc-px)) calc(10 * var(--bc-px)) 0;
+    border: 1px solid var(--bc-line);
+    border-left: calc(4 * var(--bc-px)) solid var(--seat);
+    border-radius: var(--bc-r-md);
+    background: var(--bc-surface);
+    animation: dd-bc-slide-right var(--bc-dur-base) var(--bc-ease-out) both;
+}
+.bc-outro__chips li:nth-child(2) { animation-delay: 80ms; }
+.bc-outro__chips li:nth-child(3) { animation-delay: 160ms; }
+.bc-outro__chips .dd-bc-tag { font-size: var(--bc-fs-micro); }
+.bc-outro__chips strong { min-width: 0; overflow: hidden; font-size: var(--bc-fs-body); text-overflow: ellipsis; white-space: nowrap; }
+.bc-outro__chips i { color: var(--seat); font-style: normal; }
 .bc-outro__chart {
-    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     margin: 0;
     padding: calc(20 * var(--bc-px)) calc(24 * var(--bc-px));
     border: 1px solid var(--bc-line);
@@ -187,7 +277,9 @@ function imageStyle(url) {
 }
 .bc-outro__chart figcaption { display: flex; justify-content: space-between; align-items: center; margin-bottom: calc(14 * var(--bc-px)); color: var(--bc-muted); }
 .bc-outro__chart figcaption small { padding: calc(2 * var(--bc-px)) calc(10 * var(--bc-px)); border: 1px solid var(--bc-line); border-radius: var(--bc-r-sm); font-size: var(--bc-fs-micro); }
-.bc-outro__chart svg { display: block; width: 100%; height: calc(300 * var(--bc-px)); overflow: visible; }
+/* Room above and below the curve for the marker labels. */
+.bc-outro__plot { position: relative; flex: 1; min-height: calc(260 * var(--bc-px)); margin: calc(44 * var(--bc-px)) 0; }
+.bc-outro__plot svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
 .bc-outro__mid { stroke: rgba(255, 255, 255, 0.2); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .bc-outro__area { animation: dd-bc-fade 600ms 1.4s both; }
 .bc-outro__line {
@@ -198,7 +290,6 @@ function imageStyle(url) {
     vector-effect: non-scaling-stroke;
     animation: bc-draw 1.4s 400ms var(--bc-ease-out) both;
 }
-.bc-outro__plot { position: relative; }
 .bc-outro__marks { position: absolute; inset: 0; pointer-events: none; }
 .bc-outro__marks span {
     position: absolute;
@@ -211,8 +302,8 @@ function imageStyle(url) {
     animation: dd-bc-fade var(--bc-dur-fast) 1.6s both;
 }
 .bc-outro__marks b {
+    --lane: 0;
     position: absolute;
-    bottom: calc(100% + 10 * var(--bc-px));
     left: 50%;
     padding: calc(2 * var(--bc-px)) calc(10 * var(--bc-px));
     border-radius: var(--bc-r-sm);
@@ -223,18 +314,22 @@ function imageStyle(url) {
     white-space: nowrap;
     transform: translateX(-50%);
 }
-.bc-outro__legend { display: flex; justify-content: space-between; margin-top: calc(12 * var(--bc-px)); font-size: var(--bc-fs-small); font-weight: 700; }
-.bc-outro__card { display: flex; gap: calc(24 * var(--bc-px)); align-items: center; animation: dd-bc-slide-right 420ms 360ms var(--bc-ease-out) both; }
-.bc-outro__card .dd-bc-card { flex: none; width: calc(230 * var(--bc-px)); box-shadow: 0 0 0 3px var(--bc-key), 0 0 32px rgba(255, 224, 138, 0.4), var(--bc-shadow-3); }
+.bc-outro__marks .is-above b { bottom: calc(100% + 10 * var(--bc-px) + var(--lane) * 34 * var(--bc-px)); }
+.bc-outro__marks .is-below b { top: calc(100% + 10 * var(--bc-px) + var(--lane) * 34 * var(--bc-px)); }
+.bc-outro__legend { display: flex; justify-content: space-between; font-size: var(--bc-fs-small); font-weight: 700; }
+.bc-outro__card { display: flex; gap: calc(28 * var(--bc-px)); align-items: center; min-height: 0; animation: dd-bc-slide-right 420ms 360ms var(--bc-ease-out) both; }
+.bc-outro__card .dd-bc-card { flex: none; height: calc(360 * var(--bc-px)); box-shadow: 0 0 0 3px var(--bc-key), 0 0 32px rgba(255, 224, 138, 0.4), var(--bc-shadow-3); }
 .bc-outro__card-text { min-width: 0; }
 .bc-outro__card-text .dd-bc-tag { font-size: var(--bc-fs-micro); }
 .bc-outro__card-name { margin-top: calc(10 * var(--bc-px)); font-size: var(--bc-fs-headline); font-weight: 800; }
 .bc-outro__card p { margin: calc(10 * var(--bc-px)) 0 0; color: var(--bc-ink-2); font-size: var(--bc-fs-body); }
 
-.is-portrait .bc-outro__grid { grid-template-columns: 1fr; gap: calc(24 * var(--bc-px)); }
-.is-portrait .bc-outro__chart svg { height: calc(180 * var(--bc-px)); }
-.is-portrait .bc-outro__card .dd-bc-card { width: calc(150 * var(--bc-px)); }
-.is-portrait .bc-outro__headline { max-width: 12em; }
+/* 9:16: one column, chips hidden (the caption band holds the story). */
+.is-portrait .bc-outro__grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.is-portrait .bc-outro__chips { display: none; }
+.is-portrait .bc-outro__headline { font-size: var(--bc-fs-headline); }
+.is-portrait .bc-outro__plot { min-height: calc(160 * var(--bc-px)); }
+.is-portrait .bc-outro__card .dd-bc-card { height: calc(210 * var(--bc-px)); }
 
 @keyframes bc-draw { from { clip-path: inset(-10% 100% -10% 0); } to { clip-path: inset(-10% 0 -10% 0); } }
 </style>

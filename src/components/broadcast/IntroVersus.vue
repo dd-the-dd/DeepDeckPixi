@@ -59,9 +59,14 @@
           </dl>
           <ol v-if="showTop && deck.top.length" class="bc-deck__top" data-test="intro-top">
             <li v-for="(card, rank) in deck.top" :key="card.name" :style="{ '--r': rank }">
-              <div class="dd-bc-card" :class="{ 'is-first': rank === 0 }" :style="artStyle(card.imageUrl)" role="img" :aria-label="card.name">
-                <b class="bc-deck__rank dd-bc-display">{{ rank + 1 }}</b>
-              </div>
+              <b class="bc-deck__rank dd-bc-display" aria-hidden="true">{{ rank + 1 }}</b>
+              <BroadcastCardImage
+                :class="{ 'is-first': rank === 0 }"
+                :name="card.name"
+                :type-line="card.typeLine"
+                :image-url="card.imageUrl"
+                :color="deck.color"
+              />
               <p>{{ card.reason }}</p>
             </li>
           </ol>
@@ -97,8 +102,9 @@
 import { computed } from 'vue';
 import './broadcast.css';
 import {
-    broadcastLabels, broadcastSeats, contextPlayer, formatCount, formatPercent, initials, mainPlan, planPieces,
+    broadcastLabels, broadcastSeats, cardTypeLine, contextPlayer, formatCount, formatPercent, initials, mainPlan, planPieces,
 } from './broadcastModel.mjs';
+import BroadcastCardImage from './BroadcastCardImage.vue';
 import PlanLine from './PlanLine.vue';
 import { fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
 import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
@@ -142,7 +148,7 @@ const decks = computed(() => props.players.slice(0, 4).map(player => {
         planShare: Number.isFinite(plan?.share) ? fillBroadcastLabel(t.value.planShare, { percent: formatPercent(plan.share, t.value.locale) }) : '',
         rating: Number.isFinite(deck?.rating) ? `${t.value.rating} ${deck.rating}` : '',
         record: deck?.record ? fillBroadcastLabel(t.value.recordValue, deck.record) : '',
-        top,
+        top: top.map(card => ({ ...card, typeLine: card.typeLine || cardTypeLine(deck, card.name) })),
         typicalTurn: Number.isFinite(plan?.typicalTurn ?? mainPlan(deck)?.typicalTurn)
             ? fillBroadcastLabel(t.value.turnValue, { turn: plan?.typicalTurn ?? mainPlan(deck).typicalTurn })
             : '',
@@ -189,7 +195,18 @@ function artStyle(url) {
 </script>
 
 <style scoped>
-.bc-intro.dd-bc-shot { gap: calc(20 * var(--bc-px)); }
+.bc-intro.dd-bc-shot {
+    gap: calc(20 * var(--bc-px));
+    /* Opaque: the table never shows through the introductions. */
+    background:
+        radial-gradient(ellipse 80% 70% at 50% 40%, var(--bc-surface) 0%, var(--bc-bg) 70%),
+        var(--bc-bg);
+    backdrop-filter: none;
+}
+/* Exit (inside the layer's shot transition): the decks slide apart and fade. */
+.bc-intro.bc-shot-leave-active .bc-deck { animation: none; opacity: 0; transform: translateX(calc(-48 * var(--bc-px))); transition: opacity 200ms var(--bc-ease-in), transform 200ms var(--bc-ease-in); }
+.bc-intro.bc-shot-leave-active .bc-deck.is-right { transform: translateX(calc(48 * var(--bc-px))); }
+.bc-intro.bc-shot-leave-active .bc-odds, .bc-intro.bc-shot-leave-active .bc-intro__vs { opacity: 0; transition: opacity 160ms var(--bc-ease-in); }
 .bc-intro__event { animation: dd-bc-fade var(--bc-dur-base) both; }
 .bc-intro__grid { display: grid; width: 100%; gap: calc(20 * var(--bc-px)); }
 .bc-intro__grid.has-2 { grid-template-columns: 1fr calc(110 * var(--bc-px)) 1fr; align-items: stretch; gap: 0; }
@@ -262,13 +279,14 @@ function artStyle(url) {
 .bc-deck__facts dd small { color: var(--bc-muted); font-size: var(--bc-fs-micro); font-weight: 600; }
 
 .bc-deck__top { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(16 * var(--bc-px)); margin: 0; padding: 0; list-style: none; }
-.bc-deck__top li { min-width: 0; animation: dd-bc-rise var(--bc-dur-base) var(--bc-ease-out) both; animation-delay: calc(420ms + var(--i) * 90ms + var(--r) * 80ms); }
+.bc-deck__top li { position: relative; min-width: 0; animation: dd-bc-rise var(--bc-dur-base) var(--bc-ease-out) both; animation-delay: calc(420ms + var(--i) * 90ms + var(--r) * 80ms); }
 .bc-deck__top .dd-bc-card { width: 100%; }
 .bc-deck__top .dd-bc-card.is-first { box-shadow: 0 0 0 3px var(--bc-key), 0 0 20px rgba(255, 224, 138, 0.35), var(--bc-shadow-2); }
 .bc-deck__rank {
     position: absolute;
-    top: calc(8 * var(--bc-px));
-    left: calc(8 * var(--bc-px));
+    z-index: 1;
+    top: calc(-18 * var(--bc-px));
+    left: calc(-18 * var(--bc-px));
     display: grid;
     place-items: center;
     width: calc(36 * var(--bc-px));
@@ -280,6 +298,7 @@ function artStyle(url) {
     font-size: var(--bc-fs-small);
     font-weight: 800;
 }
+.bc-deck.is-right .bc-deck__rank { left: auto; right: calc(-18 * var(--bc-px)); }
 .bc-deck__top p { margin: calc(8 * var(--bc-px)) 0 0; color: var(--bc-ink-2); font-size: var(--bc-fs-small); line-height: 1.25; text-align: left; }
 .bc-deck.is-right .bc-deck__top p { text-align: right; }
 
@@ -304,7 +323,7 @@ function artStyle(url) {
 .is-compact .bc-deck__name { font-size: var(--bc-fs-title); }
 .is-compact .bc-deck__top { grid-template-columns: repeat(3, calc(72 * var(--bc-px))); }
 .is-compact .bc-deck__top p { display: none; }
-.is-compact .bc-deck__rank { width: calc(24 * var(--bc-px)); height: calc(24 * var(--bc-px)); font-size: var(--bc-fs-micro); top: calc(4 * var(--bc-px)); left: calc(4 * var(--bc-px)); }
+.is-compact .bc-deck__rank { width: calc(24 * var(--bc-px)); height: calc(24 * var(--bc-px)); font-size: var(--bc-fs-micro); top: calc(-10 * var(--bc-px)); left: calc(-10 * var(--bc-px)); }
 .is-compact .bc-deck__facts { grid-template-columns: repeat(2, 1fr); }
 .is-compact .bc-deck__facts > div:nth-child(3) { display: none; }
 .is-multi .bc-deck__top { position: absolute; top: calc(18 * var(--bc-px)); right: calc(20 * var(--bc-px)); }

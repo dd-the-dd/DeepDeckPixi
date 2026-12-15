@@ -163,6 +163,34 @@ export function rememberStack(run: PixiPassTurnRun, projection: Record<string, u
 export function attackAllStep(projection: Record<string, unknown> | null, run: PixiAttackAllRun | null): PixiQuickPlayStep;
 export function canAttackAll(projection: Record<string, unknown> | null): boolean;
 
+// Broadcast image preloading: hold the intro until the hero-shot images load.
+export interface BroadcastPreloadResult {
+    urls: string[];
+    loaded: string[];
+    failed: string[];
+    timedOut: boolean;
+}
+export interface BroadcastPreloadOptions {
+    /** Milliseconds before the promise resolves anyway (default 1500). */
+    timeoutMs?: number;
+    /** Leading scenes whose stack and battlefield are preloaded (default 20). */
+    frames?: number;
+    /** Extra scene indexes to preload, such as the highlight frames. */
+    extraFrames?: number[];
+    createImage?: () => HTMLImageElement;
+}
+export function broadcastImageUrls(
+    matchContext: PixiMatchContext | null,
+    scenes?: Record<string, unknown>[],
+    options?: Pick<BroadcastPreloadOptions, 'frames' | 'extraFrames'>,
+): string[];
+/** Resolves (never rejects) once every image settles or `timeoutMs` passes. */
+export function preloadBroadcastImages(
+    matchContext: PixiMatchContext | null,
+    scenes?: Record<string, unknown>[],
+    options?: BroadcastPreloadOptions,
+): Promise<BroadcastPreloadResult>;
+
 // Broadcast director (contract 3): pure helpers over Pixi scenes.
 
 /** A Pixi scene as the table receives it (players, stack, combat, turn, outcome). */

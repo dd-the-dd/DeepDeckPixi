@@ -5,7 +5,7 @@
     :data-format="current.format"
     data-test="broadcast-layer"
   >
-    <Transition name="bc-shot">
+    <Transition name="bc-shot" mode="out-in" @before-leave="shotLeaving = true" @after-leave="shotLeaving = false" @leave-cancelled="shotLeaving = false">
       <ColdOpen
         v-if="shot?.kind === 'coldOpen'"
         :key="`cold:${shot.cue.frame}:${shot.cue.text}`"
@@ -24,6 +24,7 @@
         :momentum="momentum"
         :momentum-source="analysis?.momentumSource ?? 'estimate'"
         :highlights="analysis?.highlights ?? []"
+        :markers="Array.isArray(shot.cue.summary?.markers) ? shot.cue.summary.markers : null"
         :card-of-the-match="shot.cue.summary?.cardOfTheMatch ?? analysis?.cardOfTheMatch ?? null"
         :match-context="matchContext"
         :format="current.format"
@@ -41,11 +42,11 @@
       />
     </Transition>
 
-    <div v-if="!shot" class="bc-layer__top">
-      <Transition name="bc-pop">
+    <div v-if="!fullScreen" class="bc-layer__top">
+      <Transition name="bc-pop" mode="out-in" appear>
         <Stinger
           v-if="stinger"
-          :key="`stinger:${stinger.tone}:${stinger.text}`"
+          :key="stingerKey(stinger)"
           :text="stinger.text"
           :tone="stinger.tone"
           :card="stingerCard"
@@ -56,9 +57,9 @@
       </Transition>
     </div>
 
-    <div v-if="!shot" class="bc-layer__bottom">
+    <div v-if="!fullScreen" class="bc-layer__bottom">
       <div class="bc-layer__lower">
-        <Transition name="bc-lower">
+        <Transition name="bc-lower" mode="out-in" appear>
           <LowerThird
             v-if="lowerThird"
             :key="`lower:${lowerThird.tag}:${lowerThird.text}`"
@@ -95,9 +96,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import './broadcast.css';
-import { broadcastLabels, broadcastSeats, findContextCard, normalizeBroadcastSettings } from './broadcastModel.mjs';
+import {
+    HIGHLIGHT_REASON_LABELS, broadcastLabels, broadcastSeats, findContextCard, normalizeBroadcastSettings,
+} from './broadcastModel.mjs';
 import CasterBubbles from './CasterBubbles.vue';
 import ColdOpen from './ColdOpen.vue';
 import DecklistDrawer from './DecklistDrawer.vue';
@@ -146,11 +149,41 @@ const shot = computed(() => {
     return null;
 });
 
-const stinger = computed(() => (current.value.stingers ? lastCue('stinger') : null));
+/** A full-screen shot is on screen or still leaving: no stinger, lower third or caster over it. */
+const shotLeaving = ref(false);
+const fullScreen = computed(() => !!shot.value || shotLeaving.value);
+
+/** Default on-screen time of a stinger without `durationMs`, in milliseconds. */
+const STINGER_MS = 1800;
+function stingerKey(cue) {
+    return `stinger:${cue.frame ?? ''}:${cue.tone ?? ''}:${cue.text ?? ''}`;
+}
+const stingerCues = computed(() => (current.value.stingers ? cueList.value.filter(cue => cue.kind === 'stinger') : []));
+/** Keys of the stingers that have had their time on screen. */
+const stingersDone = ref(new Set());
+/** Stingers queue: one at a time, the next after the previous one's duration. */
+const stinger = computed(() => stingerCues.value.find(cue => !stingersDone.value.has(stingerKey(cue))) ?? null);
+let stingerTimer = null;
+watch(() => (stinger.value ? stingerKey(stinger.value) : null), key => {
+    clearTimeout(stingerTimer);
+    stingerTimer = null;
+    if (!key) return;
+    const ms = Number(stinger.value.durationMs);
+    stingerTimer = setTimeout(() => {
+        stingersDone.value = new Set([...stingersDone.value, key]);
+    }, Number.isFinite(ms) && ms > 0 ? ms : STINGER_MS);
+}, { immediate: true });
+/* A cue that is no longer active leaves the done list, so a seek back replays it. */
+watch(stingerCues, cues => {
+    const active = new Set(cues.map(stingerKey));
+    const kept = [...stingersDone.value].filter(key => active.has(key));
+    if (kept.length !== stingersDone.value.size) stingersDone.value = new Set(kept);
+});
+onBeforeUnmount(() => clearTimeout(stingerTimer));
 const lowerThird = computed(() => (current.value.lowerThirds ? lastCue('lowerThird') : null));
-/** Casters; in 9:16 the caption band holds one line, so a lower third takes precedence. */
+/** Casters; one channel per fact: a lower third takes precedence in every format. */
 const casterLines = computed(() => {
-    if (!current.value.casters || (portrait.value && lowerThird.value)) return [];
+    if (!current.value.casters || lowerThird.value) return [];
     return cueList.value.filter(cue => cue.kind === 'caster');
 });
 
@@ -169,11 +202,7 @@ const eventLine = computed(() => {
     return event ? [event.label, event.stage].filter(Boolean).join(' · ') : '';
 });
 
-const REASON_LABEL = {
-    bigBlock: 'reasonBigBlock', comeback: 'reasonComeback', elimination: 'reasonElimination', gameWon: 'reasonGameWon',
-    keyCard: 'reasonKeyCard', lethalOnBoard: 'reasonLethalOnBoard', lifeSwing: 'reasonLifeSwing', lineCut: 'reasonLineCut',
-    topdeck: 'reasonTopdeck',
-};
+const REASON_LABEL = HIGHLIGHT_REASON_LABELS;
 
 /** Reason chip of the cold open: the kind of the strongest highlight at its frame. */
 const coldOpenReason = computed(() => {
@@ -205,7 +234,13 @@ const coldOpenCards = computed(() => {
         if (seen.has(entry.cardName)) continue;
         seen.add(entry.cardName);
         const card = findContextCard(props.matchContext, entry.cardName, entry.playerId);
-        cards.push({ imageUrl: card?.imageUrl ?? '', name: entry.cardName, role: ROLE_BY_KIND[entry.kind] ?? null });
+        cards.push({
+            color: seats.value.get(entry.playerId)?.color ?? null,
+            imageUrl: card?.imageUrl ?? '',
+            name: entry.cardName,
+            role: ROLE_BY_KIND[entry.kind] ?? null,
+            typeLine: card?.typeLine ?? '',
+        });
     }
     return cards.sort((a, b) => Number(b.role === 'answer') - Number(a.role === 'answer')).slice(0, 2);
 });
