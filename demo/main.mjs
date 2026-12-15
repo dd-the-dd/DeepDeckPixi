@@ -1,15 +1,21 @@
 // Static demo of the match table with the sample scene of the approved mockups.
-// Run `npm run demo`, then open http://localhost:5180/?players=2 (or 4), and
+// Run `npm run demo`, then open http://localhost:5180/?players=2 (or 3, 4), and
 // add &view=spectator for the broadcast view, which plays a short sequence.
 import { createApp, h, shallowRef } from 'vue';
 import { PixiGame, pixiDemoScene } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
-import { demoMatchContext } from './matchContext.mjs';
+import { demoMatchContext, demoMultiplayerContext } from './matchContext.mjs';
 
 const query = new URLSearchParams(window.location.search);
-const players = Number(query.get('players')) === 4 ? 4 : 2;
+const players = [3, 4].includes(Number(query.get('players'))) ? Number(query.get('players')) : 2;
 const viewMode = query.get('view') === 'spectator' ? 'spectator' : 'player';
-const scene = shallowRef(pixiDemoScene({ players, viewMode }));
+const initial = pixiDemoScene({ players, viewMode });
+// `&out=<player id>` shows that player eliminated (greyed board, "out" tag).
+for (const id of (query.get('out') ?? '').split(',').filter(Boolean)) {
+    const player = initial.players.find(candidate => candidate.id === id);
+    if (player) Object.assign(player, { eliminatedTurn: 4, hasLost: true, life: 0 });
+}
+const scene = shallowRef(initial);
 
 // Spectator sample, one host scene per step: Bêta casts Solitude on the
 // Construct, Alpha answers with Lightning Bolt on Thalia (the stack grows in
@@ -105,7 +111,9 @@ if (viewMode === 'spectator' && query.get('script') !== 'off') {
 }
 
 // Spectators see the matchup context; `&context=off` hides it.
-const matchContext = viewMode === 'spectator' && query.get('context') !== 'off' ? demoMatchContext() : null;
+const matchContext = viewMode === 'spectator' && query.get('context') !== 'off'
+    ? (players > 2 ? demoMultiplayerContext() : demoMatchContext())
+    : null;
 
 createApp({
     render: () => h(PixiGame, {

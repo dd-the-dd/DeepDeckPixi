@@ -243,7 +243,8 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
     const seatRadius = 4.4 * vh;
     const seatInset = 2.2 * vh;
     const handX = Math.max(23 * vw, 1.6 * vw + 2 * seatRadius + 16 * vw);
-    const handCard = 6.4 * vh;
+    // Face-up hands stay readable at 1080p (QA: 42 px wide cards were too small).
+    const handCard = 8 * vh;
     const scoreTop = 1.6 * vh + shift;
     const scoreHeight = 8.6 * vh;
     const pad = 1.4 * vw;
@@ -269,7 +270,7 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
         local: {
             avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: height - shift - seatInset - seatRadius },
             board: board('local', 52 * vh, 10, height * 1.7),
-            hand: { align: 'left', bottom: height - shift - seatInset, cardWidth: handCard, step: 3.2 * vh, x: handX },
+            hand: { align: 'left', bottom: height - shift - seatInset, cardWidth: handCard, step: 4.4 * vh, x: handX },
         },
         lowerThird: { bottom: 9 * vh, x: width / 2 },
         middleY: 49.5 * vh,
@@ -277,16 +278,205 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
             avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: shift + seatInset + seatRadius },
             board: board('opponent', 47 * vh - depth, 14, height * 1.55),
             compact: false,
-            hand: { align: 'left', bottom: shift + 3.6 * vh + tall(handCard), cardWidth: handCard, step: 3.2 * vh, x: handX },
+            hand: { align: 'left', bottom: shift + 3.6 * vh + tall(handCard), cardWidth: handCard, step: 4.4 * vh, x: handX },
         }],
         prompt: { x: width / 2, y: 49.5 * vh },
         scoreboard: { height: scoreHeight, midWidth, pad, portrait, sideWidth, top: scoreTop, x: width / 2 },
     };
 }
 
+/**
+ * Clockwise quadrant slots for a spectated table of three or four players,
+ * in turn order: top-left, top-right, then the bottom row. Three players
+ * share the bottom row as one wide board.
+ */
+const MULTI_SLOTS = Object.freeze({
+    3: Object.freeze(['tl', 'tr', 'b']),
+    4: Object.freeze(['tl', 'tr', 'br', 'bl']),
+});
+
+/**
+ * Spectator layout of a three- or four-player table: every player gets an
+ * equal quadrant, in turn order clockwise from the top-left, with a turn
+ * ring at the centre. Each quadrant has a plate column on its outer side
+ * (portrait, life, zones and the deck), a face-up hand row along
+ * its outer edge and its tilted board with the creatures toward the middle.
+ *
+ * `players` are `{ id, local }` in turn order (the scene's order). The
+ * result has pixiTableLayout's shape (`local`, `opponents` in the order of
+ * the non-local players) plus `seats`, `ring` and `multi: true`.
+ */
+export function pixiSpectatorMultiLayout({ width, height, players = [], drawerWidth = 0 }) {
+    const vw = width / 100;
+    const vh = height / 100;
+    const count = Math.min(4, Math.max(3, players.length));
+    const slots = MULTI_SLOTS[count];
+    // The phase rail keeps the left edge; the open drawer the right one.
+    const left = 1.6 * vw + 8 * vh;
+    const right = drawerWidth > 0 ? width - drawerWidth - vw : width - 1.6 * vw;
+    const top = 1.2 * vh;
+    const bottom = height - 1.2 * vh;
+    const gutter = 1.2 * vh;
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    const ringRadius = 8.6 * vh;
+    const pad = 1.2 * vh;
+    const column = Math.min(Math.max(11.5 * vw, 190), 250);
+    const handCard = 6.8 * vh;
+    const handHeight = tall(handCard);
+    const rects = {
+        b: { x0: left, x1: right, y0: cy + gutter / 2, y1: bottom },
+        bl: { x0: left, x1: cx - gutter / 2, y0: cy + gutter / 2, y1: bottom },
+        br: { x0: cx + gutter / 2, x1: right, y0: cy + gutter / 2, y1: bottom },
+        tl: { x0: left, x1: cx - gutter / 2, y0: top, y1: cy - gutter / 2 },
+        tr: { x0: cx + gutter / 2, x1: right, y0: top, y1: cy - gutter / 2 },
+    };
+    const seats = players.slice(0, count).map((player, index) => {
+        const slot = slots[index];
+        const rect = rects[slot];
+        const upper = slot.startsWith('t');
+        const columnLeft = slot !== 'tr' && slot !== 'br';
+        const areaX0 = columnLeft ? rect.x0 + column + pad : rect.x0 + pad;
+        const areaX1 = columnLeft ? rect.x1 - pad : rect.x1 - column - pad;
+        // The board stops short of the ring: a little for the quadrant
+        // corners, a full radius for the wide bottom board of three players.
+        const ringClear = slot === 'b' ? ringRadius + pad : ringRadius * 0.8 + pad;
+        const handEdge = upper ? rect.y0 + pad : rect.y1 - pad;
+        const boardOuter = upper ? handEdge + handHeight + pad : handEdge - handHeight - pad;
+        const boardInner = upper ? rect.y1 - ringClear : rect.y0 + ringClear;
+        const depth = Math.abs(boardInner - boardOuter);
+        const gap = 1.1 * vh;
+        const creatureHeight = Math.min(16 * vh, (depth - gap) / 1.62);
+        const landHeight = creatureHeight * 0.62;
+        const used = creatureHeight + gap + landHeight;
+        // Creatures meet in the middle; spare depth goes to the outer side.
+        const y0 = upper ? boardInner - used : boardInner;
+        const y1 = y0 + used;
+        const side = upper ? 'opponent' : 'local';
+        const boardGeometry = {
+            creatureHeight,
+            gap,
+            landHeight,
+            projection: { hingeY: upper ? y1 : y0, originX: (areaX0 + areaX1) / 2, perspective: height * 1.6, tiltDeg: 6 },
+            side,
+            tiltDeg: 6,
+            x0: areaX0,
+            x1: areaX1,
+            y0,
+            y1,
+        };
+        const plateX = columnLeft ? rect.x0 + pad : rect.x1 - column - pad;
+        const avatarRadius = 3.6 * vh;
+        const plate = upper
+            ? { anchor: 'top', width: column, x: plateX, y: rect.y0 + pad }
+            : { anchor: 'bottom', width: column, x: plateX, y: rect.y1 - pad };
+        const quadCenter = { x: (rect.x0 + rect.x1) / 2, y: (rect.y0 + rect.y1) / 2 };
+        return {
+            angle: Math.atan2(quadCenter.y - cy, quadCenter.x - cx),
+            avatar: {
+                radius: avatarRadius,
+                x: plateX + avatarRadius,
+                // Bottom plates grow upward from the edge: about here.
+                y: upper ? rect.y0 + pad + avatarRadius : rect.y1 - pad - 8 * vh,
+            },
+            board: boardGeometry,
+            compact: true,
+            hand: {
+                align: 'left',
+                bottom: upper ? handEdge + handHeight : handEdge,
+                cardWidth: handCard,
+                maxWidth: areaX1 - areaX0,
+                step: handCard * 0.72,
+                x: areaX0,
+            },
+            playerId: player.id,
+            plate,
+            rect,
+            slot,
+        };
+    });
+    const local = seats.find(seat => players.find(player => player.id === seat.playerId)?.local) ?? seats[0];
+    return {
+        dividers: [],
+        local,
+        middleY: cy,
+        multi: true,
+        opponents: seats.filter(seat => seat !== local),
+        prompt: { x: cx, y: cy },
+        ring: { radius: ringRadius, x: cx, y: cy },
+        seats,
+    };
+}
+
+/**
+ * The centre turn ring: every seat in turn order with its colour, glyph
+ * and angle toward its quadrant, the active seat and the eliminated ones.
+ * Only host data is read (who is active, who has lost).
+ */
+export function pixiTurnRing(players = [], seats = [], { turn = null } = {}) {
+    const colors = pixiSeatColors(players);
+    const angles = new Map(seats.map(seat => [seat.playerId, seat.angle]));
+    const entries = players.filter(player => angles.has(player.id)).map(player => {
+        const seat = colors.get(player.id);
+        return {
+            active: Boolean(player.active),
+            angle: angles.get(player.id),
+            color: seat?.color ?? '#9aa3ad',
+            eliminated: pixiPlayerEliminated(player),
+            glyph: seat?.glyph ?? '',
+            id: player.id,
+            name: player.name ?? '',
+        };
+    });
+    const active = entries.find(entry => entry.active) ?? null;
+    return { active, seats: entries, turn: Number(turn) || null };
+}
+
+/** Whether the host marked a player as out of the game. */
+export function pixiPlayerEliminated(player) {
+    return Boolean(player?.hasLost ?? player?.eliminated ?? player?.raw?.hasLost);
+}
+
+/**
+ * The turn each player was eliminated: the host's `eliminatedTurn` when it
+ * sends one, else the turn of the first scene this table saw them out.
+ * `known` is the previous result; players never seen in play stay `null`.
+ */
+export function pixiEliminationTurns(players = [], turn = null, known = {}) {
+    const result = {};
+    for (const player of players) {
+        if (!pixiPlayerEliminated(player)) continue;
+        const sent = Number(player.eliminatedTurn ?? player.raw?.eliminatedTurn);
+        result[player.id] = Number.isFinite(sent) && sent > 0
+            ? sent
+            : player.id in known ? known[player.id] : Number(turn) || null;
+    }
+    return result;
+}
+
+/**
+ * The player to watch: the highest momentum among those still in the game,
+ * when it clearly leads (`margin` above an even share). `byPlayer` is the
+ * director's estimate (Contract 3); without one there is no threat.
+ */
+export function pixiThreatPlayerId(byPlayer, players = [], { margin = 0.06 } = {}) {
+    if (!byPlayer) return null;
+    const alive = players.filter(player => !pixiPlayerEliminated(player));
+    if (alive.length < 3) return null;
+    let best = null;
+    for (const player of alive) {
+        const value = Number(byPlayer[player.id]);
+        if (Number.isFinite(value) && (!best || value > best.value)) best = { id: player.id, value };
+    }
+    const total = alive.reduce((sum, player) => sum + (Number(byPlayer[player.id]) || 0), 0);
+    return best && total > 0 && best.value / total >= 1 / alive.length + margin ? best.id : null;
+}
+
 /** Face-up spectator hand: an overlapping row, left to right. */
-export function pixiSpectatorHandRow({ count, x, bottom, cardWidth, step }) {
+export function pixiSpectatorHandRow({ count, x, bottom, cardWidth, step, maxWidth = Infinity }) {
     const cardHeight = tall(cardWidth);
+    // A crowded hand overlaps more to stay inside `maxWidth`.
+    if (count > 1 && Number.isFinite(maxWidth)) step = Math.min(step, Math.max(0, maxWidth - cardWidth) / (count - 1));
     return Array.from({ length: Math.max(0, count) }, (_, index) => ({
         rotation: 0,
         x: x + cardWidth / 2 + index * step,
@@ -362,6 +552,24 @@ function cardDamage(card) {
     const value = card?.damageMarked ?? card?.state?.damageMarked ?? raw.state?.damageMarked ?? raw.damageMarked ?? 0;
     const number = Number(value);
     return Number.isFinite(number) ? number : 0;
+}
+
+/**
+ * A stack object's name without the engine kind some hosts append
+ * ("Dragon's Rage Channeler - triggeredAbility" reads "Dragon's Rage Channeler").
+ */
+export function pixiStackItemName(name) {
+    return String(name ?? '').replace(/\s+[-–—]\s+[a-z]+Ability$/u, '');
+}
+
+/** The kind of a stack object in plain words, from the engine's type name. */
+export function pixiStackKindLabel(item, labels = {}) {
+    const type = String(item?.type ?? item?.kind ?? '');
+    const names = { activatedAbility: 'Activated ability', spell: 'Spell', triggeredAbility: 'Triggered ability', ...labels };
+    if (/^trigger/iu.test(type)) return names.triggeredAbility;
+    if (/^activat/iu.test(type) || /^ability$/iu.test(type)) return names.activatedAbility;
+    if (/^(spell|instant|sorcery)$/iu.test(type)) return names.spell;
+    return type;
 }
 
 function stackKind(item) {
@@ -477,7 +685,7 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
                     imageUrl: item.imageUrl || item.card?.imageUrl || '',
                     isNew: newIds.includes(item.id),
                     kind: stackKind(item),
-                    name: item.name ?? item.card?.name ?? '',
+                    name: pixiStackItemName(item.name ?? item.card?.name ?? ''),
                     side: controllerId ? sideOf(controllerId) : null,
                     target: targetCard
                         ? { cardId: targetCard.card.id, imageUrl: targetCard.card.imageUrl ?? '', name: targetCard.card.name ?? '' }
@@ -522,7 +730,7 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
     for (const item of previous.stack ?? []) {
         if (nextIds.has(item.id)) continue;
         for (const targetId of stackTargetIds(item)) {
-            const source = { kind: 'spell', sourceImageUrl: item.imageUrl || item.card?.imageUrl || '', sourceName: item.name ?? '' };
+            const source = { kind: 'spell', sourceImageUrl: item.imageUrl || item.card?.imageUrl || '', sourceName: pixiStackItemName(item.name ?? '') };
             if (previousCards.has(targetId) && (leftBattlefield(targetId) || tookDamage(targetId))) {
                 snaps.push({ ...source, destroyedIds: leftBattlefield(targetId) ? [targetId] : [], targetCardId: targetId });
             } else if (lostLife.has(targetId)) {
@@ -562,11 +770,11 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
         const who = newest.caster?.name ?? '';
         const target = newest.target ? ` ${text.on} ${newest.target.name}` : '';
         caption = newest.kind === 'spell'
-            ? { side: newest.side, tag: text.spell, text: `${who ? `${who} ${text.casts} ` : ''}${newest.name}${target}` }
-            : { side: newest.side, tag: text.ability, text: `${newest.name}${target}` };
+            ? { playerId: newest.caster?.id ?? null, side: newest.side, tag: text.spell, text: `${who ? `${who} ${text.casts} ` : ''}${newest.name}${target}` }
+            : { playerId: newest.caster?.id ?? null, side: newest.side, tag: text.ability, text: `${newest.name}${target}` };
     } else {
         const loss = lifeDeltas.find(delta => delta.delta < 0);
-        if (loss) caption = { side: loss.side, tag: text.damage, text: `${playerName(loss.playerId)} ${text.loses} ${-loss.delta}` };
+        if (loss) caption = { playerId: loss.playerId, side: loss.side, tag: text.damage, text: `${playerName(loss.playerId)} ${text.loses} ${-loss.delta}` };
     }
 
     return {

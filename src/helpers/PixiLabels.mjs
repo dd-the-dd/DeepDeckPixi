@@ -270,6 +270,19 @@ export const defaultPixiLabels = Object.freeze({
         vigilance: 'Attaquer ne l’engage pas : elle peut encore bloquer.',
         ward: 'Les sorts et capacités qui la ciblent sont contrecarrés si leur contrôleur ne paie pas le coût de garde.',
     }),
+    // Kinds of stack objects as the engine names them.
+    stackKinds: Object.freeze({
+        activatedAbility: 'Capacité activée',
+        spell: 'Sort',
+        triggeredAbility: 'Capacité déclenchée',
+    }),
+    // The spectated table of three or four players.
+    table: Object.freeze({
+        canvas: 'Champ de bataille de la partie',
+        eliminated: 'Éliminé',
+        threat: 'Menace n°1',
+        turnOrder: 'Ordre du tour',
+    }),
     // The spectator story rail and its Beginner / Expert level.
     story: Object.freeze({
         abilityDetail: 'Une capacité attend sur la pile : les joueurs peuvent répondre avant sa résolution.',
@@ -290,7 +303,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'story', 'zoneNames'];
+const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'stackKinds', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

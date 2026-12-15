@@ -50,6 +50,10 @@ export interface PixiLabels {
     turnShort: string;
     /** Broadcast narration, highlight, momentum-reason and cue templates ({placeholders}). */
     broadcast?: Record<string, string>;
+    /** Stack object kinds as the engine names them (spell, triggeredAbility, activatedAbility). */
+    stackKinds: Record<'activatedAbility' | 'spell' | 'triggeredAbility', string>;
+    /** The spectated table of three or four players. */
+    table: Record<'canvas' | 'eliminated' | 'threat' | 'turnOrder', string>;
 }
 
 /**
@@ -103,10 +107,12 @@ export interface PixiStoryEntry {
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';
 
-export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps' | 'broadcast'>> & {
+export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps' | 'broadcast' | 'stackKinds' | 'table'>> & {
     broadcast?: Record<string, string>;
     phases?: Partial<PixiLabels['phases']>;
     phaseSteps?: Partial<PixiLabels['phaseSteps']>;
+    stackKinds?: Partial<PixiLabels['stackKinds']>;
+    table?: Partial<PixiLabels['table']>;
 };
 
 export const defaultPixiLabels: Readonly<PixiLabels>;

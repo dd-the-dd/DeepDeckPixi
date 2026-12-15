@@ -76,3 +76,32 @@ export function demoMatchContext() {
         status: 'ready',
     };
 }
+
+// The two extra seats of the three- and four-player demo tables.
+function extraSeat(id, deckName, archetype, colors, pilot, top) {
+    return {
+        answers: [],
+        archetype,
+        colors,
+        deckName,
+        deckVersionId: `demo-${id}`,
+        main: top.map(([key, name]) => entry(key, name, 4)),
+        pilot: { kind: 'ai', label: pilot },
+        plans: [],
+        rating: null,
+        record: null,
+        sideboard: [],
+        top: top.map(([key, name, reason]) => ({ imageUrl: pixiDemoImageUrl(key), name, reason })),
+    };
+}
+
+export function demoMultiplayerContext() {
+    const context = demoMatchContext();
+    context.players.jules = extraSeat('jules', 'Esper Contrôle', 'Control', ['W', 'U', 'B'], 'IA v12 (contrôle)', [
+        ['solitude', 'Solitude', 'répond à tout'], ['esper', 'Esper Sentinel', 'pioche'], ['consider', 'Consider', 'trouve les réponses'],
+    ]);
+    context.players.ines = extraSeat('ines', 'Sultai Goyf', 'Midrange', ['B', 'G', 'U'], 'IA v12 (midrange)', [
+        ['goyf', 'Tarmogoyf', 'grandit vite'], ['foothills', 'Wooded Foothills', 'remplit le cimetière'], ['ponder', 'Ponder', 'cherche Goyf'],
+    ]);
+    return context;
+}

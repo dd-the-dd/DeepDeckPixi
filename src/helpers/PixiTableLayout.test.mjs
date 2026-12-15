@@ -21,6 +21,8 @@ import {
     pixiScryfallImageVariant,
     pixiTableLayout,
     pixiZoneFilters,
+    pixiBoardEdgePoint,
+    pixiQuadrantAttackPath,
 } from './PixiTableLayout.mjs';
 
 const land = (id, overrides = {}) => ({ id, imageUrl: '/mountain.jpg', kind: 'land', name: 'Mountain', ...overrides });
@@ -274,5 +276,29 @@ describe('seat details', () => {
         })).toBe('https://cards.scryfall.io/art_crop/front/a/b/ab.jpg');
         expect(pixiPlayerAvatarUrl({})).toBe('');
         expect(pixiScryfallImageVariant('/other.jpg', 'large')).toBe('/other.jpg');
+    });
+});
+
+describe('quadrant attack arrows', () => {
+    const rect = { x0: 100, x1: 500, y0: 100, y1: 400 };
+    test('the nearest point of a board edge, pulled onto the rim', () => {
+        expect(pixiBoardEdgePoint(rect, { x: 700, y: 250 }, 6)).toEqual({ x: 494, y: 250 });
+        expect(pixiBoardEdgePoint(rect, { x: 300, y: 600 }, 6)).toEqual({ x: 300, y: 394 });
+        expect(pixiBoardEdgePoint(rect, { x: 300, y: 120 }, 0)).toEqual({ x: 300, y: 100 });
+    });
+    test('same row: from the attacker\'s middle-facing edge, dipping under both rows', () => {
+        const path = pixiQuadrantAttackPath({ from: { x: 800, y: 330 }, halfHeight: 60, middleY: 500, rect });
+        expect(path.start).toEqual({ x: 800, y: 390 });
+        // Lands on the defender's middle-facing edge, on the attacker's side.
+        expect(path.end.y).toBe(394);
+        expect(path.end.x).toBeCloseTo(440);
+        expect(path.control.y).toBeGreaterThan(Math.max(path.start.y, path.end.y));
+        expect(path.control.y).toBeLessThan(500);
+    });
+    test('other row: straight to the nearest edge of the board below', () => {
+        const below = { x0: 600, x1: 1000, y0: 560, y1: 900 };
+        const path = pixiQuadrantAttackPath({ from: { x: 800, y: 330 }, halfHeight: 60, middleY: 500, rect: below });
+        expect(path.start.y).toBe(390);
+        expect(path.end).toEqual({ x: 800, y: 566 });
     });
 });
