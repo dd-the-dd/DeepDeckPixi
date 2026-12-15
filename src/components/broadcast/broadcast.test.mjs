@@ -16,7 +16,7 @@ import Stinger from './Stinger.vue';
 import TopThree from './TopThree.vue';
 import {
     BROADCAST_PRESETS, BROADCAST_SEATS, broadcastSeats, findContextCard, formatPercent, mainPlan,
-    matchingBroadcastPreset, momentumPoints, normalizeBroadcastSettings, planPieces,
+    matchingBroadcastPreset, momentumDomain, momentumPoints, normalizeBroadcastSettings, planPieces,
 } from './broadcastModel.mjs';
 import { defaultBroadcastLabels, fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
 import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
@@ -524,5 +524,77 @@ describe('pass 2: images, queues and clean unmounts', () => {
         await new Promise(resolve => setTimeout(resolve, 400));
         expect(wrapper.findAll('*').length).toBe(baseline);
         expect(wrapper.html()).not.toContain('display: none');
+    });
+});
+
+describe('one win number', () => {
+    test('IntroVersus reads the odds on frame 0 of the momentum series, else the favourite', () => {
+        const opening = mount(IntroVersus, { props: { matchContext: context, opening: { p1: 0.61, p2: 0.39 }, players } });
+        expect(opening.find('[data-test=intro-odds]').text()).toContain('Boros Aggro favori');
+        expect(opening.find('.bc-odds__bar i').attributes('style')).toContain('61%');
+        // No context favourite: the series' leader at frame 0, without a sample count.
+        const noFavourite = { ...context, favourite: null };
+        const seriesOnly = mount(IntroVersus, { props: { matchContext: noFavourite, opening: { p1: 0.42, p2: 0.58 }, players } });
+        expect(seriesOnly.find('[data-test=intro-odds]').text()).toContain('Esper Control favori');
+        expect(seriesOnly.find('.bc-odds__bar i').attributes('style')).toContain('42%');
+        expect(seriesOnly.find('.bc-odds__samples').exists()).toBe(false);
+        expect(mount(IntroVersus, { props: { matchContext: noFavourite, opening: { p1: 0.5, p2: 0.5 }, players } })
+            .find('[data-test=intro-odds]').exists()).toBe(false);
+    });
+
+    test('the outro chart fills its height with the data range and an even line', () => {
+        expect(momentumDomain([{ byPlayer: { p1: 0.45 } }, { byPlayer: { p1: 0.66 } }], ['p1'])).toEqual([0.35, 0.76]);
+        expect(momentumDomain([{ byPlayer: { p1: 0.5 } }], ['p1'])).toEqual([0.35, 0.65]);
+        expect(momentumDomain([{ byPlayer: { p1: 0.02 } }], ['p1'])).toEqual([0, 0.3]);
+        expect(momentumDomain([], ['p1'])).toEqual([0, 1]);
+        const points = momentumPoints([{ byPlayer: { p1: 0.35 }, frame: 0 }, { byPlayer: { p1: 0.76 }, frame: 1 }], 'p1', 300, 120, [0.35, 0.76]);
+        expect(points.map(point => point.y)).toEqual([120, 0]);
+        const wrapper = mount(OutroSummary, {
+            props: {
+                momentum: [0, 5, 10].map(frame => ({ byPlayer: { p1: 0.45 + frame / 50, p2: 0.55 - frame / 50 }, frame })),
+                players,
+                summary: { winnerId: 'p1' },
+            },
+        });
+        expect(wrapper.find('[data-test=outro-even]').text()).toBe(defaultBroadcastLabels.momentumEven);
+        const path = wrapper.find('.bc-outro__line').attributes('d');
+        const ys = [...path.matchAll(/[ML][\d.]+ ([\d.]+)/gu)].map(match => Number(match[1]));
+        // A 20-point move fills half the plot (a fifth on a 0-100 axis).
+        expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(60, 0);
+    });
+
+    test('outro markers wear their seat colour; the win sits on the winner line with its glyph', () => {
+        const momentum = [0, 5, 10].map(frame => ({ byPlayer: { p1: 0.5 - frame / 40, p2: 0.5 + frame / 40 }, frame }));
+        const duel = mount(OutroSummary, {
+            props: {
+                markers: [{ frame: 5, kind: 'lineCut', label: 'Bolt', playerId: 'p1' }, { frame: 10, kind: 'gameWon', label: 'VICTOIRE', playerId: 'p2' }],
+                momentum,
+                players,
+                summary: { winnerId: 'p2' },
+            },
+        });
+        const marks = duel.findAll('[data-test=outro-mark]');
+        expect(marks[0].attributes('style')).toContain('--mark: #f5a623');
+        expect(marks[1].attributes('style')).toContain('--mark: #56b4e9');
+        expect(marks[1].text()).toBe('● VICTOIRE');
+        const four = ['p1', 'p2', 'p3', 'p4'].map(id => ({ id, life: 20, name: id }));
+        const quad = mount(OutroSummary, {
+            props: {
+                markers: [{ frame: 10, kind: 'gameWon', label: 'VICTOIRE', playerId: 'p3' }],
+                momentum: [0, 5, 10].map(frame => ({ byPlayer: { p1: 0.25, p2: 0.25 - frame / 50, p3: 0.25 + frame / 25, p4: 0.25 - frame / 50 }, frame })),
+                players: four,
+                summary: { winnerId: 'p3' },
+            },
+        });
+        const lines = quad.findAll('.bc-outro__line');
+        expect(lines).toHaveLength(4);
+        expect(lines.filter(line => line.classes().includes('is-faded'))).toHaveLength(3);
+        expect(lines[2].attributes('style')).toContain('stroke-width: 3px');
+        expect(lines[0].attributes('style')).toContain('stroke-width: 1.5px');
+        // The win marker sits on p3's line end (0.65 in a 0-0.75 range), not on another line.
+        const win = quad.find('[data-test=outro-mark]');
+        expect(win.attributes('data-player')).toBe('p3');
+        expect(win.text()).toBe('▲ VICTOIRE');
+        expect(Number(win.attributes('style').match(/top: ([\d.]+)%/u)[1])).toBeCloseTo(13.3, 0);
     });
 });

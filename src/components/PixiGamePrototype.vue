@@ -5459,7 +5459,8 @@ button {
 .pixi-evaluation-bar i {
     display: block;
     background: var(--seat-a);
-    transition: width 1s;
+    /* One tween per new value: the bar follows the momentum series. */
+    transition: width 400ms cubic-bezier(.2, .8, .2, 1);
 }
 
 .pixi-evaluation-labels {

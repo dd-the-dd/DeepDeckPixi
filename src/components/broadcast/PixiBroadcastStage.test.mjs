@@ -242,3 +242,40 @@ describe('PixiBroadcastStage', () => {
         });
     });
 });
+
+describe('PixiBroadcastStage win bar', () => {
+    const favourite = { ...duelContext, favourite: { playerId: 'eli', samples: 900, winRate: 0.56 } };
+    const tableScene = wrapper => wrapper.findComponent(PixiGameStub).props('scene');
+
+    test('directed: the bar is the director series, replacing a host estimate', async () => {
+        const all = scenes().map(scene => ({ ...scene, evaluation: 0.54, evaluationSource: 'estimate' }));
+        const wrapper = mountStage({ frameIndex: 0, matchContext: favourite, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        expect(tableScene(wrapper).evaluation).toBeCloseTo(0.44, 6);
+        const values = [];
+        for (const frame of [10, 30, 50]) {
+            await wrapper.setProps({ frameIndex: frame });
+            values.push(tableScene(wrapper).evaluation);
+        }
+        expect(new Set(values).size).toBe(3);
+        expect(values).not.toContain(0.54);
+        await wrapper.setProps({ frameIndex: all.length - 1 });
+        expect(tableScene(wrapper)).toMatchObject({ evaluation: 0, evaluationSource: 'result' });
+    });
+
+    test('an AI evaluation from the host is kept until the result', async () => {
+        const all = scenes().map(scene => ({ ...scene, evaluation: 0.7, evaluationSource: 'ai' }));
+        const wrapper = mountStage({ frameIndex: 10, matchContext: favourite, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        expect(tableScene(wrapper)).toMatchObject({ evaluation: 0.7, evaluationSource: 'ai' });
+        await wrapper.setProps({ frameIndex: all.length - 1 });
+        expect(tableScene(wrapper).evaluation).toBe(0);
+    });
+
+    test('live: a frame the director has not decided shows no bar', async () => {
+        const all = scenes().map(scene => ({ ...scene, evaluation: 0.54 }));
+        const wrapper = mountStage({ bufferFrames: 6, matchContext: favourite, scene: all[0], settings: 'broadcast' });
+        await nextTick();
+        expect(tableScene(wrapper).evaluation).toBeNull();
+    });
+});

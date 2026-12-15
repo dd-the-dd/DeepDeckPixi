@@ -110,7 +110,13 @@ export function initials(name) {
  * x follows the frame, y = (1 - share) * height, so the player's good moments
  * rise. Frames without the player are skipped.
  */
-export function momentumPoints(frames = [], playerId, width = 300, height = 120) {
+/**
+ * Chart points of one player's momentum share. `domain` ([low, high] in
+ * 0..1) is the share range mapped to the full height (default 0..1).
+ */
+export function momentumPoints(frames = [], playerId, width = 300, height = 120, domain = [0, 1]) {
+    const [low, high] = domain;
+    const range = Math.max(1e-6, high - low);
     const usable = frames.filter(frame => Number.isFinite(frame?.byPlayer?.[playerId]));
     if (!usable.length) return [];
     const first = usable[0].frame ?? 0;
@@ -118,9 +124,33 @@ export function momentumPoints(frames = [], playerId, width = 300, height = 120)
     const span = Math.max(1, last - first);
     return usable.map((frame, index) => {
         const at = Number.isFinite(frame.frame) ? frame.frame - first : index;
-        const share = Math.min(1, Math.max(0, frame.byPlayer[playerId]));
-        return { frame: frame.frame, x: round((at / span) * width), y: round((1 - share) * height) };
+        const share = Math.min(high, Math.max(low, frame.byPlayer[playerId]));
+        return { frame: frame.frame, x: round((at / span) * width), y: round(((high - share) / range) * height) };
     });
+}
+
+/**
+ * The chart's share range: the data's min and max with a 0.1 margin, clamped
+ * to 0..1 and at least 0.3 tall, so the curve fills the panel.
+ */
+export function momentumDomain(frames = [], playerIds = []) {
+    const values = [];
+    for (const frame of frames) {
+        for (const id of playerIds) {
+            const value = Number(frame?.byPlayer?.[id]);
+            if (Number.isFinite(value)) values.push(value);
+        }
+    }
+    if (!values.length) return [0, 1];
+    let low = Math.max(0, Math.min(...values) - 0.1);
+    let high = Math.min(1, Math.max(...values) + 0.1);
+    const missing = 0.3 - (high - low);
+    if (missing > 0) {
+        low = Math.max(0, low - missing / 2);
+        high = Math.min(1, low + 0.3);
+        low = Math.max(0, high - 0.3);
+    }
+    return [Math.round(low * 1000) / 1000, Math.round(high * 1000) / 1000];
 }
 
 export function pointsToPath(points) {

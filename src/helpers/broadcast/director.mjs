@@ -1,6 +1,7 @@
 import { coldOpenHighlight, createGameAnalyzer, summarizeFrames } from './analysis.mjs';
 import { broadcastLabels, gameOverState, nameKey, playerName, players, visibleHand } from './facts.mjs';
 import { broadcastWinBar, explainMomentum } from './momentum.mjs';
+import { deckAndPilot, deckLabel } from './context.mjs';
 import { narrateEvents } from './narration.mjs';
 import { resolveBroadcastSettings } from './presets.mjs';
 
@@ -199,7 +200,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
         const fair = 1 / entries.length;
         if (value < fair + 0.1 || id === memory.leader) return null;
         memory.leader = id;
-        return text.format(text.momentumLead, { percent: Math.round(value * 100), player: playerName(record.scene, id) });
+        return text.format(text.momentumLead, { percent: Math.round(value * 100), player: deckLabel(context, record.scene, id) });
     }
 
     // A highlight coming within the buffer, from a card already in a hand.
@@ -212,7 +213,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
                 const holder = players(record.scene).find(player => player.id === item.playerId);
                 if (!visibleHand(holder).some(card => nameKey(card.name) === nameKey(item.cardName))) continue;
                 memory.announced.add(key);
-                return text.format(text.watchCard, { card: item.cardName, player: playerName(record.scene, item.playerId) });
+                return text.format(text.watchCard, { card: item.cardName, player: deckLabel(context, record.scene, item.playerId) });
             }
         }
         return null;
@@ -247,7 +248,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
                 text.format(text.tagTurn, { turn: record.turn }),
                 rate > 1
                     ? text.format(text.fastForward, { rate })
-                    : text.format(text.turnStart, { player: playerName(record.scene, active), turn: record.turn }),
+                    : text.format(text.turnStart, { player: deckLabel(context, record.scene, active), turn: record.turn }),
             ));
         }
         if (notable) {
@@ -309,7 +310,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
             markers: analysis.markers,
             momentum: analysis.momentum,
             text: winnerId
-                ? text.format(text.outro, { player: playerName(record.scene, winnerId), turn: record.turn })
+                ? text.format(text.outro, { player: deckAndPilot(context, record.scene, winnerId), turn: record.turn })
                 : text.format(text.outroDraw, { turn: record.turn }),
             turn: record.turn,
             winnerId,
@@ -341,8 +342,8 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
         momentumAt(frame) {
             const record = frames()[frame];
             if (!record) return null;
-            const explanation = explainMomentum(record.scene, context, { labels });
             const bar = broadcastWinBar(record.scene, context, record.momentum);
+            const explanation = explainMomentum(record.scene, context, { byPlayer: bar.byPlayer, labels });
             return { byPlayer: bar.byPlayer, final: bar.final, leaderId: explanation.leaderId, source: 'estimate', text: explanation.text };
         },
         /** The story rail of a frame: the narration of the transition into it. */

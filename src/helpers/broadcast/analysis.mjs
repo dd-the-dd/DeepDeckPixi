@@ -1,4 +1,4 @@
-import { deckLabel, planProgress, planShare } from './context.mjs';
+import { deckLabel, favouritePrior, planProgress, planShare } from './context.mjs';
 import { isQuietEvent, transitionEvents } from './events.mjs';
 import {
     activePlayerId,
@@ -8,7 +8,6 @@ import {
     gameOverState,
     nameKey,
     percent,
-    playerName,
     players,
     turnNumber,
     visibleHand,
@@ -69,7 +68,12 @@ export function createGameAnalyzer(context = null, settings = {}) {
         const before = frames.at(-1)?.rawMomentum ?? raw;
         const smoothedBefore = smoothed;
         const final = gameOverState(scene).final;
-        smoothed = final ? { ...raw } : smoothMomentum(smoothed, raw, MOMENTUM_SMOOTHING);
+        // One win series for the intro, the bar and the outro: it starts from
+        // the context favourite when there is one, then follows the board.
+        const prior = index === 0 ? favouritePrior(context, Object.keys(raw)) : null;
+        if (final) smoothed = { ...raw };
+        else if (prior) smoothed = prior;
+        else smoothed = smoothMomentum(smoothed, raw, MOMENTUM_SMOOTHING);
         const events = previous ? transitionEvents(previous, scene) : [];
         const turnChanged = !previous || turnNumber(scene) !== turnNumber(previous);
         if (turnChanged) {
@@ -142,7 +146,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
                 momentumBefore: { ...raw, [entry.playerId]: entry.at },
                 playerId: entry.playerId,
                 score: clamp01(0.55 + gain),
-                text: text.format(text.highlightTopdeck, { card: entry.card.name, player: playerName(scene, entry.playerId) }),
+                text: text.format(text.highlightTopdeck, { card: entry.card.name, player: deckLabel(context, scene, entry.playerId) }),
             });
             return false;
         });
@@ -166,7 +170,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
                 momentumBefore: smoothedBefore ?? smoothed,
                 playerId: id,
                 score: 0.75,
-                text: text.format(text.highlightComeback, { from: percent(from), player: playerName(scene, id), to: percent(value) }),
+                text: text.format(text.highlightComeback, { from: percent(from), player: deckLabel(context, scene, id), to: percent(value) }),
             });
         }
     }
@@ -249,13 +253,15 @@ export function cardOfTheMatch(frames, highlights, context, labels) {
         Object.entries(last.momentum).reduce((best, entry) => (!best || entry[1] > best[1] ? entry : best), null)?.[0] ?? null;
     const candidates = highlights.filter(item => item.cardName && item.playerId === winnerId);
     if (!candidates.length) return null;
-    const gain = item => (item.momentumAfter?.[winnerId] ?? 0) - (item.momentumBefore?.[winnerId] ?? 0);
+    // The swing is read on the same series as the bar and the chart.
+    const at = frame => frames[Math.max(0, Math.min(frames.length - 1, frame))]?.momentum?.[winnerId] ?? 0;
+    const gain = item => at(item.frame) - at(item.frame - 1);
     const best = candidates.reduce((top, item) => {
         const value = item.score + Math.max(0, gain(item));
         return !top || value > top.value ? { item, value } : top;
     }, null).item;
-    const from = best.momentumBefore?.[winnerId] ?? 0;
-    const to = best.momentumAfter?.[winnerId] ?? 0;
+    const from = at(best.frame - 1);
+    const to = at(best.frame);
     return {
         frame: best.frame,
         imageUrl: best.imageUrl ?? '',

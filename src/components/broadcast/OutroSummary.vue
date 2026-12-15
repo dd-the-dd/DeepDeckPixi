@@ -28,30 +28,39 @@
             <defs>
               <linearGradient :id="`${uid}-fill`" x1="0" y1="0" x2="0" :y2="H" gradientUnits="userSpaceOnUse">
                 <stop offset="0" :stop-color="chart.topColor" stop-opacity="0.55" />
-                <stop offset="0.5" :stop-color="chart.topColor" stop-opacity="0.06" />
-                <stop offset="0.5" :stop-color="chart.bottomColor" stop-opacity="0.06" />
+                <stop :offset="chart.midOffset" :stop-color="chart.topColor" stop-opacity="0.06" />
+                <stop :offset="chart.midOffset" :stop-color="chart.bottomColor" stop-opacity="0.06" />
                 <stop offset="1" :stop-color="chart.bottomColor" stop-opacity="0.55" />
               </linearGradient>
             </defs>
-            <line x1="0" :y1="H / 2" :x2="W" :y2="H / 2" class="bc-outro__mid" />
+            <line v-if="chart.midY !== null" x1="0" :y1="chart.midY" :x2="W" :y2="chart.midY" class="bc-outro__mid" />
             <path v-if="chart.area" :d="chart.area" :fill="`url(#${uid}-fill)`" class="bc-outro__area" />
             <path
               v-for="line in chart.lines"
               :key="line.playerId"
               :d="line.path"
               :stroke="line.color"
+              :class="{ 'is-faded': line.faded }"
+              :style="{ strokeWidth: `${line.width}px` }"
               class="bc-outro__line"
             />
           </svg>
+          <span
+            v-if="chart.midY !== null"
+            class="bc-outro__even"
+            :style="{ top: `${(chart.midY / H) * 100}%` }"
+            data-test="outro-even"
+          >{{ t.momentumEven }}</span>
           <div class="bc-outro__marks">
             <span
               v-for="mark in chart.marks"
               :key="`${mark.frame}:${mark.label}`"
               :class="`is-${mark.side}`"
-              :style="{ left: `${(mark.x / W) * 100}%`, top: `${(mark.y / H) * 100}%` }"
+              :style="{ left: `${(mark.x / W) * 100}%`, top: `${(mark.y / H) * 100}%`, '--mark': mark.color }"
               :data-side="mark.side"
+              :data-player="mark.playerId"
               data-test="outro-mark"
-            ><b :style="{ '--lane': mark.lane }">{{ mark.label }}</b></span>
+            ><b :style="{ '--lane': mark.lane }">{{ mark.glyph ? `${mark.glyph} ` : '' }}{{ mark.label }}</b></span>
           </div>
         </div>
         <div v-if="chart.legend" class="bc-outro__legend">
@@ -80,7 +89,7 @@ import { computed, useId } from 'vue';
 import './broadcast.css';
 import BroadcastCardImage from './BroadcastCardImage.vue';
 import {
-    HIGHLIGHT_REASON_LABELS, broadcastLabels, broadcastSeats, findContextCard, momentumPoints, pointsToPath,
+    HIGHLIGHT_REASON_LABELS, broadcastLabels, broadcastSeats, findContextCard, momentumDomain, momentumPoints, pointsToPath,
 } from './broadcastModel.mjs';
 import { fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
 
@@ -129,13 +138,29 @@ const headline = computed(() => props.summary?.text
 const chart = computed(() => {
     if (props.momentum.length < 2 || !props.players.length) return null;
     const ids = props.players.map(player => player.id);
-    const lines = (ids.length === 2 ? [ids[0]] : ids).map(playerId => {
-        const points = momentumPoints(props.momentum, playerId, W, H);
-        return { color: ids.length === 2 ? '#edeae3' : colors.value.get(playerId), path: pointsToPath(points), playerId, points };
+    const duel = ids.length === 2;
+    const winnerId = props.summary?.winnerId ?? null;
+    // Duel: seat a's share (seat b mirrors it). 4p: one line per player.
+    const plotted = duel ? [ids[0]] : ids;
+    const domain = momentumDomain(props.momentum, plotted);
+    const [low, high] = domain;
+    const lines = plotted.map(playerId => {
+        const points = momentumPoints(props.momentum, playerId, W, H, domain);
+        const faded = !duel && winnerId !== null && playerId !== winnerId;
+        return {
+            color: duel ? '#edeae3' : colors.value.get(playerId),
+            faded,
+            path: pointsToPath(points),
+            playerId,
+            points,
+            width: duel || playerId === winnerId || winnerId === null ? 3 : 1.5,
+        };
     }).filter(line => line.points.length > 1);
     if (!lines.length) return null;
     const main = lines[0].points;
-    const area = ids.length === 2 ? `${pointsToPath(main)} L${main[main.length - 1].x} ${H / 2} L${main[0].x} ${H / 2} Z` : '';
+    const midY = low < 0.5 && high > 0.5 ? Math.round(((high - 0.5) / (high - low)) * H * 10) / 10 : null;
+    const areaBase = midY ?? (high <= 0.5 ? 0 : H);
+    const area = duel ? `${pointsToPath(main)} L${main[main.length - 1].x} ${areaBase} L${main[0].x} ${areaBase} Z` : '';
     const name = id => {
         const deck = props.matchContext?.status === 'ready' ? props.matchContext.players?.[id] : null;
         return deck?.deckName || props.players.find(player => player.id === id)?.name || '';
@@ -147,20 +172,36 @@ const chart = computed(() => {
             .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
             .filter((entry, index, list) => list.findIndex(other => other.frame === entry.frame) === index)
             .slice(0, 3)
-            .map(entry => ({ frame: entry.frame, label: entry.cardName }));
+            .map(entry => ({ frame: entry.frame, kind: entry.kind, label: entry.cardName, playerId: entry.playerId }));
+    // A marker sits on its player's line in 4p (the win on the winner's),
+    // on the duel curve otherwise, in its player's seat colour.
+    const lineOf = id => lines.find(line => line.playerId === id)?.points ?? main;
     const marks = source
-        .map(entry => ({ frame: entry.frame, label: entry.label, ...pointAt(main, entry.frame) }))
+        .map(entry => {
+            const playerId = entry.kind === 'gameWon' ? (winnerId ?? entry.playerId ?? null) : (entry.playerId ?? null);
+            return {
+                color: colors.value.get(playerId) ?? 'var(--bc-danger)',
+                frame: entry.frame,
+                glyph: entry.kind === 'gameWon' ? seats.value.get(playerId)?.glyph ?? '' : '',
+                label: entry.label,
+                playerId,
+                ...pointAt(duel ? main : lineOf(playerId), entry.frame),
+            };
+        })
         .filter(mark => mark.x !== null)
         .sort((a, b) => a.x - b.x)
         .map((mark, index) => ({ ...mark, ...markPlacement(mark, index) }));
     return {
         area,
         bottomColor: colors.value.get(ids[1]) ?? '#4aa8ff',
-        legend: ids.length === 2
+        domain,
+        legend: duel
             ? { bottom: name(ids[1]), bottomGlyph: seats.value.get(ids[1])?.glyph, top: name(ids[0]), topGlyph: seats.value.get(ids[0])?.glyph }
             : null,
         lines,
         marks,
+        midOffset: midY === null ? (high <= 0.5 ? 0 : 1) : midY / H,
+        midY,
         topColor: colors.value.get(ids[0]) ?? '#e0703c',
     };
 });
@@ -291,13 +332,22 @@ function pointAt(points, frame) {
     animation: bc-draw 1.4s 400ms var(--bc-ease-out) both;
 }
 .bc-outro__marks { position: absolute; inset: 0; pointer-events: none; }
+.bc-outro__line.is-faded { opacity: 0.5; }
+.bc-outro__even {
+    position: absolute;
+    right: 0;
+    color: var(--bc-muted);
+    font-size: var(--bc-fs-micro);
+    transform: translateY(-120%);
+}
 .bc-outro__marks span {
+    --mark: var(--bc-danger);
     position: absolute;
     width: calc(18 * var(--bc-px));
     height: calc(18 * var(--bc-px));
     border-radius: 50%;
     background: var(--bc-bg);
-    box-shadow: 0 0 0 3px var(--bc-danger), 0 0 12px var(--bc-danger);
+    box-shadow: 0 0 0 3px var(--mark), 0 0 12px var(--mark);
     transform: translate(-50%, -50%);
     animation: dd-bc-fade var(--bc-dur-fast) 1.6s both;
 }
@@ -307,7 +357,7 @@ function pointAt(points, frame) {
     left: 50%;
     padding: calc(2 * var(--bc-px)) calc(10 * var(--bc-px));
     border-radius: var(--bc-r-sm);
-    background: var(--bc-danger-strong);
+    background: color-mix(in srgb, var(--mark) 70%, #000);
     color: #fff;
     font-size: var(--bc-fs-micro);
     font-weight: 700;

@@ -7,7 +7,6 @@ import {
     lands,
     listNames,
     playerById,
-    playerName,
     players,
     turnNumber,
 } from './facts.mjs';
@@ -47,7 +46,8 @@ export function narrateEvents(previous, next, events, { context = null, highligh
         momentumBefore: estimateMomentum(previous, context).byPlayer,
     });
     const turn = turnNumber(next);
-    const name = id => playerName(next, id);
+    // Deck names everywhere (the pilot is on the table plate).
+    const name = id => deckLabel(context, next, id);
     const deck = id => deckLabel(context, next, id);
     const duel = players(next).length <= 2;
     const say = (full, terse, values) => text.format(beginner || !terse ? full : terse, values);
