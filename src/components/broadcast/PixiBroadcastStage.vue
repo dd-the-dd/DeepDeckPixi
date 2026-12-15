@@ -6,13 +6,17 @@
   >
     <!-- 9:16: a centred, letterboxed portrait frame inside the host. -->
     <div class="pixi-broadcast-stage__frame">
-      <div class="pixi-broadcast-stage__camera" :style="cameraStyle">
+      <div class="pixi-broadcast-stage__table">
         <PixiGame
+          ref="game"
           v-bind="$attrs"
           :scene="tableScene"
           :match-context="matchContext"
           :labels="labels"
           :format="resolved.format"
+          :directed="directed"
+          :camera="cameraShot"
+          :history="history"
           @broadcast-cue="forwardCue"
         />
       </div>
@@ -63,6 +67,7 @@ import { preloadBroadcastImages } from './broadcastImages.mjs';
 import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
 import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
 import { pixiSeatColors, pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
+import { CAMERA_LIMITS, pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
 
 defineOptions({ inheritAttrs: false });
 
@@ -105,6 +110,7 @@ const liveScenes = shallowRef([]);
 const liveFrame = ref(0);
 const activeCues = ref([]);
 const camera = ref(null);
+const game = ref(null);
 const decklistPlayerId = ref(null);
 const analysis = shallowRef(null);
 let cueSerial = 0;
@@ -221,19 +227,46 @@ function prune(now = Date.now()) {
     if (kept.length !== activeCues.value.length) activeCues.value = kept;
 }
 
+/**
+ * The camera zooms the board only (the table's canvas), aimed at the focus
+ * card: see pixiCameraShot. A player focus without a card frames that
+ * player's board at the minimum zoom. No zoom in 9:16 yet.
+ */
 function focusCamera(cue, now) {
-    const players = displayScene.value?.players ?? [];
-    let playerId = cue.playerId ?? null;
-    if (!playerId && cue.cardId) {
-        playerId = players.find(player => (player.battlefield ?? []).some(card => card.id === cue.cardId))?.id ?? null;
+    if (resolved.value.format === '9:16') return;
+    const table = game.value;
+    const bounds = cue.cardId ? table?.getCardBounds?.(cue.cardId) : null;
+    let shot = pixiCameraShot(bounds);
+    if (!shot) {
+        const element = table?.$el;
+        const width = element?.clientWidth ?? 0;
+        const height = element?.clientHeight ?? 0;
+        if (!width || !height) return;
+        const players = displayScene.value?.players ?? [];
+        let playerId = cue.playerId ?? null;
+        if (!playerId && cue.cardId) {
+            // The card's controller: on the stack, on a battlefield or in a hand.
+            const stacked = (displayScene.value?.stack ?? []).find(item => item.id === cue.cardId || item.card?.id === cue.cardId);
+            playerId = stacked?.controllerId ?? players.find(player => [...(player.battlefield ?? []), ...(player.hand ?? [])]
+                .some(card => card.id === cue.cardId))?.id ?? null;
+        }
+        const { a } = pixiSpectatorSeats(players);
+        const bottom = !playerId || (a && playerId === a.id);
+        // Frame that player's half of the table, which ends above the overlay
+        // band (200 px at 1080p), at the minimum zoom.
+        const inset = Math.round(height * 200 / 1080);
+        const half = (height - inset) / 2;
+        shot = pixiCameraShot({
+            height: half,
+            insets: { bottom: inset },
+            viewport: { height, width },
+            width: width * 0.6,
+            x: width * 0.2,
+            y: bottom ? half : 0,
+        });
+        if (shot) shot.zoom = CAMERA_LIMITS.min;
     }
-    const { a } = pixiSpectatorSeats(players);
-    const bottom = !playerId || (a && playerId === a.id);
-    camera.value = {
-        origin: bottom ? '50% 68%' : '50% 32%',
-        until: now + cueDuration(cue),
-        zoom: Math.min(1.35, Math.max(1, Number(cue.zoom) || 1.15)),
-    };
+    camera.value = { ...shot, until: now + cueDuration(cue) };
 }
 
 function playFrame(frame) {
@@ -271,10 +304,16 @@ function playFrame(frame) {
 
 watch(displayFrame, frame => playFrame(frame), { immediate: true });
 
-const cameraStyle = computed(() => {
+// Replays without direction show the story rail: it rebuilds from the
+// frames up to the shown one after a seek.
+const history = computed(() => (replay.value && !directed.value
+    ? props.scenes.slice(0, displayFrame.value + 1)
+    : null));
+
+const cameraShot = computed(() => {
     const shot = camera.value;
     if (!shot || !directed.value) return null;
-    return { transform: `scale(${shot.zoom})`, transformOrigin: shot.origin };
+    return { x: shot.x, y: shot.y, zoom: shot.zoom };
 });
 
 /** Live clock: advance the delayed frame; also expires cues and camera moves. */
@@ -329,11 +368,9 @@ defineExpose({ director, displayFrame });
     width: min(100cqw, calc(100cqh * 9 / 16));
     aspect-ratio: 9 / 16;
 }
-.pixi-broadcast-stage__camera {
+.pixi-broadcast-stage__table {
     position: absolute;
     inset: 0;
-    transition: transform 700ms cubic-bezier(.2, .8, .2, 1), transform-origin 0s;
-    will-change: transform;
 }
 .pixi-broadcast-stage__overlay {
     position: absolute;
@@ -375,8 +412,5 @@ defineExpose({ director, displayFrame });
     text-overflow: ellipsis;
     white-space: nowrap;
     transform: none;
-}
-@media (prefers-reduced-motion: reduce) {
-    .pixi-broadcast-stage__camera { transition: none; }
 }
 </style>

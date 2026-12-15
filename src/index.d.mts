@@ -13,6 +13,16 @@ export const PixiGame: DefineComponent<{
     mode?: 'play' | 'replay';
     scene?: Record<string, unknown> | null;
     showDiagnostics?: boolean;
+    /** Card back image; hosts may route it through their image proxy. */
+    cardBackUrl?: string;
+    /** Base URL of the mana symbol SVGs (`${base}R.svg`); defaults to Scryfall's. */
+    manaSymbolBaseUrl?: string;
+    /** A directed broadcast: hides the interactive HUD, keeps the bottom overlay band free. */
+    directed?: boolean;
+    /** Broadcast camera on the board only: zoom and origin in canvas pixels. */
+    camera?: { zoom: number; x: number; y: number } | null;
+    /** Replays: the scenes up to the shown one; a backward seek or a jump rebuilds the story rail. */
+    history?: Record<string, unknown>[] | null;
 }>;
 
 export interface PixiLabels {

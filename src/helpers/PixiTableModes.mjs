@@ -264,7 +264,9 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
     const seatInset = 2.2 * vh;
     const handX = Math.max(23 * vw, 1.6 * vw + 2 * seatRadius + 16 * vw);
     // Face-up hands stay readable at 1080p (QA: 42 px wide cards were too small).
-    const handCard = 8 * vh;
+    // At least 58 px wide (81 px tall) when the table is embedded small.
+    const handCard = Math.max(8 * vh, 58);
+    const handStep = Math.max(4.4 * vh, handCard * 0.55);
     const scoreTop = 1.6 * vh + shift;
     const scoreHeight = 8.6 * vh;
     const pad = 1.4 * vw;
@@ -290,7 +292,7 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
         local: {
             avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: height - shift - seatInset - seatRadius },
             board: board('local', 52 * vh, 10, height * 1.7),
-            hand: { align: 'left', bottom: height - shift - seatInset, cardWidth: handCard, step: 4.4 * vh, x: handX },
+            hand: { align: 'left', bottom: height - shift - seatInset, cardWidth: handCard, step: handStep, x: handX },
         },
         lowerThird: { bottom: 9 * vh, x: width / 2 },
         middleY: 49.5 * vh,
@@ -298,7 +300,7 @@ export function pixiSpectatorLayout({ width, height, drawerWidth = 0, letterbox 
             avatar: { radius: seatRadius, x: 1.6 * vw + seatRadius, y: shift + seatInset + seatRadius },
             board: board('opponent', 47 * vh - depth, 14, height * 1.55),
             compact: false,
-            hand: { align: 'left', bottom: shift + 3.6 * vh + tall(handCard), cardWidth: handCard, step: 4.4 * vh, x: handX },
+            hand: { align: 'left', bottom: shift + 3.6 * vh + tall(handCard), cardWidth: handCard, step: handStep, x: handX },
         }],
         prompt: { x: width / 2, y: 49.5 * vh },
         scoreboard: { height: scoreHeight, midWidth, pad, portrait, sideWidth, top: scoreTop, x: width / 2 },

@@ -6,6 +6,7 @@ import * as images from './broadcastImages.mjs';
 
 vi.mock('./broadcastImages.mjs', async original => ({ ...(await original()), preloadBroadcastImages: vi.fn(() => Promise.resolve({ failed: 0, loaded: 0, timedOut: false, urls: [] })) }));
 import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
+import { pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
 
 const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels', 'format'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
 const BroadcastLayerStub = { name: 'BroadcastLayer', props: ['cues', 'matchContext', 'settings', 'players', 'labels', 'analysis', 'decklistPlayerId'], template: '<div class="layer-stub"></div>' };
@@ -164,5 +165,48 @@ describe('PixiBroadcastStage', () => {
         await nextTick();
         const shown = wrapper.findComponent(PixiGameStub).props('scene');
         expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
+    });
+
+    describe('camera', () => {
+        const bounds = { height: 168, insets: { bottom: 200, left: 0, right: 0, top: 0 }, viewport: { height: 1080, width: 1920 }, width: 120, x: 900, y: 500 };
+        const CameraGameStub = {
+            name: 'PixiGame',
+            props: ['scene', 'matchContext', 'labels', 'directed', 'camera'],
+            methods: { getCardBounds: () => bounds },
+            template: '<div class="table-stub"></div>',
+        };
+        function shots(settings) {
+            const all = scenes();
+            const wrapper = mount(PixiBroadcastStage, {
+                global: { stubs: { BroadcastLayer: BroadcastLayerStub, PixiGame: CameraGameStub } },
+                props: { frameIndex: 0, matchContext: duelContext, scenes: all, settings },
+            });
+            return { all, wrapper };
+        }
+
+        test('zooms the table canvas, aimed at the focus card, and tells the table it is directed', async () => {
+            const { all, wrapper } = shots('broadcast');
+            const table = () => wrapper.findComponent(CameraGameStub);
+            expect(table().props('directed')).toBe(true);
+            const seen = [];
+            for (let frame = 1; frame < all.length; frame += 1) {
+                await wrapper.setProps({ frameIndex: frame });
+                if (table().props('camera')) seen.push(table().props('camera'));
+            }
+            expect(seen.length).toBeGreaterThan(0);
+            expect(seen).toContainEqual(pixiCameraShot(bounds));
+            // The stage itself no longer scales: no transform on its own elements.
+            expect(wrapper.find('.pixi-broadcast-stage__camera').exists()).toBe(false);
+        });
+
+        test('no zoom in 9:16, and the spectator preset is not directed', async () => {
+            const portrait = shots({ format: '9:16', preset: 'broadcast' });
+            for (let frame = 1; frame < portrait.all.length; frame += 1) {
+                await portrait.wrapper.setProps({ frameIndex: frame });
+                expect(portrait.wrapper.findComponent(CameraGameStub).props('camera')).toBeNull();
+            }
+            const spectator = shots('spectator');
+            expect(spectator.wrapper.findComponent(CameraGameStub).props('directed')).toBe(false);
+        });
     });
 });
