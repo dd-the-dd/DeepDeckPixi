@@ -39,7 +39,9 @@
  * The broadcast stage: the table plus the director (contract 3) and its
  * overlays. The same component serves replays and live games:
  * - replay: the host passes every frame as `scenes` and drives `frameIndex`;
- *   the director sees the whole game.
+ *   the director sees the whole game. The table shows the host's `scene`
+ *   when given (it may carry more than the director's frames), else
+ *   `scenes[frameIndex]`.
  * - live: the host passes each new `scene`; when the settings direct anything,
  *   the stage shows the game `bufferFrames` behind the newest frame (like a TV
  *   delay) so the director can anticipate, and advances on its own clock.
@@ -64,7 +66,7 @@ const props = defineProps({
     scenes: { type: Array, default: null },
     /** Replay: the frame the host shows. */
     frameIndex: { type: Number, default: 0 },
-    /** Live: the newest scene (each frame a new object). */
+    /** Live: the newest scene (each frame a new object). Replay: the shown frame's scene, optional. */
     scene: { type: Object, default: null },
     /** Live: false pauses the stage's own clock. */
     playing: { type: Boolean, default: true },
@@ -137,8 +139,10 @@ const displayFrame = computed(() => {
     return Math.max(0, Math.min(liveFrame.value, liveScenes.value.length - 1));
 });
 const displayScene = computed(() => {
-    const frames = replay.value ? props.scenes : liveScenes.value;
-    return frames?.[displayFrame.value] ?? props.scene ?? null;
+    // Replay: the host's own rich scene when it passes one (the `scenes` it
+    // gives the director may be lighter); otherwise the frame itself.
+    if (replay.value) return props.scene ?? props.scenes?.[displayFrame.value] ?? null;
+    return liveScenes.value[displayFrame.value] ?? props.scene ?? null;
 });
 
 const overlayPlayers = computed(() => (displayScene.value?.players ?? []).map(player => ({
