@@ -14,7 +14,11 @@ export const PixiGame: DefineComponent<{
 }>;
 
 export interface PixiLabels {
-    /** Broadcast overlay texts (see `defaultBroadcastLabels`). */
+    /**
+     * Broadcast overlay texts (see `defaultBroadcastLabels`) and director
+     * templates: {placeholders}, plural forms {count|one|other} in `locale`,
+     * French elision {de:name}.
+     */
     broadcast: Record<string, string>;
     advance: string;
     attackAll: string;
@@ -48,8 +52,6 @@ export interface PixiLabels {
     stopPassTurn: string;
     turn: string;
     turnShort: string;
-    /** Broadcast narration, highlight, momentum-reason and cue templates ({placeholders}). */
-    broadcast?: Record<string, string>;
     /** Stack object kinds as the engine names them (spell, triggeredAbility, activatedAbility). */
     stackKinds: Record<'activatedAbility' | 'spell' | 'triggeredAbility', string>;
     /** The spectated table of three or four players. */
@@ -204,6 +206,19 @@ export const MOMENTUM_WEIGHTS: Readonly<Record<string, number>>;
 export function estimateMomentum(scene: PixiScene | null, context?: BroadcastMatchContext): BroadcastMomentum;
 export function smoothMomentum(previous: Record<string, number> | null, next: Record<string, number>, alpha?: number): Record<string, number>;
 
+/** Longest scorebug sentence (60). */
+export const MOMENTUM_TEXT_MAX: number;
+
+/**
+ * The table's win bar: the momentum shares (the director's when given),
+ * forced to 1 / 0 once the game is over (outcome, or one player left).
+ */
+export function broadcastWinBar(
+    scene: PixiScene | null,
+    context?: BroadcastMatchContext,
+    byPlayer?: Record<string, number> | null,
+): { byPlayer: Record<string, number>; final: boolean; source: 'estimate'; winnerId: string | null };
+
 /** Why the momentum leader is ahead, in one sentence (scorebug). leaderId is null when the estimate is even. */
 export function explainMomentum(
     scene: PixiScene | null,
@@ -212,7 +227,7 @@ export function explainMomentum(
 ): {
     leaderId: string | null;
     text: string;
-    reasons: Array<{ kind: 'lethal' | 'lowLife' | 'board' | 'plan' | 'cards' | 'life'; text: string }>;
+    reasons: Array<{ kind: 'lethal' | 'planCut' | 'lowLife' | 'board' | 'cards' | 'plan' | 'life'; text: string }>;
     factors: BroadcastMomentum['factors'];
 };
 
@@ -232,12 +247,22 @@ export interface BroadcastHighlight {
     momentumAfter: Record<string, number>;
 }
 
+export interface BroadcastMomentumMarker {
+    frame: number;
+    kind: BroadcastHighlightKind;
+    label: string;
+    playerId: string | null;
+    score: number;
+}
+
 export interface BroadcastAnalysis {
     highlights: BroadcastHighlight[];
     coldOpenFrame: number | null;
     deadSpans: Array<{ from: number; to: number }>;
     cardOfTheMatch: { name: string; playerId: string; reason: string; frame: number; imageUrl: string } | null;
     momentum: Array<{ frame: number; byPlayer: Record<string, number> }>;
+    /** At most 3 outro chart markers, a tenth of the game apart, in frame order. */
+    markers: BroadcastMomentumMarker[];
 }
 
 export interface BroadcastSettings {
@@ -265,6 +290,8 @@ export interface BroadcastSettings {
     stingerSpacingMs: number;
     stingerThreshold: number;
     timelapseRate: number;
+    /** Rate of frames neither quiet nor near a highlight (1; Short 2). */
+    activeRate: number;
     coldOpenThreshold: number;
 }
 
@@ -278,9 +305,9 @@ export function resolveBroadcastSettings(input?: BroadcastSettingsInput): Broadc
 export function analyzeGame(scenes: PixiScene[], context?: BroadcastMatchContext, settings?: BroadcastSettingsInput): BroadcastAnalysis;
 
 export type BroadcastCue =
-    | { kind: 'coldOpen'; frame: number; text: string; tag: string; cardName: string; playerId: string | null; durationMs: number }
+    | { kind: 'coldOpen'; frame: number; text: string; tag: string; reason: BroadcastHighlightKind; cardName: string; playerId: string | null; durationMs: number }
     | { kind: 'intro' }
-    | { kind: 'outro'; summary: { winnerId: string | null; winnerName: string | null; turn: number; text: string; cardOfTheMatch: BroadcastAnalysis['cardOfTheMatch']; momentum: BroadcastAnalysis['momentum'] } }
+    | { kind: 'outro'; summary: { winnerId: string | null; winnerName: string | null; turn: number; text: string; cardOfTheMatch: BroadcastAnalysis['cardOfTheMatch']; momentum: BroadcastAnalysis['momentum']; markers: BroadcastMomentumMarker[] } }
     | { kind: 'lowerThird'; tag: string; text: string; playerId: string | null; durationMs: number }
     | { kind: 'stinger'; text: string; tone: 'cut' | 'key' | 'lethal'; durationMs: number }
     | { kind: 'caster'; role: 'playByPlay' | 'color'; text: string }
@@ -303,7 +330,8 @@ export interface BroadcastDirector {
     cuesAt(frameIndex: number): BroadcastCue[];
     playbackRateAt(frameIndex: number): number;
     narrationAt(frameIndex: number): BroadcastNarrationEntry[];
-    momentumAt(frameIndex: number): { byPlayer: Record<string, number>; source: 'estimate'; leaderId: string | null; text: string } | null;
+    /** Win-bar shares (1 / 0 when `final`) and the scorebug sentence ('' when no visible reason). */
+    momentumAt(frameIndex: number): { byPlayer: Record<string, number>; final: boolean; source: 'estimate'; leaderId: string | null; text: string } | null;
     analysis(): BroadcastAnalysis;
 }
 

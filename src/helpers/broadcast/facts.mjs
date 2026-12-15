@@ -26,6 +26,21 @@ export function isEliminated(player) {
 
 export const alivePlayers = scene => players(scene).filter(player => !isEliminated(player));
 
+/**
+ * Whether the game is over, and who won: the host's `outcome` first; else,
+ * at a table of two or more, one player left standing (the others lost or
+ * are at 0 life). `winnerId` is null for a draw (nobody left).
+ */
+export function gameOverState(scene) {
+    if (scene?.outcome) return { final: true, winnerId: scene.outcome.winnerId ?? null };
+    const list = players(scene);
+    if (list.length < 2) return { final: false, winnerId: null };
+    const alive = list.filter(player => !isEliminated(player));
+    if (alive.length === 1) return { final: true, winnerId: alive[0].id };
+    if (alive.length === 0) return { final: true, winnerId: null };
+    return { final: false, winnerId: null };
+}
+
 export function typeLine(card) {
     return String(card?.typeLine || card?.raw?.typeLine || '');
 }

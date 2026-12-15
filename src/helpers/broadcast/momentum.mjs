@@ -1,4 +1,5 @@
-import { deckLabel, planProgress, planShare } from './context.mjs';
+import { deckLabel, deckOf, planProgress, planShare, readyContext } from './context.mjs';
+import { pixiMainPlan, pixiPlanProgress } from './planProgress.mjs';
 import {
     alivePlayers,
     battlefield,
@@ -6,6 +7,7 @@ import {
     broadcastLabels,
     cardStats,
     creatures,
+    gameOverState,
     handCount,
     isCreature,
     isEliminated,
@@ -81,13 +83,14 @@ function normalize(scores) {
 /**
  * Momentum per player in [0, 1], summing to 1. Eliminated players get 0; a
  * finished game gives everything to the winner (a draw splits it among the
- * players still in).
+ * players still in). The game is over at the host's outcome, or when one
+ * player is left standing.
  */
 export function estimateMomentum(scene, context = null) {
     const list = players(scene);
     const factors = {};
     const scores = {};
-    const winnerId = scene?.outcome?.winnerId ?? null;
+    const over = gameOverState(scene);
     for (const player of list) {
         if (isEliminated(player)) {
             scores[player.id] = 0;
@@ -97,9 +100,9 @@ export function estimateMomentum(scene, context = null) {
         factors[player.id] = result.factors;
         scores[player.id] = result.score;
     }
-    if (scene?.outcome) {
+    if (over.final) {
         for (const player of list) {
-            scores[player.id] = winnerId ? Number(player.id === winnerId) : Number(!isEliminated(player));
+            scores[player.id] = over.winnerId ? Number(player.id === over.winnerId) : Number(!isEliminated(player));
         }
     }
     return { byPlayer: normalize(scores), factors, source: 'estimate' };
@@ -118,18 +121,35 @@ export function smoothMomentum(previous, next, alpha = 0.5) {
     return normalize(blended);
 }
 
+/** Longest scorebug sentence (critique 2): shorten the reasons, never ellipsis. */
+export const MOMENTUM_TEXT_MAX = 60;
+
 /**
  * One sentence on why the leader of the momentum estimate is ahead, for the
- * scorebug ("Boros mène : 4 créatures contre 1, Esper à 7"). The leader is
- * compared with the next best player; the two strongest visible reasons are
- * named (lethal next turn, the other at low life, board, plan, cards, life).
- * A near-even estimate (leader under its fair share + 5 points) has no leader.
+ * scorebug ("Esper devant : létal au prochain tour, Boros à 6 PV"). The leader
+ * is compared with the next best player, and only reasons where the leader
+ * is actually ahead are named, by priority: lethal next turn, the other's
+ * main plan cut, the other at low life, more creatures, more cards in hand,
+ * plan progress, more life. At most two reasons and MOMENTUM_TEXT_MAX
+ * characters. An even estimate (leader under its fair share + 5 points) has
+ * no leader; a finished game names its winner.
  */
 export function explainMomentum(scene, context = null, { labels } = {}) {
     const text = broadcastLabels(labels);
     const estimate = estimateMomentum(scene, context);
+    const over = gameOverState(scene);
     const ranked = Object.entries(estimate.byPlayer).sort((left, right) => right[1] - left[1]);
     const fair = ranked.length ? 1 / ranked.length : 1;
+    if (over.final) {
+        return {
+            factors: estimate.factors,
+            leaderId: over.winnerId,
+            reasons: [],
+            text: over.winnerId
+                ? fitText(text.format(text.explainWon, { deck: deckLabel(context, scene, over.winnerId) }), text.explainEven)
+                : text.drawGame,
+        };
+    }
     if (ranked.length < 2 || ranked[0][1] < fair + 0.05) {
         return { factors: estimate.factors, leaderId: null, reasons: [], text: text.explainEven };
     }
@@ -139,48 +159,59 @@ export function explainMomentum(scene, context = null, { labels } = {}) {
     const other = playerById(scene, otherId);
     const lead = estimate.factors[leaderId] ?? {};
     const trail = estimate.factors[otherId] ?? {};
+    const otherDeck = deckLabel(context, scene, otherId);
     const reasons = [];
     const otherLife = Math.max(0, Number(other?.life) || 0);
-    if (otherLife > 0 && boardPower(leader) >= otherLife) {
-        reasons.push({ kind: 'lethal', text: text.reasonLethal, weight: 3 });
+    if (otherLife > 0 && boardPower(leader) >= otherLife) reasons.push({ kind: 'lethal', text: text.reasonLethal });
+    const otherPlan = pixiMainPlan(deckOf(context, otherId)?.plans ?? []);
+    if (otherPlan && pixiPlanProgress(otherPlan, scene, otherId, readyContext(context))?.state === 'cut') {
+        reasons.push({ kind: 'planCut', text: text.format(text.reasonPlanCut, { deck: otherDeck }) });
     }
     if (otherLife > 0 && otherLife <= 7 && lead.life > otherLife) {
-        reasons.push({ kind: 'lowLife', text: text.format(text.reasonLowLife, { life: otherLife, player: deckLabel(context, scene, otherId) }), weight: 2.5 });
+        reasons.push({ kind: 'lowLife', text: text.format(text.reasonLowLife, { life: otherLife, player: otherDeck }) });
     }
     const ownCreatures = creatures(leader).length;
     const otherCreatures = creatures(other).length;
-    const powerGap = boardPower(leader) - boardPower(other);
-    if (ownCreatures > otherCreatures || powerGap >= 3) {
-        reasons.push({
-            kind: 'board',
-            text: text.format(text.reasonBoard, { count: ownCreatures, other: otherCreatures }),
-            weight: 1 + Math.max(0, powerGap) / 5,
-        });
+    if (ownCreatures > otherCreatures) {
+        reasons.push({ kind: 'board', text: text.format(text.reasonBoard, { count: ownCreatures, other: otherCreatures }) });
+    }
+    if ((lead.hand ?? 0) > (trail.hand ?? 0) + 1) {
+        reasons.push({ kind: 'cards', text: text.format(text.reasonCards, { count: lead.hand, other: trail.hand }) });
     }
     const plan = planProgress(context, scene, leaderId)
-        .filter(entry => entry.total && entry.found)
+        .filter(entry => entry.total && entry.found / entry.total >= 0.5)
         .sort((left, right) => planShare(right.plan) * right.found / right.total - planShare(left.plan) * left.found / left.total)[0];
-    if (plan && plan.found / plan.total >= 0.5) {
-        reasons.push({
-            kind: 'plan',
-            text: text.format(text.reasonPlan, { found: plan.found, plan: plan.plan.label ?? '', total: plan.total }),
-            weight: 1.2 + planShare(plan.plan),
-        });
+    if (plan) reasons.push({ kind: 'plan', text: text.format(text.reasonPlan, { found: plan.found, total: plan.total }) });
+    if ((lead.life ?? 0) > (trail.life ?? 0) && !reasons.some(reason => reason.kind === 'lowLife')) {
+        reasons.push({ kind: 'life', text: text.format(text.reasonLife, { life: lead.life, other: trail.life }) });
     }
-    if ((lead.hand ?? 0) - (trail.hand ?? 0) >= 2) {
-        reasons.push({ kind: 'cards', text: text.format(text.reasonCards, { count: lead.hand, other: trail.hand }), weight: 0.8 });
-    }
-    if ((lead.life ?? 0) - (trail.life ?? 0) >= 6 && !reasons.some(reason => reason.kind === 'lowLife')) {
-        reasons.push({ kind: 'life', text: text.format(text.reasonLife, { life: lead.life, other: trail.life }), weight: 0.7 });
-    }
-    const top = reasons.sort((left, right) => right.weight - left.weight).slice(0, 2);
     const deck = deckLabel(context, scene, leaderId);
-    return {
-        factors: estimate.factors,
-        leaderId,
-        reasons: top.map(({ kind, text: reason }) => ({ kind, text: reason })),
-        text: top.length
-            ? text.format(text.explainLead, { deck, reasons: top.map(reason => reason.text).join(', ') })
-            : text.format(text.explainLeadPlain, { deck }),
-    };
+    const plain = text.format(text.explainLeadPlain, { deck });
+    // Two reasons if they fit, else one, else the plain sentence.
+    for (const count of [2, 1]) {
+        const top = reasons.slice(0, count);
+        if (top.length < count) continue;
+        const sentence = text.format(text.explainLead, { deck, reasons: top.map(reason => reason.text).join(', ') });
+        if (sentence.length <= MOMENTUM_TEXT_MAX) {
+            return { factors: estimate.factors, leaderId, reasons: top.map(({ kind, text: reason }) => ({ kind, text: reason })), text: sentence };
+        }
+    }
+    // A lead with no reason a viewer can see: no sentence rather than a tie.
+    return { factors: estimate.factors, leaderId, reasons: [], text: reasons.length ? fitText(plain, '') : '' };
+}
+
+function fitText(sentence, fallback) {
+    return sentence.length <= MOMENTUM_TEXT_MAX ? sentence : fallback;
+}
+
+/**
+ * What the table's win bar shows: the momentum shares (the director's
+ * smoothed ones when given), forced to 100 / 0 once the game is over (the
+ * host's outcome, or one player left: the others lost or are at 0 life).
+ * `final` says the bar is a result, not an estimate.
+ */
+export function broadcastWinBar(scene, context = null, byPlayer = null) {
+    const over = gameOverState(scene);
+    const shares = over.final || !byPlayer ? estimateMomentum(scene, context).byPlayer : { ...byPlayer };
+    return { byPlayer: shares, final: over.final, source: 'estimate', winnerId: over.winnerId };
 }

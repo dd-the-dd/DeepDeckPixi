@@ -5,6 +5,7 @@ import {
     alivePlayers,
     broadcastLabels,
     clamp01,
+    gameOverState,
     nameKey,
     percent,
     playerName,
@@ -28,7 +29,7 @@ const TOPDECK_GAIN = 0.1;
  * it to the climax; a finished game resolves to 0.
  */
 export function tensionLevel(scene, context, { lethal = false } = {}) {
-    if (scene?.outcome) return 0;
+    if (gameOverState(scene).final) return 0;
     const alive = alivePlayers(scene);
     const proximity = alive.reduce((best, player) => {
         const life = Math.max(1, Number(player.life) || 0);
@@ -67,7 +68,8 @@ export function createGameAnalyzer(context = null, settings = {}) {
         const raw = estimateMomentum(scene, context).byPlayer;
         const before = frames.at(-1)?.rawMomentum ?? raw;
         const smoothedBefore = smoothed;
-        smoothed = scene?.outcome ? { ...raw } : smoothMomentum(smoothed, raw, MOMENTUM_SMOOTHING);
+        const final = gameOverState(scene).final;
+        smoothed = final ? { ...raw } : smoothMomentum(smoothed, raw, MOMENTUM_SMOOTHING);
         const events = previous ? transitionEvents(previous, scene) : [];
         const turnChanged = !previous || turnNumber(scene) !== turnNumber(previous);
         if (turnChanged) {
@@ -90,6 +92,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
         const record = {
             activePlayerId: activePlayerId(scene),
             events,
+            final,
             frame: index,
             highlights,
             momentum: smoothed,
@@ -149,7 +152,7 @@ export function createGameAnalyzer(context = null, settings = {}) {
         for (const [id, value] of Object.entries(smoothed)) {
             if (value === 0) continue;
             if (value < 0.6 * fair) lowSeen.add(id);
-            if (!lowSeen.has(id) || cameBack.has(id) || value <= fair || scene.outcome) continue;
+            if (!lowSeen.has(id) || cameBack.has(id) || value <= fair || gameOverState(scene).final) continue;
             cameBack.add(id);
             const from = Math.min(...[smoothedBefore?.[id] ?? value, 0.6 * fair]);
             highlights.push({
@@ -190,19 +193,59 @@ export function deadSpans(frames, minFrames = 3) {
     return spans;
 }
 
-/** The decisive moment: the best-scoring highlight that is not the end itself. */
-export function coldOpenHighlight(highlights, threshold = 0.5) {
-    return highlights
-        .filter(item => item.kind !== 'gameWon' && item.score >= threshold)
-        .reduce((best, item) => (!best || item.score > best.score ? item : best), null);
+/** Highlight kinds strong enough to open a video on (critique 2). */
+export const COLD_OPEN_KINDS = Object.freeze(['lethalOnBoard', 'lineCut', 'elimination', 'gameWon']);
+/** The cold open must come from the last part of the game: frame >= this share of it. */
+export const COLD_OPEN_FROM = 0.6;
+
+/**
+ * The decisive moment, or null (then the video starts with the intro): a
+ * lethal attack, a line cut, an elimination or the win, scoring at least
+ * `threshold`, in the last 40 % of the `frameCount` frames. The win itself
+ * is only the fallback when nothing else qualifies.
+ */
+export function coldOpenHighlight(highlights, { frameCount, threshold = 0.6 } = {}) {
+    const count = Number.isFinite(frameCount) ? frameCount : highlights.reduce((max, item) => Math.max(max, item.frame + 1), 0);
+    const from = COLD_OPEN_FROM * Math.max(0, count - 1);
+    const eligible = highlights.filter(item => COLD_OPEN_KINDS.includes(item.kind) && item.score >= threshold && item.frame >= from);
+    const best = list => list.reduce((top, item) => (!top || item.score > top.score ? item : top), null);
+    return best(eligible.filter(item => item.kind !== 'gameWon')) ?? best(eligible);
 }
+
+/**
+ * Up to `max` momentum-chart markers for the outro: the best-scoring
+ * highlights, at least a tenth of the game apart so their labels never
+ * overlap, in frame order. The label is the card, else the highlight's tag.
+ */
+export function momentumMarkers(highlights, frameCount, { labels, max = 3 } = {}) {
+    const text = broadcastLabels(labels);
+    const gap = Math.max(2, Math.round(Math.max(0, frameCount) * 0.1));
+    const chosen = [];
+    for (const item of [...highlights].sort((left, right) => right.score - left.score || left.frame - right.frame)) {
+        if (chosen.length >= max) break;
+        if (chosen.some(other => Math.abs(other.frame - item.frame) < gap)) continue;
+        chosen.push(item);
+    }
+    return chosen.sort((left, right) => left.frame - right.frame).map(item => ({
+        frame: item.frame,
+        kind: item.kind,
+        label: item.cardName || text[TAG_KEYS[item.kind]] || '',
+        playerId: item.playerId ?? null,
+        score: item.score,
+    }));
+}
+
+const TAG_KEYS = Object.freeze({
+    bigBlock: 'tagBigBlock', comeback: 'tagComeback', elimination: 'tagElimination', gameWon: 'tagGameWon', keyCard: 'tagKeyCard',
+    lethalOnBoard: 'tagLethalOnBoard', lifeSwing: 'tagLifeSwing', lineCut: 'tagLineCut', topdeck: 'tagTopdeck',
+});
 
 export function cardOfTheMatch(frames, highlights, context, labels) {
     const last = frames.at(-1);
     if (!last) return null;
     const text = broadcastLabels(labels);
     const scene = last.scene;
-    const winnerId = scene?.outcome?.winnerId ??
+    const winnerId = gameOverState(scene).winnerId ??
         Object.entries(last.momentum).reduce((best, entry) => (!best || entry[1] > best[1] ? entry : best), null)?.[0] ?? null;
     const candidates = highlights.filter(item => item.cardName && item.playerId === winnerId);
     if (!candidates.length) return null;
@@ -238,7 +281,7 @@ export function analyzeGame(scenes = [], context = null, settings = {}) {
 export function summarizeFrames(frames, context, settings, labels) {
     const resolved = resolveBroadcastSettings(settings);
     const highlights = frames.flatMap(frame => frame.highlights);
-    const cold = coldOpenHighlight(highlights, resolved.coldOpenThreshold);
+    const cold = coldOpenHighlight(highlights, { frameCount: frames.length, threshold: resolved.coldOpenThreshold });
     return {
         cardOfTheMatch: cardOfTheMatch(frames, highlights, context, labels),
         coldOpenFrame: cold ? cold.frame : null,
@@ -257,6 +300,7 @@ export function summarizeFrames(frames, context, settings, labels) {
             ...(item.targetPlayerId ? { targetPlayerId: item.targetPlayerId } : {}),
             text: item.text,
         })),
+        markers: momentumMarkers(highlights, frames.length, { labels }),
         momentum: frames.map(frame => ({ byPlayer: frame.momentum, frame: frame.frame })),
     };
 }
