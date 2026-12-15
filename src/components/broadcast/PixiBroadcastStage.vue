@@ -57,7 +57,7 @@ import PixiGame from '../PixiGamePrototype.vue';
 import BroadcastLayer from './BroadcastLayer.vue';
 import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
 import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
-import { pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
+import { pixiSeatColors, pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
 
 defineOptions({ inheritAttrs: false });
 
@@ -151,9 +151,20 @@ const displayScene = computed(() => {
     return liveScenes.value[displayFrame.value] ?? props.scene ?? null;
 });
 
-const overlayPlayers = computed(() => (displayScene.value?.players ?? []).map(player => ({
-    color: player.color, id: player.id, life: player.life, name: player.name,
-})));
+/** Overlay players, with the table's own seat colours (seat a = the local
+ *  player, else the first), so a deck keeps one colour on the table and in
+ *  every overlay. */
+const overlayPlayers = computed(() => {
+    const players = displayScene.value?.players ?? [];
+    const seats = pixiSeatColors(players);
+    return players.map(player => ({
+        color: player.color ?? seats.get(player.id)?.color,
+        glyph: seats.get(player.id)?.glyph,
+        id: player.id,
+        life: player.life,
+        name: player.name,
+    }));
+});
 
 const scorebug = computed(() => {
     if (!director.value || displayFrame.value > director.value.readyFrame()) return '';
