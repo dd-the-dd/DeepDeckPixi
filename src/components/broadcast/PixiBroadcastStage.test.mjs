@@ -172,6 +172,18 @@ describe('PixiBroadcastStage', () => {
         expect(options.extraFrames.length).toBeGreaterThan(0);
     });
 
+    test('while the intro is on screen the table bar shows the opening odds the intro quotes', async () => {
+        const all = scenes();
+        const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
+        await nextTick();
+        await wrapper.setProps({ frameIndex: 1 });
+        const layer = wrapper.findComponent(BroadcastLayerStub);
+        const opening = wrapper.vm.director.momentumAt(0);
+        const seatA = all[1].players.find(player => player.local) ?? all[1].players[0];
+        expect(layer.props('cues').some(cue => cue.kind === 'intro' || cue.kind === 'coldOpen')).toBe(true);
+        expect(wrapper.findComponent(PixiGameStub).props('scene').evaluation).toBe(opening.byPlayer[seatA.id]);
+    });
+
     test('cues expire after their duration', async () => {
         const all = scenes();
         const wrapper = mountStage({ frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast' });
