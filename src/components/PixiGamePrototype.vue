@@ -413,7 +413,7 @@
             <span class="pixi-sb-lifebar"><i :style="{ width: `${Math.round(side.lifeRatio * 100)}%` }" /></span>
           </span>
           <span class="pixi-sb-life" :class="{ hit: lifeHits[side.key]?.delta < 0, heal: lifeHits[side.key]?.delta > 0 }">
-            {{ side.life }}
+            <span class="pixi-sb-life-value">{{ side.life }}</span>
             <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
           </span>
         </div>
@@ -1079,7 +1079,7 @@ import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
 import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
-import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
+import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
@@ -3542,15 +3542,11 @@ function spectatorLinesReserve(height) {
     const line = Math.max(15, 1.67 * cq) * 1.3 + cq;
     return slots * line + (slots - 1) * 0.4 * cq + 1.2 * cq;
 }
-// Beginner coach: one sentence (90 characters at most) on the newest event.
-const COACH_MAX = 90;
+// Beginner coach: the rule for the object on top of the current stack;
+// nothing once the stack is empty (never the last log event's rule).
 const coachLine = computed(() => {
     if (props.directed || viewMode.value !== 'spectator' || storyLevel.value !== 'beginner') return '';
-    // Only a rule explanation (a spell or ability on the stack), never a life count.
-    const text = String(storyEntries.value[0]?.concept ?? '').trim();
-    if (text.length <= COACH_MAX) return text;
-    const cut = text.slice(0, COACH_MAX - 1);
-    return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), COACH_MAX - 20)).replace(/[\s,;:]+$/u, '')}…`;
+    return pixiCoachLine(activeScene.value.stack ?? [], labels.value.story);
 });
 function turnTag(player) {
     if (player.local && viewMode.value === 'player') return labels.value.yourTurn;
@@ -5335,6 +5331,7 @@ button {
     transition: color .3s;
 }
 
+.pixi-sb-life-value { font-variant-numeric: tabular-nums; }
 .pixi-sb-life.hit { color: #ff6b55; }
 .pixi-sb-life.heal { color: #8fe39a; }
 
@@ -6594,8 +6591,8 @@ button {
 
 /* Portrait (9:16) spectator table for Shorts, on the bands of
    pixiPortraitLayout (1080x1920 frame: 1cqh = 19.2 px, 1cqw = 10.8 px).
-   0-150 scorebug, 150-700 opponent board, 700-1160 focus card and the
-   broadcast lower third, 1160-1520 our board, 1520-1920 left to the
+   0-150 scorebug, 150-640 opponent board, 640-950 focus card, 950-1270
+   our board, 1270-1520 the broadcast lower third, 1520-1920 left to the
    Shorts interface. No text in the right 180 px (16.67cqw). */
 .pixi-portrait .pixi-game-corner,
 .pixi-portrait .pixi-turn-track,
@@ -6640,16 +6637,34 @@ button {
 .pixi-portrait .pixi-sb-mid { justify-content: flex-start; padding-top: 1.2cqh; }
 .pixi-portrait .pixi-sb-turn { font-size: 1.05cqh; }
 .pixi-portrait .pixi-sb-phase { font-size: 1.25cqh; }
+/* The life change has its own slot right of a fixed-width number, so
+   "−7" never prints over "7"; the big life-drop orb would cover the
+   scorebug, so the scorebug carries the change alone. */
+.pixi-portrait .pixi-sb-life { display: inline-flex; align-items: flex-start; justify-content: center; }
+.pixi-portrait .pixi-sb-life-value { min-width: 2ch; }
+.pixi-portrait .pixi-sb-float {
+    position: static;
+    margin-left: .75cqw;
+    font-size: .5em;
+    line-height: 1;
+    animation: pixi-sb-delta 1.6s ease-out forwards;
+}
+.pixi-portrait .pixi-life-drop { display: none; }
+@keyframes pixi-sb-delta {
+    0% { opacity: 0; }
+    15%, 75% { opacity: 1; }
+    100% { opacity: 0; }
+}
 /* The win bar, 12 px, between the two lives. */
 .pixi-portrait .pixi-evaluation-bar { height: .625cqh; border-radius: .3125cqh; }
 
-/* The focus card: 420 px tall at the left of the focus band. */
+/* The focus card: 290 px tall at the left of the focus band (y 650). */
 .pixi-portrait .pixi-stack-showcase,
 .pixi-portrait .pixi-cast-rail {
-    top: 37.5cqh;
+    top: 33.85cqh;
     right: auto;
     left: 4.444cqw;
-    width: 15.66cqh;
+    width: 10.81cqh;
 }
 .pixi-portrait .pixi-cast-rail {
     grid-template-columns: 1fr;
@@ -6670,7 +6685,7 @@ button {
 
 /* Board names stay left; a grid table shows each life on its tag. */
 .pixi-portrait .pixi-board-tag { max-width: 38cqw; font-size: 1.15cqh; opacity: 1; }
-.pixi-portrait .pixi-board-tag-local { transform: translate(0, 12%); }
+.pixi-portrait .pixi-board-tag-local { transform: translate(0, -110%); }
 .pixi-board-tag-life { margin-left: .6cqh; color: var(--ink); font-size: 1.4cqh; font-weight: 900; }
 
 /* The watch dock stays usable but out of the recorded frame. */

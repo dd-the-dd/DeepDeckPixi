@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pixiAppendStory, pixiStoryEntriesFromEvents, pixiStoryLevel } from './PixiStoryRail.mjs';
+import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from './PixiStoryRail.mjs';
 import { pixiSpectatorEvents } from './PixiTableModes.mjs';
 import { resolvePixiLabels } from './PixiLabels.mjs';
 
@@ -62,5 +62,24 @@ describe('story rail entries', () => {
         expect(pixiStoryLevel('expert')).toBe('expert');
         expect(pixiStoryLevel('pro')).toBe('beginner');
         expect(pixiStoryLevel('', 'expert')).toBe('expert');
+    });
+});
+
+describe('pixiCoachLine', () => {
+    test('an empty stack gives no coach line', () => {
+        expect(pixiCoachLine([])).toBe('');
+        expect(pixiCoachLine(undefined)).toBe('');
+    });
+
+    test('the top object (last) picks the spell or ability rule', () => {
+        expect(pixiCoachLine([{ type: 'spell' }])).toMatch(/^The spell waits on the stack/u);
+        expect(pixiCoachLine([{ type: 'spell' }, { type: 'triggeredAbility' }])).toMatch(/^An ability waits/u);
+        expect(pixiCoachLine([{ type: 'INSTANT' }], { spellDetail: 'Sort sur la pile.' })).toBe('Sort sur la pile.');
+    });
+
+    test('a long rule is cut at a word, 90 characters at most', () => {
+        const line = pixiCoachLine([{ type: 'spell' }], { spellDetail: 'word '.repeat(40) });
+        expect(line.length).toBeLessThanOrEqual(90);
+        expect(line.endsWith('…')).toBe(true);
     });
 });

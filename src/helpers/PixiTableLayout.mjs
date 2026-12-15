@@ -304,14 +304,16 @@ export const PIXI_PORTRAIT_FRAME = Object.freeze({ height: 1920, width: 1080 });
 /**
  * Horizontal bands of the portrait table, in frame pixels from the top:
  * one scorebug row, the opponent's board, the focus band (stack or featured
- * card, and the broadcast lower third), our board, then the bottom of the
- * frame left empty for the Shorts interface.
+ * card), our board, the broadcast lower third (BroadcastLayer's portrait
+ * `bottom: 420px`), then the bottom of the frame left empty for the Shorts
+ * interface. No overlay sits on a board.
  */
 export const PIXI_PORTRAIT_BANDS = Object.freeze({
     scorebug: Object.freeze({ y0: 0, y1: 150 }),
-    opponent: Object.freeze({ y0: 150, y1: 700 }),
-    focus: Object.freeze({ y0: 700, y1: 1160 }),
-    local: Object.freeze({ y0: 1160, y1: 1520 }),
+    opponent: Object.freeze({ y0: 150, y1: 640 }),
+    focus: Object.freeze({ y0: 640, y1: 950 }),
+    local: Object.freeze({ y0: 950, y1: 1270 }),
+    lowerThird: Object.freeze({ y0: 1270, y1: 1520 }),
     shortsUi: Object.freeze({ y0: 1520, y1: 1920 }),
 });
 
@@ -332,8 +334,8 @@ export function pixiPortraitTable({ width = 0, height = 0, format = null } = {})
  * PIXI_PORTRAIT_BANDS, flat boards (no tilt) so creatures keep at least
  * 200 px of height on a 1080x1920 frame, lands in one overlapped row, no
  * hands. Three or four players: a 2x2 grid between the scorebug and the
- * Shorts zone, boards against the outer edges, smaller cards, the middle
- * left to the focus card.
+ * lower-third band, boards against the outer edges, smaller cards, the
+ * middle left to the focus card.
  *
  * Everything scales with the frame (x by width / 1080, y by height / 1920).
  * `players` are `{ id, local }` in turn order: grid seats follow it,
@@ -372,7 +374,7 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
     };
     // Hands are hidden in portrait; the geometry only keeps the views parked.
     const hand = y => ({ align: 'left', bottom: y, cardWidth: 40 * s, step: 10 * s, x: left });
-    const focusCardHeight = 420 * s;
+    const focusCardHeight = 290 * s;
     const focusCardWidth = focusCardHeight / CARD_RATIO;
     const focus = {
         card: { height: focusCardHeight, width: focusCardWidth, x: left, y: bands.focus.y0 + (bands.focus.y1 - bands.focus.y0 - focusCardHeight) / 2 },
@@ -381,8 +383,9 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         y0: bands.focus.y0,
         y1: bands.focus.y1,
     };
-    // The lower third sits in the focus band, beside the focus card.
-    const lowerThird = { bottom: bands.focus.y1 - 10 * sy, x0: left + focusCardWidth + 24 * sx, x1: right };
+    // The lower third has its own band under our board, its bottom 420 px
+    // above the frame's bottom edge (over the Shorts interface).
+    const lowerThird = { bottom: height - 420 * sy, x0: left, x1: right, y0: bands.lowerThird.y0 };
     const middleY = (bands.focus.y0 + bands.focus.y1) / 2;
     const common = {
         bands,
@@ -396,26 +399,28 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
     };
     if (playerCount <= 2) {
         const opponentBoard = flat({
-            creatureHeight: 250 * s,
+            creatureHeight: 230 * s,
             creatureMinHeight: 200 * s,
-            gap: 20 * s,
-            landHeight: 150 * s,
+            gap: 16 * s,
+            landHeight: 130 * s,
             side: 'opponent',
             x0: left,
             x1: right,
-            // Creatures meet the focus band; the name tag goes above the lands.
-            y0: bands.opponent.y1 - 12 * sy - (250 + 20 + 150) * s,
+            // Creatures meet the focus band; the name tag goes above the lands,
+            // under the stage's lead line.
+            y0: bands.opponent.y1 - 10 * sy - (230 + 16 + 130) * s,
         });
-        // Our name tag hangs under the lands: it must stay above the Shorts zone.
+        // Our name tag sits inside the board's lower-left corner (CSS), so
+        // the lower-third band under the lands stays free.
         const localBoard = flat({
             creatureHeight: 210 * s,
             creatureMinHeight: 200 * s,
             gap: 10 * s,
-            landHeight: 90 * s,
+            landHeight: 80 * s,
             side: 'local',
             x0: left,
             x1: right,
-            y0: bands.local.y0 + 2 * sy,
+            y0: bands.local.y0 + 4 * sy,
         });
         const scoreTop = 18 * sy;
         const scoreHeight = 112 * sy;
@@ -444,7 +449,7 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
     // Three or four players: two rows of two (three: one wide bottom seat).
     const gutter = 16 * s;
     const top = bands.opponent.y0;
-    const bottom = bands.local.y1;
+    const bottom = bands.lowerThird.y0;
     const midY = (top + bottom) / 2;
     const midX = (left + right) / 2;
     const slots = playerCount >= 4 ? ['tl', 'tr', 'br', 'bl'] : ['tl', 'tr', 'b'];
@@ -464,7 +469,7 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         const upper = slot.startsWith('t');
         // Boards against the outer edges (room for the name tag): the middle
         // stays clear for the focus card.
-        const y0 = upper ? cell.y0 + 40 * sy : cell.y1 - 40 * sy - depth;
+        const y0 = upper ? cell.y0 + 40 * sy : cell.y1 - 16 * sy - depth;
         const board = flat({
             creatureHeight,
             creatureMinHeight: creatureHeight * 0.8,

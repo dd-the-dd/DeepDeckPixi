@@ -175,3 +175,10 @@
         transition-property: opacity !important;
     }
 }
+
+/* While a stinger plays, the stage's lead line under the scorebug steps
+   aside: the stamp sits over it and would clip it mid-sentence. */
+.pixi-broadcast-stage:has(.bc-layer.has-stinger) .pixi-broadcast-stage__scorebug {
+    opacity: 0;
+    transition: opacity 150ms ease-in;
+}
