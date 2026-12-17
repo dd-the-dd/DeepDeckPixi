@@ -1,9 +1,11 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
     PIXI_SANDBOX_MAX_ACTIONS,
     pixiSandboxBar,
     pixiSandboxCardMenu,
+    PIXI_SANDBOX_DOUBLE_TAP_MS,
     pixiSandboxMenuPosition,
+    pixiSandboxTapper,
 } from './PixiSandbox.mjs';
 
 describe('sandbox table', () => {
@@ -41,5 +43,32 @@ describe('sandbox table', () => {
         expect(pixiSandboxMenuPosition({ x: 100, y: 120 }, table, { width: 200, height: 240 })).toEqual({ left: 100, top: 120 });
         expect(pixiSandboxMenuPosition({ x: 990, y: 590 }, table, { width: 200, height: 240 })).toEqual({ left: 792, top: 352 });
         expect(pixiSandboxMenuPosition(null, table, { width: 200, height: 240 })).toEqual({ left: 500, top: 300 });
+    });
+
+    test('a single tap waits out the double-tap window, so its menu never covers the second tap', () => {
+        vi.useFakeTimers();
+        try {
+            const taps = pixiSandboxTapper();
+            const single = vi.fn();
+            const double = vi.fn();
+            taps.tap(single, double);
+            vi.advanceTimersByTime(PIXI_SANDBOX_DOUBLE_TAP_MS - 1);
+            expect(single).not.toHaveBeenCalled();
+            taps.tap(single, double);
+            expect(double).toHaveBeenCalledTimes(1);
+            vi.advanceTimersByTime(PIXI_SANDBOX_DOUBLE_TAP_MS * 2);
+            expect(single).not.toHaveBeenCalled();
+
+            taps.tap(single, double);
+            vi.advanceTimersByTime(PIXI_SANDBOX_DOUBLE_TAP_MS);
+            expect(single).toHaveBeenCalledTimes(1);
+            taps.tap(single, double);
+            taps.cancel();
+            vi.advanceTimersByTime(PIXI_SANDBOX_DOUBLE_TAP_MS);
+            expect(single).toHaveBeenCalledTimes(1);
+            expect(double).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

@@ -59,3 +59,32 @@ export function pixiSandboxMenuPosition(point, table, menu = { height: 240, widt
         top: Math.round(Math.max(8, Math.min(y, height - menu.height - 8))),
     };
 }
+
+/** Two taps closer than this are a double-click. */
+export const PIXI_SANDBOX_DOUBLE_TAP_MS = 320;
+
+/**
+ * Tells a card's single tap from its double tap. The single tap's action (the card menu)
+ * waits out the double-tap window, so a menu never opens under the second tap.
+ */
+export function pixiSandboxTapper(delay = PIXI_SANDBOX_DOUBLE_TAP_MS, timers = globalThis) {
+    let pending = null;
+    return {
+        tap(onSingle, onDouble) {
+            if (pending) {
+                timers.clearTimeout(pending);
+                pending = null;
+                onDouble();
+                return;
+            }
+            pending = timers.setTimeout(() => {
+                pending = null;
+                onSingle();
+            }, delay);
+        },
+        cancel() {
+            if (pending) timers.clearTimeout(pending);
+            pending = null;
+        },
+    };
+}

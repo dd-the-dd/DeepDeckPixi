@@ -1141,7 +1141,7 @@ import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planP
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
-import { pixiSandboxBar, pixiSandboxCardMenu, pixiSandboxMenuPosition } from '../helpers/PixiSandbox.mjs';
+import { pixiSandboxBar, pixiSandboxCardMenu, pixiSandboxMenuPosition, pixiSandboxTapper } from '../helpers/PixiSandbox.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
@@ -2328,7 +2328,7 @@ function createCardView(model, options = {}) {
         view.sceneCard = options.sceneCard;
         view.scenePlayer = options.scenePlayer;
         view.sceneZone = options.sceneZone;
-        let lastClickAt = 0;
+        const taps = pixiSandboxTapper();
         view.on('pointerover', () => {
             view.hovered = true;
             view.parent.sortableChildren = true;
@@ -2373,16 +2373,16 @@ function createCardView(model, options = {}) {
                 player: view.scenePlayer.raw ?? view.scenePlayer,
                 zone: view.sceneZone,
             };
-            const clickedAt = performance.now();
             emit('card-click', eventPayload);
-            if (clickedAt - lastClickAt < 320) {
-                // A double-click is the host's quick action: no menu over it.
-                closeSandboxMenu();
-                emit('card-double-click', eventPayload);
-            } else {
-                openSandboxMenu(view.sceneCard, eventPayload, canvasPoint(event?.global));
-            }
-            lastClickAt = clickedAt;
+            const point = canvasPoint(event?.global);
+            // A double-click is the host's quick action: the menu waits it out.
+            taps.tap(
+                () => openSandboxMenu(view.sceneCard, eventPayload, point),
+                () => {
+                    closeSandboxMenu();
+                    emit('card-double-click', eventPayload);
+                },
+            );
         });
     }
     return view;

@@ -419,6 +419,13 @@ export function pixiSandboxMenuPosition(
     table: { width: number; height: number },
     menu?: { width: number; height: number },
 ): { left: number; top: number };
+/** Two taps closer than this are a double-click. */
+export const PIXI_SANDBOX_DOUBLE_TAP_MS: number;
+/** Tells a single tap (run once the double-tap window is over) from a double tap. */
+export function pixiSandboxTapper(
+    delay?: number,
+    timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>,
+): { tap(onSingle: () => void, onDouble: () => void): void; cancel(): void };
 
 export * from './shared/PixiReplayV2Element.mjs';
 
