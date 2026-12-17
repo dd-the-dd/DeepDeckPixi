@@ -1512,3 +1512,87 @@ describe('four-player coach line', () => {
         expect(wrapper.get('.pixi-story .pixi-coach-rail').text().length).toBeGreaterThan(0);
     });
 });
+describe('sandbox table', () => {
+    function sandboxScene() {
+        const scene = liveScene({ canPassPriority: false, showPassPriority: false });
+        scene.sandbox = {
+            notice: 'Sandbox: no rules are enforced.',
+            actions: [
+                { id: 'draw', label: 'Draw', shortcut: 'D' },
+                { id: 'next-turn', label: 'Next turn', primary: true },
+            ],
+        };
+        scene.players = [{
+            battlefield: [],
+            hand: [],
+            id: 'goldfish',
+            life: 20,
+            local: true,
+            name: 'Goldfish',
+            zones: [
+                { id: 'graveyard', cards: [{ id: 'g1', name: 'Brainstorm', menu: [
+                    { id: 'hand', label: 'Return to hand' },
+                    { id: 'exile', label: 'Exile' },
+                ] }], count: 1 },
+                { id: 'sideboard', cards: [{ id: 's1', name: 'Pyroblast', knownToViewer: true }], count: 1 },
+            ],
+        }];
+        return scene;
+    }
+
+    test('shows the notice and emits the host action of each bar button', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: sandboxScene() } });
+        expect(wrapper.classes()).toContain('pixi-sandbox');
+        expect(wrapper.get('.pixi-sandbox-notice').text()).toBe('Sandbox: no rules are enforced.');
+        const buttons = wrapper.findAll('.pixi-sandbox-actions button');
+        expect(buttons.map(button => button.text())).toEqual(['Draw', 'Next turn']);
+        expect(buttons[0].attributes('aria-keyshortcuts')).toBe('D');
+        await buttons[1].trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'next-turn' }]]);
+        // No phases, priority or "continue" on a table without rules.
+        expect(wrapper.find('.pixi-turn-track').exists()).toBe(false);
+        expect(wrapper.find('.pixi-actions-secondary').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('a card with menu items opens a menu that emits the chosen action', async () => {
+        const scene = sandboxScene();
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.vm.openKnownZone(scene.players[0], scene.players[0].zones[0]);
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('click');
+        expect(wrapper.emitted('card-click')).toHaveLength(1);
+        await wrapper.vm.$nextTick();
+        const menu = wrapper.get('.pixi-sandbox-menu');
+        expect(menu.attributes('role')).toBe('menu');
+        expect(menu.findAll('button').map(button => button.text())).toEqual(['Return to hand', 'Exile']);
+        await menu.findAll('button')[1].trigger('click');
+        expect(wrapper.emitted('sandbox-card-action')[0][0]).toEqual(expect.objectContaining({
+            actionId: 'exile',
+            cardId: 'g1',
+            zone: 'graveyard',
+        }));
+        expect(wrapper.find('.pixi-sandbox-menu').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('a real game opens no card menu, even when a card carries one', async () => {
+        const scene = sandboxScene();
+        delete scene.sandbox;
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.vm.openKnownZone(scene.players[0], scene.players[0].zones[0]);
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('click');
+        expect(wrapper.find('.pixi-sandbox-menu').exists()).toBe(false);
+        expect(wrapper.find('.pixi-sandbox-bar').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('the sideboard is a pile of the seat once it holds cards', () => {
+        const scene = sandboxScene();
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        expect(wrapper.vm.zoneChips(scene.players[0]).map(chip => chip.id)).toContain('sideboard');
+        scene.players[0].zones[1].cards = [];
+        scene.players[0].zones[1].count = 0;
+        expect(wrapper.vm.zoneChips(scene.players[0]).map(chip => chip.id)).not.toContain('sideboard');
+        wrapper.unmount();
+    });
+});

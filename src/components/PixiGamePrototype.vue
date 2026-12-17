@@ -13,6 +13,7 @@
       'pixi-portrait': portrait,
       'pixi-portrait-grid': portrait && tableLayout?.grid,
       'pixi-directed': directed,
+      'pixi-sandbox': Boolean(sandboxBar),
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
@@ -21,7 +22,7 @@
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
-    @keydown.esc="closeKnownZone(); closeDecklist()"
+    @keydown.esc="closeSandboxMenu(); closeKnownZone(); closeDecklist()"
   >
     <div
       ref="canvasHost"
@@ -694,7 +695,7 @@
       <template v-else-if="isReplay">
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
-      <template v-else-if="isPlay">
+      <template v-else-if="isPlay && !sandboxBar">
         <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
         <div class="pixi-actions-secondary">
@@ -991,7 +992,7 @@
               actionable: card.actionable,
               targetable: card.targetable,
             }"
-            @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id)"
+            @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id, $event)"
             @focus="emitCardHover(card)"
             @blur="leaveCardHover"
             @mouseenter="emitCardHover(card)"
@@ -1009,6 +1010,51 @@
           {{ labels.zoneHint }}
         </p>
       </div>
+    </div>
+
+    <div v-if="sandboxBar" class="pixi-sandbox-bar" role="toolbar" :aria-label="labels.sandboxActions">
+      <p v-if="sandboxBar.notice" class="pixi-sandbox-notice" role="note">
+        {{ sandboxBar.notice }}
+      </p>
+      <div class="pixi-sandbox-actions">
+        <button
+          v-for="action in sandboxBar.actions"
+          :key="action.id"
+          type="button"
+          :class="{ primary: action.primary }"
+          :disabled="action.disabled"
+          :aria-keyshortcuts="action.shortcut || undefined"
+          :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
+          @click="emitSandboxAction(action)"
+        >
+          {{ action.label }}
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="sandboxMenu"
+      ref="sandboxMenuElement"
+      class="pixi-sandbox-menu"
+      role="menu"
+      :aria-label="sandboxMenu.title"
+      :style="{ left: `${sandboxMenu.left}px`, top: `${sandboxMenu.top}px` }"
+      tabindex="-1"
+      @keydown.esc.stop="closeSandboxMenu"
+    >
+      <strong>{{ sandboxMenu.title }}</strong>
+      <button
+        v-for="entry in sandboxMenu.items"
+        :key="entry.id"
+        type="button"
+        role="menuitem"
+        :class="{ primary: entry.primary }"
+        :disabled="entry.disabled"
+        :aria-keyshortcuts="entry.shortcut || undefined"
+        @click="emitSandboxCardAction(entry)"
+      >
+        {{ entry.label }}<small v-if="entry.shortcut">{{ entry.shortcut }}</small>
+      </button>
     </div>
   </section>
 </template>
@@ -1095,6 +1141,7 @@ import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planP
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
+import { pixiSandboxBar, pixiSandboxCardMenu, pixiSandboxMenuPosition } from '../helpers/PixiSandbox.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
@@ -1204,6 +1251,8 @@ const emit = defineEmits([
     'exit',
     'player-click',
     'pass-priority',
+    'sandbox-action',
+    'sandbox-card-action',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -1214,6 +1263,10 @@ const emit = defineEmits([
     'visual-settled',
 ]);
 const extensionControls = ref(null);
+// A host that enforces no rules sends `scene.sandbox`: an action bar and card menus.
+const sandboxBar = computed(() => pixiSandboxBar(props.scene));
+const sandboxMenu = ref(null);
+const sandboxMenuElement = ref(null);
 const visualSceneLatch = new VisualSceneLatch();
 // Without a host scene the table shows a fixed sample game.
 const demoScene = pixiDemoScene();
@@ -1310,7 +1363,8 @@ watch(decisionHost, element => emit('decision-host-ready', element ?? null), { f
 const priorityHolderName = computed(() => {
     return (activeScene.value.players ?? []).find(player => player.priority)?.name ?? '';
 });
-const phaseTrackVisible = computed(() => Boolean(activeScene.value));
+// A sandbox has no phases or priority: its host's action bar replaces them.
+const phaseTrackVisible = computed(() => Boolean(activeScene.value) && !sandboxBar.value);
 const displayPhase = computed(() => activeScene.value.phase ?? '');
 const phaseSteps = computed(() => pixiPhaseTrackStates(displayPhase.value));
 // Keep the newest log line in view, like a chat.
@@ -2313,7 +2367,7 @@ function createCardView(model, options = {}) {
             previewCard.value = null;
             emit('card-leave');
         });
-        view.on('pointertap', () => {
+        view.on('pointertap', event => {
             const eventPayload = {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -2322,7 +2376,11 @@ function createCardView(model, options = {}) {
             const clickedAt = performance.now();
             emit('card-click', eventPayload);
             if (clickedAt - lastClickAt < 320) {
+                // A double-click is the host's quick action: no menu over it.
+                closeSandboxMenu();
                 emit('card-double-click', eventPayload);
+            } else {
+                openSandboxMenu(view.sceneCard, eventPayload, canvasPoint(event?.global));
             }
             lastClickAt = clickedAt;
         });
@@ -3317,9 +3375,10 @@ function handCount(player) {
 function zoneChips(player) {
     const zones = player?.zones ?? [];
     const order = seatCompact(player) && !spectatorMulti.value
-        ? ['graveyard', 'exile', 'commandZone']
-        : ['library', 'graveyard', 'exile', 'commandZone'];
+        ? ['graveyard', 'exile', 'commandZone', 'sideboard']
+        : ['library', 'graveyard', 'exile', 'commandZone', 'sideboard'];
     const shortLabels = {
+        sideboard: labels.value.sideboardShort,
         commandZone: labels.value.commandShort,
         exile: labels.value.exileShort,
         graveyard: labels.value.graveyardShort,
@@ -3330,7 +3389,7 @@ function zoneChips(player) {
         if (!zone && id !== 'library') return [];
         const cards = zone?.cards ?? [];
         const count = Number(zone?.count ?? cards.length);
-        if (id === 'commandZone' && !count) return [];
+        if ((id === 'commandZone' || id === 'sideboard') && !count) return [];
         const known = cards.some(card => !card.faceDown && (card.knownToViewer || card.actionable || card.targetable));
         return [{
             actionable: cards.some(card => card.actionable || card.targetable),
@@ -3373,7 +3432,7 @@ function permanentCount(player) {
     return Number(player?.battlefield?.length ?? 0);
 }
 async function openKnownZone(player, zone) {
-    if (!player || !zone || !['graveyard', 'exile', 'library', 'commandZone'].includes(zone.id)) {
+    if (!player || !zone || !['graveyard', 'exile', 'library', 'commandZone', 'sideboard'].includes(zone.id)) {
         return;
     }
     inspectedZoneKey.value = pixiToggledZoneKey(
@@ -3396,11 +3455,67 @@ function closeKnownZone() {
     leaveCardHover();
 }
 
-function handleKnownZoneCardClick(card, player, zone) {
-    emit('card-click', {
+function handleKnownZoneCardClick(card, player, zone, event) {
+    const payload = {
         card: card.raw ?? card,
         player: player.raw ?? player,
         zone,
+    };
+    emit('card-click', payload);
+    openSandboxMenu(card, payload, tablePoint(event));
+}
+
+// Canvas coordinates to table coordinates: the canvas may sit inset in the table.
+function canvasPoint(point) {
+    const table = tableRoot.value?.getBoundingClientRect?.();
+    const canvas = canvasHost.value?.getBoundingClientRect?.();
+    if (!point || !table || !canvas) return null;
+    return { x: point.x + canvas.left - table.left, y: point.y + canvas.top - table.top };
+}
+
+function tablePoint(event) {
+    const table = tableRoot.value?.getBoundingClientRect?.();
+    if (!table || !Number.isFinite(event?.clientX)) return null;
+    return { x: event.clientX - table.left, y: event.clientY - table.top };
+}
+
+async function openSandboxMenu(card, payload, point) {
+    const items = pixiSandboxCardMenu(props.scene, card);
+    if (!items.length) {
+        closeSandboxMenu();
+        return;
+    }
+    const table = tableRoot.value?.getBoundingClientRect?.() ?? { height: 0, width: 0 };
+    sandboxMenu.value = {
+        items,
+        payload,
+        title: card?.name ?? card?.raw?.name ?? labels.value.card,
+        ...pixiSandboxMenuPosition(point, table, { height: 36 + items.length * 34, width: 200 }),
+    };
+    await nextTick();
+    sandboxMenuElement.value?.querySelector('button:not([disabled])')?.focus();
+}
+
+function closeSandboxMenu() {
+    sandboxMenu.value = null;
+}
+
+function emitSandboxAction(action) {
+    if (action.disabled) return;
+    closeSandboxMenu();
+    emit('sandbox-action', { id: action.id });
+}
+
+function emitSandboxCardAction(entry) {
+    const menu = sandboxMenu.value;
+    if (!menu || entry.disabled) return;
+    closeSandboxMenu();
+    emit('sandbox-card-action', {
+        actionId: entry.id,
+        card: menu.payload.card,
+        cardId: menu.payload.card?.id,
+        player: menu.payload.player,
+        zone: menu.payload.zone,
     });
 }
 function focusOpponent(playerId) {
@@ -5072,6 +5187,106 @@ button {
     justify-content: center;
     background: rgb(5 7 9 / 62%);
     backdrop-filter: blur(2px);
+}
+
+.pixi-sandbox-bar {
+    position: absolute;
+    z-index: 30;
+    top: 8px;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: min(96%, 980px);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.pixi-sandbox-notice {
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgb(120 20 30 / 85%);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.pixi-sandbox-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    pointer-events: auto;
+}
+
+.pixi-sandbox-actions button,
+.pixi-sandbox-menu button {
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #12161b;
+    color: #f4f1ea;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.pixi-sandbox-actions button.primary,
+.pixi-sandbox-menu button.primary {
+    border-color: #f4f1ea;
+    background: #f4f1ea;
+    color: #12161b;
+    font-weight: 700;
+}
+
+.pixi-sandbox-actions button:disabled,
+.pixi-sandbox-menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.pixi-sandbox-actions button:focus-visible,
+.pixi-sandbox-menu button:focus-visible {
+    outline: 2px solid #facc15;
+    outline-offset: 2px;
+}
+
+.pixi-sandbox-menu {
+    position: absolute;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 200px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #12161b;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 60%);
+    outline: none;
+}
+
+.pixi-sandbox-menu strong {
+    overflow: hidden;
+    padding: 0 4px 4px;
+    color: #f4f1ea;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pixi-sandbox-menu button {
+    display: flex;
+    justify-content: space-between;
+    text-align: left;
+}
+
+.pixi-sandbox-menu small {
+    color: var(--muted);
 }
 
 .pixi-zone-inspector {

@@ -391,6 +391,34 @@ export function createBroadcastDirector(options?: {
     bufferFrames?: number;
     labels?: PixiLabelOverrides | Record<string, string>;
 }): BroadcastDirector;
+/** An action of a sandbox table: an id the host handles, and its visible text. */
+export interface PixiSandboxItem {
+    id: string;
+    label: string;
+    primary: boolean;
+    disabled: boolean;
+    shortcut: string;
+}
+
+/**
+ * `scene.sandbox`: the host enforces no rules. The table shows `notice`, an action bar that
+ * emits `sandbox-action` `{ id }`, and on cards with `menu` items a menu that emits
+ * `sandbox-card-action` `{ actionId, cardId, card, player, zone }`.
+ */
+export interface PixiSandboxBar {
+    notice: string;
+    actions: PixiSandboxItem[];
+}
+
+export const PIXI_SANDBOX_MAX_ACTIONS: number;
+export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
+export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined): PixiSandboxBar | null;
+export function pixiSandboxCardMenu(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxItem[];
+export function pixiSandboxMenuPosition(
+    point: { x: number; y: number } | null | undefined,
+    table: { width: number; height: number },
+    menu?: { width: number; height: number },
+): { left: number; top: number };
 
 export * from './shared/PixiReplayV2Element.mjs';
 

@@ -134,6 +134,8 @@ export const defaultPixiLabels = Object.freeze({
     }),
     close: 'Fermer · Échap',
     commandShort: 'Cmdt',
+    sandboxActions: 'Actions du bac à sable',
+    sideboardShort: 'Rés.',
     drawer: 'Pile · journal',
     endTurn: 'Fin du tour',
     exileShort: 'Exil',
@@ -216,6 +218,7 @@ export const defaultPixiLabels = Object.freeze({
         exile: 'Exil',
         graveyard: 'Cimetière',
         library: 'Bibliothèque',
+        sideboard: 'Réserve',
     }),
     zoneOf: 'de',
     // Spectator panels from the host's matchup context (`matchContext`).
