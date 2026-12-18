@@ -5328,6 +5328,50 @@ button {
     outline-offset: 2px;
 }
 
+/* A narrow sandbox table (a phone): the bar is one row that scrolls sideways,
+   and the seat sits under it with its piles in view, since a playtest moves
+   cards to the graveyard and exile all the time. */
+@container (max-width: 700px) {
+    .pixi-sandbox-bar {
+        top: 6px;
+        right: 8px;
+        left: 8px;
+        align-items: stretch;
+        max-width: none;
+        transform: none;
+    }
+
+    .pixi-sandbox-notice {
+        overflow: hidden;
+        align-self: center;
+        max-width: 100%;
+        padding: 3px 8px;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .pixi-sandbox-actions {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+
+    .pixi-sandbox-actions button {
+        flex: 0 0 auto;
+        min-height: 36px;
+        padding: 4px 10px;
+    }
+
+    /* One seat and no opponent: the seat moves up under the bar, clear of the hand. */
+    /* (The layout places the seat inline: these win over it here only.) */
+    .pixi-sandbox .pixi-player-hud-local { top: 84px !important; bottom: auto !important; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { display: flex; flex-wrap: wrap; }
+    .pixi-sandbox .pixi-counter-inspector { top: calc(84px + 12cqh); }
+}
+
 .pixi-sandbox-menu {
     position: absolute;
     z-index: 40;
