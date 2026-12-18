@@ -1955,6 +1955,23 @@ function badgeBox(container, text, { fill, stroke, color, fontSize = 13 }) {
     return badge;
 }
 
+// The engine's total cost of a castable card over its printed one: green
+// when lower, red when higher, gold when only the symbols change.
+const CAST_COST_BADGE_COLORS = {
+    changed: { color: 0x101828, fill: 0xf1d78d, stroke: 0x8a6d1d },
+    higher: { color: 0xffffff, fill: 0xb42318, stroke: 0xfecdca },
+    lower: { color: 0xffffff, fill: 0x067647, stroke: 0xabefc6 },
+};
+function createCastCostBadge(container, castCost, width, height) {
+    const arrow = { higher: '▲ ', lower: '▼ ' }[castCost.direction] ?? '';
+    const colors = CAST_COST_BADGE_COLORS[castCost.direction] ?? CAST_COST_BADGE_COLORS.changed;
+    const badge = badgeBox(container, `${arrow}${castCost.text}`, { ...colors, fontSize: 14 });
+    badge.position.set(width / 2 - badge.width / 2 - 4, -height / 2 + 14);
+    badge.label = `card-cast-cost:${castCost.direction}`;
+    container.addChild(badge);
+    return badge;
+}
+
 function createStatsBadge(container, value) {
     const badge = badgeBox(container, value, { color: 0xffffff, fill: 0x0d0f12, fontSize: 15, stroke: 0x55524a });
     badge.position.set(cardWidth / 2 - 16, cardHeight / 2 - 13);
@@ -2337,6 +2354,9 @@ function createCardView(model, options = {}) {
     if (model.knownToViewer) {
         createKnownCardBadge(visual, width, height);
     }
+    if (!showsBack && model.castCost) {
+        view.castCostBadge = createCastCostBadge(visual, model.castCost, width, height);
+    }
     if (options.showStats && model.stats) {
         view.statsBadge = createStatsBadge(visual, model.stats);
         view.hoveredStatsBadge = createHoveredStatsBadge(visual, model.stats);
@@ -2421,6 +2441,7 @@ function sceneCardModel(card, sceneZone = '') {
         accent: card.targetable ? '#dc2626' : (card.commander ? '#d4a72c' : '#667085'),
         actionable: Boolean(card.actionable),
         art: ['#344054', '#98a2b3'],
+        castCost: card.castCost ?? raw.castCost ?? null,
         commander: Boolean(card.commander),
         counters: card.counters ?? card.state?.counters ?? raw.state?.counters ?? raw.counters ?? {},
         // Effective keywords from the engine (null: none sent) and the ones
@@ -2489,6 +2510,7 @@ function liveViewFingerprint(card, zone, options = {}) {
         options.zoneCount ?? null,
         model.accent,
         model.actionable,
+        model.castCost,
         model.commander,
         model.counters,
         model.grantedKeywords,

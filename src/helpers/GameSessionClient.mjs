@@ -1,3 +1,4 @@
+import { castCostChange, offeredCastCost } from './castCost.mjs';
 import { defaultEngineBaseUrl } from './EngineBaseUrl.mjs';
 import { pixiCardKeywords } from './broadcast/keywords.mjs';
 
@@ -1460,6 +1461,12 @@ export function projectGameSessionView(view, options = {}) {
     const state = view.state ?? {};
     const decision = view.decision ?? null;
     const actions = decision?.options ?? [];
+    const castCosts = view.castCosts ?? {};
+    // A castable card shows the engine's total cost (taxes, reductions).
+    const withCastCost = card => {
+        const castCost = castCostChange(card.manaCost, offeredCastCost(card.id, actions, castCosts));
+        return castCost ? { ...card, castCost } : card;
+    };
     const cardCatalog = options.cardCatalog ?? {};
     const roles = options.playerRoles ?? [];
     const roleByPlayerId = options.playerRoleById ?? {};
@@ -1501,7 +1508,7 @@ export function projectGameSessionView(view, options = {}) {
     const players = (state.players ?? []).map((player, playerIndex) => {
         const hand = (player.hand ?? []).map(instance => {
             return {
-                ...displayCard(instance, cardCatalog, actions, 'hand'),
+                ...withCastCost(displayCard(instance, cardCatalog, actions, 'hand')),
                 knownToViewer: Boolean(instance.flags?.knownToViewer) ||
                     revealedHandPlayerIds.has(player.id) ||
                     knownHandCardIdsByPlayer.get(player.id)?.has(instance.instanceId) === true,
@@ -1535,6 +1542,7 @@ export function projectGameSessionView(view, options = {}) {
             actions,
             'commandZone',
         );
+        commandZone.cards = commandZone.cards.map(withCastCost);
         const permissionCards = [...graveyard.cards, ...exile.cards].filter(card => {
             return card.actionState.actionable;
         });

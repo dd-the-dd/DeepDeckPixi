@@ -109,4 +109,26 @@ describe('live hand reconciliation', () => {
         restored.destroy({ children: true });
         wrapper.unmount();
     });
+
+    test('a castable card shows its effective cost, rebuilt when the cost changes, never on a hidden face', () => {
+        const wrapper = mount(PixiGamePrototype, { props: { scene: { players: [] } } });
+        const vm = wrapper.vm;
+        vm.imageTextureCache.ready.set('/card.jpg', art());
+        vm.imageTextureCache.ready.set(vm.magicCardBackUrl, art());
+        const owner = { id: 'owner', local: true };
+        const badgeOf = view => view.visual.children.find(child => String(child.label).startsWith('card-cast-cost:'));
+        const lower = { cost: '{1}{U}', direction: 'lower', printed: '{3}{U}', text: '1U' };
+        const reduced = vm.createLiveCardView(card({ castCost: lower }), owner, 'hand', new Map());
+        expect(badgeOf(reduced).label).toBe('card-cast-cost:lower');
+        expect(badgeOf(reduced).badgeLabel.text).toBe('▼ 1U');
+        const stale = new Map([[reduced.cardId, reduced]]);
+        const taxed = vm.createLiveCardView(
+            card({ castCost: { ...lower, cost: '{5}{U}', direction: 'higher', text: '5U' } }), owner, 'hand', stale);
+        expect(taxed).not.toBe(reduced);
+        expect(badgeOf(taxed).badgeLabel.text).toBe('▲ 5U');
+        expect(badgeOf(vm.createLiveCardView(card(), owner, 'hand', new Map()))).toBeUndefined();
+        const hidden = vm.createLiveCardView(card({ castCost: lower, faceDown: true }), owner, 'hand', new Map());
+        expect(badgeOf(hidden)).toBeUndefined();
+        wrapper.unmount();
+    });
 });
