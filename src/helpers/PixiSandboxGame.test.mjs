@@ -6,6 +6,7 @@ import {
     pixiSandboxGameCardMenu,
     pixiSandboxGameReduce,
     pixiSandboxGameScene,
+    pixiSandboxGameZoneMenu,
     pixiSandboxRow,
     pixiSandboxTokenChoices,
     pixiSandboxZoneOf,
@@ -202,5 +203,112 @@ describe('sandbox game', () => {
         const scene = pixiSandboxGameScene(createPixiSandboxGame(deck, 4, labels), labels);
         expect(scene.sandbox.notice).toBe('Bac à sable');
         expect(scene.sandbox.actions[0].label).toBe('Garder 7');
+    });
+
+    test('takes an extra turn: one more turn, untapped, a card drawn, its own log line', () => {
+        let state = play(createPixiSandboxGame(deck, 3), { type: 'keep' });
+        const land = findIn(state, 'hand', 'Mountain') ?? state.zones.hand[0];
+        state = play(state, { type: 'move', id: land, to: 'battlefield' }, { type: 'tap', id: land });
+        const before = state.zones.hand.length;
+        state = play(state, { type: 'extraTurn' });
+        expect(state.turn).toBe(2);
+        expect(state.cards[land].tapped).toBe(false);
+        expect(state.zones.hand).toHaveLength(before + 1);
+        expect(state.log.at(-1)).toBe('Extra turn (turn 2): untapped and drew a card.');
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'extra-turn' })).toEqual({ type: 'extraTurn' });
+        expect(pixiSandboxGameScene(state).sandbox.actions.map(action => action.id)).toContain('extra-turn');
+        expect(play(createPixiSandboxGame(deck, 3), { type: 'extraTurn' }).turn, 'not before keeping').toBe(0);
+    });
+
+    test('mills, exiles, draws and bottoms the top N of the library in one action and one log line', () => {
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
+        const top = state.zones.library.slice(0, 3);
+        const lines = state.log.length;
+        state = play(state, { type: 'zoneMove', from: 'library', to: 'graveyard', count: 3 });
+        expect(state.zones.graveyard).toEqual(top);
+        expect(state.zones.library).not.toContain(top[0]);
+        expect(state.log).toHaveLength(lines + 1);
+        expect(state.log.at(-1)).toBe(`3 from Library to Graveyard: ${top.map(id => state.cards[id].name).join(', ')}.`);
+
+        const next = state.zones.library.slice(0, 2);
+        state = play(state, { type: 'zoneMove', from: 'library', to: 'exile', count: 2 });
+        expect(state.zones.exile).toEqual(next);
+        const drawn = state.zones.library.slice(0, 2);
+        state = play(state, { type: 'zoneMove', from: 'library', to: 'hand', count: 2 });
+        expect(state.zones.hand.slice(-2)).toEqual(drawn);
+        const bottomed = state.zones.library.slice(0, 2);
+        state = play(state, { type: 'zoneMove', from: 'library', to: 'libraryBottom', count: 2 });
+        expect(state.zones.library.slice(-2)).toEqual(bottomed);
+
+        const size = state.zones.library.length;
+        expect(play(state, { type: 'zoneMove', from: 'library', to: 'graveyard', count: 999 }).zones.library).toEqual([]);
+        expect(play(state, { type: 'zoneMove', from: 'library', to: 'graveyard', count: 0 })).toBe(state);
+        expect(play(state, { type: 'zoneMove', from: 'library', to: 'libraryShuffle', count: 2 })).toBe(state);
+        expect(play(state, { type: 'zoneMove', from: 'hand', to: 'graveyard', count: 2 }), 'not a pile source').toBe(state);
+        expect(state.zones.library).toHaveLength(size);
+    });
+
+    test('looks at the top N without moving them, then a card goes to the top or the bottom', () => {
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
+        const library = state.zones.library;
+        state = play(state, { type: 'look', count: 3 });
+        expect(state.zones.library).toEqual(library);
+        expect(state.log.at(-1)).toBe(`Looked at the top 3: ${library.slice(0, 3).map(id => state.cards[id].name).join(', ')}.`);
+        const second = library[1];
+        const menu = pixiSandboxGameCardMenu(state, state.cards[second], 'library').map(item => item.id);
+        expect(menu).toEqual(expect.arrayContaining(['tutor', 'move:libraryTop', 'move:libraryBottom']));
+        state = play(state, { type: 'move', id: second, to: 'libraryBottom' });
+        expect(state.zones.library.at(-1)).toBe(second);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'move:libraryTop', cardId: second }));
+        expect(state.zones.library[0]).toBe(second);
+    });
+
+    test('moves a whole pile at once, or shuffles it into the library', () => {
+        let state = play(createPixiSandboxGame(deck, 9), { type: 'keep' }, { type: 'zoneMove', from: 'library', to: 'graveyard', count: 4 });
+        const milled = state.zones.graveyard;
+        state = play(state, { type: 'zoneMove', from: 'graveyard', to: 'exile', count: 'all' });
+        expect(state.zones.graveyard).toEqual([]);
+        expect(state.zones.exile).toEqual(milled);
+        const size = state.zones.library.length;
+        state = play(state, { type: 'zoneMove', from: 'exile', to: 'libraryShuffle', count: 'all' });
+        expect(state.zones.exile).toEqual([]);
+        expect(state.zones.library).toHaveLength(size + 4);
+        expect(state.zones.library).toEqual(expect.arrayContaining(milled));
+        expect(state.log.at(-1)).toBe('Shuffled 4 from Exile into the library.');
+        state = play(state, { type: 'zoneMove', from: 'sideboard', to: 'hand', count: 'all' });
+        expect(state.zones.sideboard).toEqual([]);
+        expect(state.zones.hand.filter(id => state.cards[id].name === 'Pyroblast')).toHaveLength(2);
+    });
+
+    test('the zone menu is generic: one entry per source and destination, applied only when offered', () => {
+        let state = play(createPixiSandboxGame(deck, 4), { type: 'keep' });
+        expect(pixiSandboxGameZoneMenu(state, 'library').map(item => [item.id, item.label, Boolean(item.counted)])).toEqual([
+            ['zone:library:hand', 'Draw {count}', true],
+            ['zone:library:graveyard', 'Mill {count}', true],
+            ['zone:library:exile', 'Exile the top {count}', true],
+            ['zone:library:look', 'Look at the top {count}', true],
+            ['zone:library:libraryBottom', 'Put the top {count} on the bottom', true],
+            ['zone:library:shuffle', 'Shuffle', false],
+        ]);
+        expect(pixiSandboxGameZoneMenu(state, 'graveyard'), 'an empty pile has no menu').toEqual([]);
+        expect(pixiSandboxGameZoneMenu(state, 'sideboard').map(item => item.label)).toEqual([
+            'All to Hand', 'All to Graveyard', 'All to Exile', 'All to Library bottom', 'Shuffle all into the library',
+        ]);
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }))
+            .toEqual({ type: 'zoneMove', from: 'library', to: 'graveyard', count: 2 });
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:sideboard:exile', count: 1 }))
+            .toEqual({ type: 'zoneMove', from: 'sideboard', to: 'exile', count: 'all' });
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:look', count: 3 })).toEqual({ type: 'look', count: 3 });
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:shuffle' })).toEqual({ type: 'shuffle' });
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:graveyard:hand' }), 'empty').toBeNull();
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:hand:graveyard' })).toBeNull();
+
+        const player = pixiSandboxGameScene(state).players[0];
+        const library = player.zones.find(zone => zone.id === 'library');
+        expect(library.order).toBe('top-first');
+        expect(library.menu.map(item => item.id)).toContain('zone:library:graveyard');
+        expect(player.zones.find(zone => zone.id === 'graveyard').menu).toEqual([]);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }));
+        expect(state.zones.graveyard).toHaveLength(2);
     });
 });

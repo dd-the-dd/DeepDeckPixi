@@ -118,6 +118,21 @@
             class="pixi-orb-float"
           >{{ orbHits[player.id].delta > 0 ? '+' : '−' }}{{ Math.abs(orbHits[player.id].delta) }}</em></span>
         </button>
+        <!-- Zone lists: the public piles unrolled as names (table option). -->
+        <div v-if="openZoneLists(player).length" class="pixi-zone-lists">
+          <PixiZoneList
+            v-for="chip in openZoneLists(player)"
+            :key="chip.id"
+            :player="player"
+            :zone="chip.zone"
+            :labels="labels"
+            :preview-name="previewCard?.name ?? ''"
+            @hover="emitCardHover"
+            @leave="leaveCardHover"
+            @pick="pickZoneListCard"
+            @open-zone="openKnownZone(player, chip.zone)"
+          />
+        </div>
         <div class="pixi-player-identity">
           <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
             <i v-if="viewMode === 'spectator' && seatGlyph(player)" class="pixi-seat-glyph" aria-hidden="true">{{ seatGlyph(player) }}</i>
@@ -170,9 +185,10 @@
               :key="chip.id"
               :type="zoneChipOpenable(chip) ? 'button' : undefined"
               class="pixi-zone-chip"
-              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) }"
+              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) || zoneListOpen(player, chip.id) }"
               :data-zone="chip.id"
-              @click="zoneChipOpenable(chip) && openKnownZone(player, chip.zone)"
+              :aria-expanded="zoneListed(player, chip.id) ? String(zoneListOpen(player, chip.id)) : undefined"
+              @click="zoneChipOpenable(chip) && handleZoneChip(player, chip)"
             >
               {{ chip.label }} <b>{{ chip.count }}</b>
             </component>
@@ -762,6 +778,7 @@
           >
             {{ labels.autoPass }}: {{ autoPassShown ? 'ON' : 'OFF' }}
           </button>
+          <PixiZoneListSettings :settings="zoneListSettings" :labels="labels" @change="setZoneLists" />
           <button type="button" class="pixi-return-menu" @click="emit('exit')">
             {{ labels.exitToMenu }}
           </button>
@@ -975,6 +992,32 @@
             {{ labels.close }}
           </button>
         </header>
+        <div
+          v-if="inspectedZone.zone.menu?.length"
+          class="pixi-zone-ops"
+          role="group"
+          :aria-label="labels.zoneOperations"
+        >
+          <label v-if="inspectedZone.zone.menu.some(item => item.counted)" class="pixi-zone-ops-count">
+            {{ labels.zoneCount }}
+            <input
+              v-model.number="zoneOperationCount"
+              type="number"
+              min="1"
+              :max="Math.max(1, inspectedZone.zone.count ?? inspectedZone.zone.cards.length)"
+              inputmode="numeric"
+            >
+          </label>
+          <button
+            v-for="item in inspectedZone.zone.menu"
+            :key="item.id"
+            type="button"
+            :disabled="item.disabled"
+            @click="emitZoneAction(inspectedZone, item)"
+          >
+            {{ zoneOperationLabel(item) }}
+          </button>
+        </div>
         <div v-if="zoneFilters.length" class="pixi-zone-filters">
           <button
             v-for="filter in zoneFilters"
@@ -1013,7 +1056,7 @@
           </p>
         </div>
         <p class="pixi-zone-hint">
-          {{ labels.zoneHint }}
+          {{ inspectedZone.zone.order === 'top-first' ? labels.zoneHintTop : labels.zoneHint }}
         </p>
       </div>
     </div>
@@ -1022,20 +1065,35 @@
       <p v-if="sandboxBar.notice" class="pixi-sandbox-notice" role="note">
         {{ sandboxBar.notice }}
       </p>
-      <div class="pixi-sandbox-actions">
+      <div class="pixi-sandbox-row">
+        <div class="pixi-sandbox-actions">
+          <button
+            v-for="action in sandboxBar.actions"
+            :key="action.id"
+            type="button"
+            :class="{ primary: action.primary }"
+            :disabled="action.disabled"
+            :aria-keyshortcuts="action.shortcut || undefined"
+            :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
+            :aria-haspopup="action.items ? 'menu' : undefined"
+            @click="emitSandboxAction(action, $event)"
+          >
+            {{ action.label }}
+          </button>
+        </div>
         <button
-          v-for="action in sandboxBar.actions"
-          :key="action.id"
           type="button"
-          :class="{ primary: action.primary }"
-          :disabled="action.disabled"
-          :aria-keyshortcuts="action.shortcut || undefined"
-          :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
-          :aria-haspopup="action.items ? 'menu' : undefined"
-          @click="emitSandboxAction(action, $event)"
+          class="pixi-sandbox-settings-toggle"
+          :aria-expanded="settingsOpen ? 'true' : 'false'"
+          :aria-label="labels.settings"
+          :title="labels.settings"
+          @click="settingsOpen = !settingsOpen"
         >
-          {{ action.label }}
+          ⚙
         </button>
+      </div>
+      <div v-if="settingsOpen" class="pixi-settings-menu pixi-sandbox-settings">
+        <PixiZoneListSettings :settings="zoneListSettings" :labels="labels" @change="setZoneLists" />
       </div>
     </div>
 
@@ -1139,6 +1197,14 @@ import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
+import PixiZoneList from './PixiZoneList.vue';
+import PixiZoneListSettings from './PixiZoneListSettings.vue';
+import {
+    loadPixiZoneLists,
+    pixiZoneListed,
+    resolvePixiZoneLists,
+    savePixiZoneLists,
+} from '../helpers/PixiZoneLists.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { fillBroadcastLabel } from '../helpers/PixiBroadcastLabels.mjs';
@@ -1259,6 +1325,13 @@ const props = defineProps({
         default: null,
         type: Object,
     },
+    // Zone lists (see PixiZoneLists.mjs): which public piles unroll as names
+    // under each seat, `{ zones: ['graveyard', 'exile', 'sideboard'], pinned }`.
+    // The player's own choice in the settings menu, saved on the device, wins.
+    zoneLists: {
+        default: null,
+        type: Object,
+    },
 });
 const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
@@ -1274,6 +1347,7 @@ const emit = defineEmits([
     'pass-priority',
     'sandbox-action',
     'sandbox-card-action',
+    'sandbox-zone-action',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -1312,6 +1386,11 @@ const focusedOpponentId = ref('');
 const inspectedZoneKey = ref(null);
 const zoneInspectorElement = ref(null);
 const zoneFilter = ref('all');
+const zoneOperationCount = ref(1);
+const savedZoneLists = ref(loadPixiZoneLists());
+const zoneListSettings = computed(() => savedZoneLists.value ?? resolvePixiZoneLists(props.zoneLists ?? undefined));
+// The lists the player opened or closed by hand, by `playerId:zoneId`.
+const zoneListToggles = ref({});
 const swipeStartX = ref(null);
 const drawerOpen = ref(typeof window === 'undefined' || window.innerWidth >= 1280);
 const settingsOpen = ref(false);
@@ -1508,7 +1587,11 @@ const inspectedZone = computed(() => {
 });
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
 // Zones list their oldest card first; the viewer shows the newest first.
-const zoneCardsNewestFirst = computed(() => [...(inspectedZone.value?.zone.cards ?? [])].reverse());
+// A pile reads newest first; a zone that says `order: 'top-first'` (a library) from its top.
+const zoneCardsNewestFirst = computed(() => {
+    const cards = inspectedZone.value?.zone.cards ?? [];
+    return inspectedZone.value?.zone.order === 'top-first' ? [...cards] : [...cards].reverse();
+});
 const displayStackItems = computed(() => groupStackItems((activeScene.value.stack ?? [])
     .map(item => (item?.name ? { ...item, name: pixiStackItemName(item.name) } : item))));
 const stackItemsTopFirst = computed(() => [...displayStackItems.value].reverse());
@@ -3446,6 +3529,63 @@ function zoneChips(player) {
     });
 }
 
+// Players' seats only: a spectator's plate keeps opening the shared viewer.
+function zoneListed(player, zoneId) {
+    if (viewMode.value !== 'player') return false;
+    return pixiZoneListed(zoneListSettings.value, player, zoneId);
+}
+
+function zoneListOpen(player, zoneId) {
+    if (!zoneListed(player, zoneId)) return false;
+    return zoneListToggles.value[`${player.id}:${zoneId}`] ?? zoneListSettings.value.pinned;
+}
+
+function openZoneLists(player) {
+    if (!layers.value.plates) return [];
+    return zoneChips(player).filter(chip => zoneListOpen(player, chip.id));
+}
+
+// A listed pile's chip unrolls its list; any other chip opens the zone viewer.
+function handleZoneChip(player, chip) {
+    if (!zoneListed(player, chip.id)) {
+        openKnownZone(player, chip.zone);
+        return;
+    }
+    const key = `${player.id}:${chip.id}`;
+    zoneListToggles.value = { ...zoneListToggles.value, [key]: !zoneListOpen(player, chip.id) };
+}
+
+// A tap on a name (touch screens have no hover) shows the card, a second one hides it.
+function pickZoneListCard(card) {
+    if (previewCard.value && previewCard.value.name === card?.name) leaveCardHover();
+    else emitCardHover(card);
+}
+
+// The player's choice in the settings menu, kept on this device.
+function setZoneLists(settings) {
+    const pinnedChanged = Boolean(settings.pinned) !== zoneListSettings.value.pinned;
+    savedZoneLists.value = resolvePixiZoneLists(settings);
+    if (pinnedChanged) zoneListToggles.value = {};
+    savePixiZoneLists(savedZoneLists.value);
+}
+
+function zoneOperationLabel(item) {
+    return String(item.label ?? '').replace('{count}', String(zoneOperationCount.value || 1));
+}
+
+// A sandbox zone operation (`zone.menu`): the host applies it to its game.
+function emitZoneAction({ player, zone }, item) {
+    if (item.disabled) return;
+    const size = Number(zone.count ?? zone.cards?.length ?? 0);
+    const count = Math.max(1, Math.min(Math.max(1, size), Math.floor(Number(zoneOperationCount.value) || 1)));
+    emit('sandbox-zone-action', {
+        actionId: item.id,
+        count,
+        playerId: player.id,
+        zoneId: zone.id,
+    });
+}
+
 function playerById(id) {
     return allPlayers.value.find(player => player.id === id) ?? null;
 }
@@ -4859,6 +4999,50 @@ button {
 .pixi-zone-chip.open { border-color: var(--gold-soft); color: var(--ink); outline: none; }
 .pixi-zone-chip.actionable { border-color: #59b3ff; box-shadow: 0 0 .8cqh rgb(89 179 255 / 45%); }
 
+/* Zone lists (table option): above my seat, below an opponent's. */
+.pixi-zone-lists {
+    position: absolute;
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: .6cqh;
+    width: max-content;
+    max-width: min(46cqw, 520px);
+    pointer-events: auto;
+}
+
+.pixi-player-hud-local .pixi-zone-lists { bottom: calc(100% + .8cqh); }
+.pixi-player-hud-opponent .pixi-zone-lists { top: calc(100% + .8cqh); align-items: flex-start; }
+
+/* The zone viewer's operations on the whole pile (sandbox). */
+.pixi-zone-ops {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6cqh;
+}
+
+.pixi-zone-ops button,
+.pixi-zone-ops input {
+    padding: .35cqh 1cqh;
+    border: 1px solid var(--line);
+    border-radius: 1.4cqh;
+    background: rgb(255 255 255 / 6%);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.pixi-zone-ops input { width: 5em; cursor: text; }
+.pixi-zone-ops-count { display: inline-flex; align-items: center; gap: .6cqh; }
+.pixi-zone-ops button:disabled { opacity: .45; cursor: default; }
+
+.pixi-sandbox-settings {
+    align-self: flex-end;
+    pointer-events: auto;
+}
+
 .pixi-hand-count {
     position: absolute;
     z-index: 3;
@@ -5309,7 +5493,16 @@ button {
     text-align: center;
 }
 
+.pixi-sandbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 100%;
+    pointer-events: auto;
+}
+
 .pixi-sandbox-actions {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -5318,6 +5511,7 @@ button {
 }
 
 .pixi-sandbox-actions button,
+.pixi-sandbox-settings-toggle,
 .pixi-sandbox-menu button {
     min-height: 32px;
     padding: 4px 12px;
@@ -5373,7 +5567,10 @@ button {
         white-space: nowrap;
     }
 
+    .pixi-sandbox-row { width: 100%; }
+
     .pixi-sandbox-actions {
+        flex: 1 1 auto;
         flex-wrap: nowrap;
         justify-content: flex-start;
         overflow-x: auto;
@@ -5390,6 +5587,7 @@ button {
     /* One seat and no opponent: the seat moves up under the bar, clear of the hand. */
     /* (The layout places the seat inline: these win over it here only.) */
     .pixi-sandbox .pixi-player-hud-local { top: 84px !important; bottom: auto !important; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { top: calc(100% + 6px); bottom: auto; align-items: flex-start; max-width: calc(100cqw - 24px); }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { display: flex; flex-wrap: wrap; }
     .pixi-sandbox .pixi-counter-inspector { top: calc(84px + 12cqh); }
 }

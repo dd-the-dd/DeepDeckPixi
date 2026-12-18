@@ -25,7 +25,27 @@ export const PixiGame: DefineComponent<{
     history?: Record<string, unknown>[] | null;
     /** The table's music and effects; null: silent. Emits `sound-state` ({@link PixiSoundState}). */
     sound?: PixiTableSound | null;
+    /**
+     * Zone lists: which public piles a seat's chip unrolls as card names (players'
+     * view, the local sideboard only). The player's choice in the settings wins.
+     * Emits `sandbox-zone-action` ({ actionId, count, playerId, zoneId }) for a
+     * sandbox zone's `menu`.
+     */
+    zoneLists?: Partial<PixiZoneListSettings> | null;
 }>;
+
+export type PixiZoneListZone = 'graveyard' | 'exile' | 'sideboard';
+export interface PixiZoneListSettings { zones: PixiZoneListZone[]; pinned: boolean }
+export interface PixiZoneListEntry { id: string; name: string; count: number; card: Record<string, unknown> }
+export const PIXI_ZONE_LIST_ZONES: readonly PixiZoneListZone[];
+export const defaultPixiZoneLists: Readonly<PixiZoneListSettings>;
+export function resolvePixiZoneLists(value?: Partial<PixiZoneListSettings> | null): PixiZoneListSettings;
+/** Whether a player's zone unrolls as a list: a sideboard for its owner only. */
+export function pixiZoneListed(settings: PixiZoneListSettings, player: { local?: boolean } | null, zoneId: string): boolean;
+/** A zone's known cards newest first, copies grouped; `hidden` counts what the viewer may not see. */
+export function pixiZoneListEntries(zone: { cards?: Record<string, unknown>[]; count?: number } | null): { entries: PixiZoneListEntry[]; total: number; hidden: number };
+export function loadPixiZoneLists(storage?: Pick<Storage, 'getItem'> | null): PixiZoneListSettings | null;
+export function savePixiZoneLists(settings: Partial<PixiZoneListSettings>, storage?: Pick<Storage, 'setItem'> | null): void;
 
 export interface PixiLabels {
     /**
@@ -473,7 +493,8 @@ export type PixiSandboxGameState = Record<string, unknown> & {
 export type PixiSandboxGameEvent =
     | { kind: 'action'; actionId: string }
     | { kind: 'card-action'; actionId: string; cardId: string }
-    | { kind: 'card-double-click'; cardId: string };
+    | { kind: 'card-double-click'; cardId: string }
+    | { kind: 'zone-action'; actionId: string; count?: number };
 
 export const PIXI_SANDBOX_OPENING_HAND: number;
 export const PIXI_SANDBOX_STARTING_LIFE: number;
@@ -488,6 +509,8 @@ export function pixiSandboxGameScene(state: PixiSandboxGameState, labels?: PixiS
 export function pixiSandboxGameAction(state: PixiSandboxGameState, event: PixiSandboxGameEvent, seed?: () => number): Record<string, unknown> | null;
 export function pixiSandboxGameActions(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxBar['actions'];
 export function pixiSandboxGameCardMenu(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
+/** A zone's operations (`zone:<from>:<to>`); a `counted` one takes the player's number. */
+export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: string, labels?: PixiSandboxGameLabels): Array<PixiSandboxItem & { counted?: boolean }>;
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
 export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
 export function pixiSandboxIsSpell(typeLine: string): boolean;

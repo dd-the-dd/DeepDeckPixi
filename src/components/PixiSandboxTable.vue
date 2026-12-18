@@ -9,6 +9,7 @@
     mode="play"
     @sandbox-action="choose({ kind: 'action', actionId: $event?.id })"
     @sandbox-card-action="choose({ kind: 'card-action', actionId: $event?.actionId, cardId: $event?.cardId })"
+    @sandbox-zone-action="choose({ kind: 'zone-action', actionId: $event?.actionId, count: $event?.count })"
     @card-double-click="choose({ kind: 'card-double-click', cardId: $event?.card?.id })"
   />
 </template>
@@ -16,7 +17,8 @@
 <script setup>
 // The table in sandbox mode, ready to use: give it a deck and it runs a
 // one-player playtest by itself (shuffle, opening hand and mulligans, draw,
-// zones, tap, counters, the deck's tokens, restart). No engine, no rule, no
+// zones one card or a whole pile at a time, tap, counters, extra turns, the
+// deck's tokens, restart). No engine, no rule, no
 // request: the host only supplies the decklist, its tokens and the text.
 import { computed, shallowRef, watch } from 'vue';
 import PixiGame from './PixiGamePrototype.vue';
