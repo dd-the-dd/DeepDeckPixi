@@ -711,7 +711,7 @@ describe('direction B seats and zones', () => {
     });
 
     test('opens a graveyard from its chip, newest first, with type filters, and closes on Escape', async () => {
-        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene(), zoneLists: { zones: [] } } });
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene(), visualPreferences: { zoneListGraveyard: false, zoneListExile: false, zoneListSideboard: false } } });
         expect(wrapper.find('span[data-zone="library"]').exists()).toBe(true);
         await wrapper.get('button[data-zone="graveyard"]').trigger('click');
         await wrapper.vm.$nextTick();
@@ -734,7 +734,7 @@ describe('direction B seats and zones', () => {
     });
 
     test('closes the zone viewer on a click outside its panel', async () => {
-        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene(), zoneLists: { zones: [] } } });
+        const wrapper = mount(PixiGamePrototype, { props: { scene: seatScene(), visualPreferences: { zoneListGraveyard: false, zoneListExile: false, zoneListSideboard: false } } });
         await wrapper.get('button[data-zone="graveyard"]').trigger('click');
         await wrapper.get('.pixi-zone-viewer').trigger('click');
         expect(wrapper.find('.pixi-zone-viewer').exists()).toBe(false);
@@ -747,7 +747,7 @@ describe('direction B seats and zones', () => {
             { ...scene.players[1], id: 'p3', name: 'Jules', priority: false },
             { ...scene.players[1], id: 'p4', name: 'Inès', priority: false, zones: [{ cards: [], count: 0, id: 'graveyard' }] },
         );
-        const wrapper = mount(PixiGamePrototype, { props: { scene, zoneLists: { zones: [] } } });
+        const wrapper = mount(PixiGamePrototype, { props: { scene, visualPreferences: { zoneListGraveyard: false, zoneListExile: false, zoneListSideboard: false } } });
         expect(wrapper.classes()).toContain('pixi-table-multi');
         expect(wrapper.findAll('.pixi-seat-compact')).toHaveLength(3);
         const ines = wrapper.get('[data-player-id="p4"]');
@@ -1728,10 +1728,10 @@ describe('zone lists', () => {
         wrapper.unmount();
     });
 
-    test('the settings choose the piles and pin them open, saved on the device', async () => {
+    test('Visual preferences in the settings choose the piles and pin them open, saved on the device', async () => {
         localStorage.clear();
         const wrapper = mount(PixiGamePrototype, {
-            props: { scene: matchScene(), mode: 'play', zoneLists: { zones: ['graveyard'], pinned: true } },
+            props: { scene: matchScene(), mode: 'play', visualPreferences: { zoneListExile: false, zoneListSideboard: false, zoneListPinned: true } },
         });
         expect(wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone'))).toEqual(['graveyard', 'graveyard']);
         // Not listed: the exile chip opens the viewer as before.
@@ -1739,20 +1739,50 @@ describe('zone lists', () => {
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
         await wrapper.vm.closeKnownZone();
 
-        const settings = wrapper.get('.pixi-zone-list-settings');
-        const boxes = settings.findAll('input[type="checkbox"]');
-        expect(settings.findAll('label').map(label => label.text())).toEqual(['Cimetière', 'Exil', 'Réserve', 'Épinglées ouvertes']);
-        await boxes[1].setValue(true);
+        const section = wrapper.get('.pixi-settings-menu .pixi-visual-preferences');
+        expect(section.get('legend').text()).toBe('Préférences visuelles');
+        expect(section.findAll('.pixi-preference').map(control => control.text())).toEqual([
+            'Dérouler le cimetière', 'Dérouler l’exil', 'Dérouler ma réserve', 'Dérouler aussi les piles adverses', 'Listes épinglées ouvertes',
+        ]);
+        expect(section.find('[data-preference="spectatorPresentation"]').exists(), 'spectators only').toBe(false);
+        await section.get('[data-preference="zoneListExile"] input').setValue(true);
         expect(wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone')).sort()).toEqual(['exile', 'graveyard', 'graveyard']);
-        await boxes[3].setValue(false);
+        await section.get('[data-preference="zoneListOpponents"] input').setValue(false);
+        expect(seat(wrapper, 'them').find('.pixi-zone-list').exists(), 'my piles only').toBe(false);
+        await section.get('[data-preference="zoneListPinned"] input').setValue(false);
         expect(wrapper.find('.pixi-zone-list').exists()).toBe(false);
-        expect(JSON.parse(localStorage.getItem('deepdeck-pixi:zone-lists'))).toEqual({ zones: ['graveyard', 'exile'], pinned: false });
+        expect(JSON.parse(localStorage.getItem('deepdeck-pixi:visual-preferences'))).toEqual({
+            zoneListExile: true, zoneListOpponents: false, zoneListPinned: false,
+        });
         wrapper.unmount();
 
-        const again = mount(PixiGamePrototype, { props: { scene: matchScene(), mode: 'play', zoneLists: { zones: [], pinned: true } } });
-        await seat(again, 'them').get('.pixi-zone-chip[data-zone="exile"]').trigger('click');
-        expect(again.find('.pixi-zone-list[data-zone="exile"]').exists(), 'the saved choice wins').toBe(true);
+        const again = mount(PixiGamePrototype, { props: { scene: matchScene(), mode: 'play', visualPreferences: { zoneListPinned: true } } });
+        expect(again.find('.pixi-zone-list').exists(), 'the saved choice wins over the host default').toBe(false);
         again.unmount();
+        localStorage.clear();
+    });
+
+    test('a spectator picks the Artistic or the Standard presentation from the dock settings', async () => {
+        localStorage.clear();
+        const scene = matchScene();
+        scene.viewMode = 'spectator';
+        const wrapper = mount(PixiGamePrototype, { props: { scene, mode: 'replay' } });
+        expect(wrapper.find('.pixi-scoreboard').exists(), 'Artistic by default').toBe(true);
+        // The watch dock starts folded; unfolded, it shows the settings.
+        expect(wrapper.find('.pixi-settings-dock-toggle').exists()).toBe(false);
+        await wrapper.get('.pixi-dock-handle').trigger('click');
+        await wrapper.get('.pixi-settings-dock-toggle').trigger('click');
+        const choice = wrapper.get('.pixi-settings-popover [data-preference="spectatorPresentation"]');
+        expect(choice.findAll('label').map(label => label.text())).toEqual(['Artistique', 'Standard']);
+        await choice.findAll('input')[1].setValue(true);
+        expect(wrapper.find('.pixi-scoreboard').exists(), 'Standard: the player presentation').toBe(false);
+        expect(wrapper.find('.pixi-story-rail').exists()).toBe(false);
+        expect(wrapper.findAll('.pixi-player-hud')).toHaveLength(2);
+        expect(wrapper.get('.pixi-settings-dock-toggle').exists(), 'the way back stays').toBe(true);
+        expect(JSON.parse(localStorage.getItem('deepdeck-pixi:visual-preferences'))).toEqual({ spectatorPresentation: 'standard' });
+        await wrapper.get('.pixi-settings-popover [data-preference="spectatorPresentation"] input').setValue(true);
+        expect(wrapper.find('.pixi-scoreboard').exists()).toBe(true);
+        wrapper.unmount();
         localStorage.clear();
     });
 
@@ -1781,9 +1811,10 @@ describe('zone lists', () => {
             [{ actionId: 'zone:library:graveyard', count: 2, playerId: 'me', zoneId: 'library' }],
             [{ actionId: 'zone:library:graveyard', count: 3, playerId: 'me', zoneId: 'library' }],
         ]);
-        // The sandbox bar has its own settings button for the zone lists.
-        await wrapper.get('.pixi-sandbox-settings-toggle').trigger('click');
-        expect(wrapper.find('.pixi-sandbox-settings .pixi-zone-list-settings').exists()).toBe(true);
+        // The sandbox's settings sit in the bottom-right dock.
+        expect(wrapper.find('.pixi-sandbox-actions .pixi-settings-toggle').exists()).toBe(false);
+        await wrapper.get('.pixi-actions .pixi-settings-dock-toggle').trigger('click');
+        expect(wrapper.find('.pixi-settings-popover .pixi-visual-preferences').exists()).toBe(true);
         wrapper.unmount();
     });
 });
