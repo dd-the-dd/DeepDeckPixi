@@ -23,6 +23,7 @@ import {
     turnNumber,
     zoneCards,
 } from './facts.mjs';
+import { zoneMoveEvents } from './zoneMoves.mjs';
 
 /**
  * Game events between two consecutive scenes, in the order a viewer reads
@@ -30,8 +31,9 @@ import {
  * completed with zone moves, combat declarations, counters, eliminations and
  * the end of the game. Pure: the same two scenes always give the same list.
  *
- * Event types: turnStart, land, enter, counter, leave, cast, attack, block,
- * life, eliminated, gameOver. A `leave` with `by.playerId` different from the
+ * Event types: turnStart, land, enter, counter, leave, cast, move, attack,
+ * block, life, eliminated, gameOver. A `move` is a card moving between zones
+ * off the battlefield (a draw, a mill, a discard; see zoneMoves.mjs). A `leave` with `by.playerId` different from the
  * card's controller is a removal.
  */
 
@@ -81,7 +83,8 @@ function indexes(scene) {
         // card cannot leave and another arrive in every zone unnoticed.
         parts.push(player.id, player.life, isEliminated(player), battlefield(player).length, tapped,
             handCards(player).length, zoneCards(player, 'graveyard').length, zoneCards(player, 'exile').length,
-            zoneCards(player, 'library').length, zone(player, 'library')?.count ?? '');
+            zoneCards(player, 'library').length, zone(player, 'library')?.count ?? '', player.handCount ?? '',
+            zoneCards(player, 'commandZone').length, zoneCards(player, 'sideboard').length);
     }
     for (const item of stackItems(scene)) parts.push(item.id);
     for (const link of Array.isArray(scene?.combat) ? scene.combat : []) parts.push(link.key ?? `${link.kind}:${link.sourceCardId}`);
@@ -228,6 +231,8 @@ export function transitionEvents(previous, next) {
         });
     }
 
+    events.push(...zoneMoveEvents(previous, next));
+
     // Combat declarations: attacks grouped by attacker and defender, then blocks.
     const linkKey = link => link.key ?? `${link.kind}:${link.sourceCardId}:${link.targetPlayerId || link.targetCardId}`;
     const previousLinks = new Set((previous.combat ?? []).map(linkKey));
@@ -292,7 +297,7 @@ export function transitionEvents(previous, next) {
 
 /** Events that make a frame worth watching at normal speed. */
 export function isQuietEvent(event) {
-    if (event.type === 'turnStart' || event.type === 'land') return true;
+    if (event.type === 'turnStart' || event.type === 'land' || event.type === 'move') return true;
     if (event.type === 'cast') return !event.spell;
     if (event.type === 'enter') return event.token && !event.creature;
     if (event.type === 'leave') return Boolean(event.card?.land) && !isRemoval(event);

@@ -677,6 +677,24 @@
       </div>
     </section>
 
+    <!-- Cards moving between zones (draw, mill, discard…), in every mode. -->
+    <img
+      v-for="flight in moveFlights"
+      :key="flight.id"
+      class="pixi-move-flight"
+      :class="{ back: !flight.imageUrl }"
+      :src="domImageUrl(flight.imageUrl || magicCardBackUrl)"
+      :style="{
+        left: `${Math.round(flight.x)}px`,
+        top: `${Math.round(flight.y)}px`,
+        '--dx': `${Math.round(flight.dx)}px`,
+        '--dy': `${Math.round(flight.dy)}px`,
+        '--move-ms': `${flight.duration}ms`,
+        '--move-delay': `${flight.delay}ms`,
+      }"
+      alt=""
+      aria-hidden="true"
+    >
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
       <img :src="domImageUrl(previewCard.imageUrl)" alt="">
     </div>
@@ -1096,7 +1114,7 @@
           v-for="action in sandboxBar.actions"
           :key="action.id"
           type="button"
-          :class="{ primary: action.primary }"
+          :class="{ primary: action.primary, suggested: action.suggested }"
           :disabled="action.disabled"
           :aria-keyshortcuts="action.shortcut || undefined"
           :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
@@ -1211,6 +1229,7 @@ import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
+import { zoneMoveEvents } from '../helpers/broadcast/zoneMoves.mjs';
 import {
     loadPixiVisualPreferences,
     resolvePixiVisualPreferences,
@@ -1442,6 +1461,7 @@ const castShow = ref(null);
 const sideboardShow = ref(null);
 const castNewest = computed(() => castShow.value?.cards.at(-1) ?? null);
 const snapFlights = ref([]);
+const moveFlights = ref([]);
 const snapImpacts = ref([]);
 const lifeDrops = ref([]);
 const caption = ref(null);
@@ -3910,6 +3930,7 @@ watch(
     () => [activeScene.value, focusedOpponentId.value, compactViewport.value],
     () => {
         playCinematics(activeScene.value);
+        playCardMoves(activeScene.value);
         if (app) {
             renderLiveScene();
         }
@@ -4264,6 +4285,57 @@ let previousEventScene = activeScene.value;
 let cinematicSerial = 0;
 let cameraKey = 0;
 const cinematicTimers = new Set();
+// Draws, mills, discards…: the cards that moved between two scenes fly from
+// one zone to the other, the same in a match, a spectated game and a sandbox.
+const MOVE_FLIGHTS_PER_STEP = 6;
+const MOVE_FLIGHT_MS = 520;
+const MOVE_FLIGHT_STAGGER_MS = 90;
+let previousMoveScene = activeScene.value;
+function playCardMoves(scene) {
+    const previous = previousMoveScene;
+    previousMoveScene = scene;
+    if (!previous || previous === scene || !visualPreferences.value.animateCardMoves || prefersReducedMotion()) return;
+    let shown = 0;
+    for (const move of zoneMoveEvents(previous, scene)) {
+        const from = zoneAnchor(move.playerId, move.from);
+        const to = zoneAnchor(move.playerId, move.to);
+        if (!from || !to) continue;
+        for (let index = 0; index < move.count && shown < MOVE_FLIGHTS_PER_STEP; index += 1, shown += 1) {
+            const flight = {
+                delay: index * MOVE_FLIGHT_STAGGER_MS,
+                duration: MOVE_FLIGHT_MS,
+                dx: to.x - from.x,
+                dy: to.y - from.y,
+                id: (cinematicSerial += 1),
+                // A card's face only where the scene shows it to this viewer.
+                imageUrl: move.cards[index]?.imageUrl ?? '',
+                x: from.x,
+                y: from.y,
+            };
+            moveFlights.value = [...moveFlights.value, flight];
+            cinematicLater(() => {
+                moveFlights.value = moveFlights.value.filter(entry => entry.id !== flight.id);
+            }, flight.delay + flight.duration + 80);
+        }
+    }
+}
+
+// Where a zone sits on screen, in table pixels: its chip on the seat, the
+// local hand at the bottom, anything else the player's portrait.
+function zoneAnchor(playerId, zoneId) {
+    const root = tableRoot.value;
+    const table = root?.getBoundingClientRect?.();
+    if (!root || !table) return null;
+    const player = allPlayers.value.find(candidate => String(candidate.id) === String(playerId));
+    if (zoneId === 'hand' && player?.local) return { x: table.width / 2, y: table.height * 0.93 };
+    const id = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(String(playerId)) : String(playerId);
+    const seat = root.querySelector(`.pixi-player-hud[data-player-id="${id}"]`);
+    const element = seat?.querySelector(`.pixi-zone-chip[data-zone="${zoneId}"]`) ?? seat?.querySelector('.pixi-avatar') ?? seat;
+    const box = element?.getBoundingClientRect?.();
+    if (!box || (!box.width && !box.height)) return null;
+    return { x: box.left - table.left + box.width / 2, y: box.top - table.top + box.height / 2 };
+}
+
 function cinematicLater(callback, delay) {
     const timer = window.setTimeout(() => {
         cinematicTimers.delete(timer);
@@ -5593,6 +5665,12 @@ button {
     cursor: pointer;
 }
 
+.pixi-sandbox-actions button.suggested {
+    border-color: #e0b85c;
+    box-shadow: inset 0 0 0 1px rgb(224 184 92 / 45%);
+    color: #f6dfa6;
+}
+
 .pixi-sandbox-actions button.primary,
 .pixi-sandbox-menu button.primary {
     border-color: #f4f1ea;
@@ -6559,6 +6637,20 @@ button {
     pointer-events: none;
 }
 
+.pixi-move-flight {
+    position: absolute;
+    z-index: 27;
+    width: 7cqh;
+    min-width: 34px;
+    aspect-ratio: 63 / 88;
+    border-radius: .6cqh;
+    box-shadow: 0 .8cqh 2cqh rgb(0 0 0 / 70%);
+    opacity: 0;
+    transform: translate(-50%, -50%);
+    animation: pixi-move var(--move-ms, 520ms) cubic-bezier(.3, .7, .4, 1) var(--move-delay, 0ms) forwards;
+    pointer-events: none;
+}
+
 .pixi-snap-hit,
 .pixi-snap-clash { box-shadow: 0 0 0 .25cqh var(--attack), 0 1.4cqh 3cqh rgb(0 0 0 / 75%); }
 
@@ -6686,6 +6778,13 @@ button {
 
 @keyframes pixi-cast-in {
     from { transform: scale(.7) translateY(4cqh); }
+}
+
+@keyframes pixi-move {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); }
+    15% { opacity: 1; transform: translate(-50%, -50%) translate(calc(var(--dx) * .05), calc(var(--dy) * .05 - 1.5cqh)) scale(1.05); }
+    85% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(.8); }
 }
 
 @keyframes pixi-snap {
@@ -7415,6 +7514,7 @@ button {
     .pixi-life-orb.hit,
     .pixi-orb-float,
     .pixi-snap,
+    .pixi-move-flight,
     .pixi-impact,
     .pixi-life-drop,
     .pixi-lower-third,

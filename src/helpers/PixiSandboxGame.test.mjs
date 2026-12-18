@@ -7,6 +7,8 @@ import {
     pixiSandboxGameReduce,
     pixiSandboxGameScene,
     pixiSandboxGameZoneMenu,
+    pixiSandboxEffectLabel,
+    pixiSandboxGameActions,
     pixiSandboxRow,
     pixiSandboxTokenChoices,
     pixiSandboxZoneOf,
@@ -310,5 +312,63 @@ describe('sandbox game', () => {
         expect(player.zones.find(zone => zone.id === 'graveyard').menu).toEqual([]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }));
         expect(state.zones.graveyard).toHaveLength(2);
+    });
+
+    test('a card\'s projected effects are one-click actions, through one table', () => {
+        const effects = {
+            name: 'Mill',
+            cards: [
+                { name: 'Island', quantity: 30, typeLine: 'Basic Land — Island' },
+                { name: 'Tome Scour', quantity: 10, typeLine: 'Sorcery', effects: [{ op: 'mill', count: 5, who: 'target', when: 'resolve' }] },
+                { name: 'Hedron Crab', quantity: 10, typeLine: 'Creature — Crab', effects: [
+                    { op: 'mill', count: 3, who: 'target', when: 'activated' },
+                    { op: 'draw', count: 99, who: 'self', when: 'enters' },
+                    { op: 'mill', count: 2, who: 'opponent', when: 'enters' },
+                    { op: 'shuffle', count: 1, who: 'self', when: 'resolve' },
+                    { op: 'mill', count: 'X', who: 'self', when: 'resolve' },
+                ] },
+                { name: 'Bowmasters', quantity: 10, typeLine: 'Creature — Orc', effects: [{ op: 'token', count: 2, token: 'Orc Army', who: 'self', when: 'enters' }] },
+            ],
+            tokens: [{ name: 'Orc Army', typeLine: 'Token Creature — Orc Army', imageUrl: 'https://img/orc.jpg', power: '0', toughness: '0' }],
+        };
+        let state = play(createPixiSandboxGame(effects, 2), { type: 'keep' });
+        const crab = Object.values(state.cards).find(entry => entry.name === 'Hedron Crab');
+        expect(crab.effects, 'no opponent in a sandbox; unknown ops and counts dropped; 60 at most')
+            .toEqual([{ op: 'mill', count: 3, when: 'activated' }, { op: 'draw', count: 60, when: 'enters' }]);
+        expect(pixiSandboxEffectLabel({ op: 'token', count: 2, token: 'Orc Army' })).toBe('Create 2 Orc Army');
+
+        // A spell: cast, its effect suggested on the bar, one click mills.
+        const scour = Object.values(state.cards).find(entry => entry.name === 'Tome Scour').id;
+        state = play(state, { type: 'move', id: scour, to: 'hand' }, { type: 'play', id: scour });
+        expect(state.zones.stack).toEqual([scour]);
+        const bar = pixiSandboxGameActions(state);
+        expect(bar.slice(0, 2).map(action => [action.id, action.label])).toEqual([
+            [`suggest:${scour}:0`, 'Tome Scour: Mill 5'], ['dismiss', 'Dismiss'],
+        ]);
+        expect(pixiSandboxGameCardMenu(state, state.cards[scour], 'stack')[0]).toEqual({ id: 'effect:0', label: 'Mill 5', primary: true });
+        const top = state.zones.library.slice(0, 5);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: `suggest:${scour}:0` }));
+        expect(state.zones.graveyard).toEqual(top);
+        expect(state.suggestions, 'used').toEqual([]);
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: `suggest:${scour}:0` }), 'gone').toBeNull();
+
+        // A permanent: its "enters" effect is suggested, never run by itself; the activated one is in its menu.
+        const bowmasters = Object.values(state.cards).find(entry => entry.name === 'Bowmasters').id;
+        state = play(state, { type: 'move', id: bowmasters, to: 'battlefield' });
+        expect(state.zones.battlefield).toEqual([bowmasters]);
+        expect(state.suggestions).toEqual([{ cardId: bowmasters, index: 0 }]);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'effect:0', cardId: bowmasters }));
+        const armies = state.zones.battlefield.filter(id => state.cards[id].name === 'Orc Army');
+        expect(armies).toHaveLength(2);
+        expect(state.cards[armies[0]].imageUrl, 'the deck\'s printing').toBe('https://img/orc.jpg');
+        expect(state.log.at(-1)).toBe('Created a token: 2 × Orc Army.');
+        const crabId = crab.id;
+        state = play(state, { type: 'move', id: crabId, to: 'battlefield' });
+        expect(pixiSandboxGameCardMenu(state, state.cards[crabId], 'battlefield').slice(0, 2).map(item => item.label)).toEqual(['Mill 3', 'Draw 60']);
+        expect(state.suggestions.map(entry => entry.cardId)).toEqual([crabId]);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'dismiss' }));
+        expect(state.suggestions).toEqual([]);
+        state = play(state, { type: 'move', id: crabId, to: 'hand' }, { type: 'move', id: crabId, to: 'battlefield' }, { type: 'nextTurn' });
+        expect(state.suggestions, 'a new turn clears them').toEqual([]);
     });
 });
