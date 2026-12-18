@@ -114,6 +114,30 @@ describe('PixiBroadcastStage', () => {
         expect((wrapper.emitted('broadcast-cue') ?? []).length).toBeGreaterThan(0);
     });
 
+    test('sound: the table hears the director, its tension and its stingers, under the host\'s settings', async () => {
+        const all = scenes();
+        const SoundTable = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels', 'format', 'sound'], template: '<div class="table-stub"></div>' };
+        const sound = { settings: { enabled: true, theme: 'tides' }, layer: 'calm', resetKey: 'g1:0' };
+        const wrapper = mount(PixiBroadcastStage, {
+            global: { stubs: { BroadcastLayer: BroadcastLayerStub, PixiGame: SoundTable } },
+            props: { frameIndex: 0, matchContext: duelContext, scenes: all, settings: 'broadcast', sound },
+        });
+        for (let frame = 1; frame < all.length; frame += 1) await wrapper.setProps({ frameIndex: frame });
+        const heard = wrapper.findComponent(SoundTable).props('sound');
+        expect(heard.settings).toEqual(sound.settings);
+        expect(heard.layer).toBe('calm');
+        const cues = (wrapper.emitted('broadcast-cue') ?? []).map(([cue]) => cue);
+        if (cues.some(cue => cue.kind === 'tension')) expect(heard.tension).toBe(cues.filter(cue => cue.kind === 'tension').at(-1).level);
+        if (cues.some(cue => cue.kind === 'sound')) expect(heard.stinger).toMatchObject({ sound: cues.filter(cue => cue.kind === 'sound').at(-1).cue });
+        expect(cues.some(cue => cue.kind === 'tension' || cue.kind === 'sound')).toBe(true);
+        // A new game forgets the tension until the director speaks again.
+        await wrapper.setProps({ sound: { ...sound, resetKey: 'g2:0' } });
+        expect(wrapper.findComponent(SoundTable).props('sound').tension).toBeNull();
+        // Without the prop, the table stays silent.
+        await wrapper.setProps({ sound: undefined });
+        expect(wrapper.findComponent(SoundTable).props('sound')).toBeNull();
+    });
+
     test('replay: the host scene is shown when given, the frames only feed the director', async () => {
         const all = scenes();
         const rich = { ...all[3], rich: true };

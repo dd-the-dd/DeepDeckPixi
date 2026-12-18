@@ -23,6 +23,8 @@ export const PixiGame: DefineComponent<{
     camera?: { zoom: number; x: number; y: number } | null;
     /** Replays: the scenes up to the shown one; a backward seek or a jump rebuilds the story rail. */
     history?: Record<string, unknown>[] | null;
+    /** The table's music and effects; null: silent. Emits `sound-state` ({@link PixiSoundState}). */
+    sound?: PixiTableSound | null;
 }>;
 
 export interface PixiLabels {
@@ -440,3 +442,95 @@ export const PIXI_PORTRAIT_MARGINS: Readonly<{ left: number; right: number }>;
 export function pixiPortraitTable(options?: { width?: number; height?: number; format?: string | null }): boolean;
 /** Portrait spectator layout: the bands for a duel, a 2x2 grid for three or four players. */
 export function pixiPortraitLayout(options: { width: number; height: number; players?: Array<{ id: string; local?: boolean }> }): Record<string, unknown>;
+
+// ------------------------------------------------------------------ sound
+
+export type MusicLayer = 'calm' | 'tension' | 'climax';
+export type AmbientLayer = 'silent' | MusicLayer;
+export type MusicThemeId = 'arena' | 'sylvan' | 'artifice' | 'savanna' | 'crypt' | 'dragonfire' | 'tides' | 'goblin' | 'celestial';
+/** Auto: from the decks; shuffle: one theme per game; or one theme. */
+export type MusicThemeChoice = 'auto' | 'shuffle' | MusicThemeId;
+export type MatchCue =
+    | 'cast' | 'land' | 'arrival' | 'attack' | 'block' | 'damage' | 'death' | 'removal' | 'lifeGain'
+    | 'ability' | 'trigger' | 'counter' | 'draw' | 'mill' | 'shuffle' | 'phase' | 'turn' | 'finish';
+export type BroadcastSound = 'highlight' | 'lineCut' | 'lethal' | 'bigCast' | 'elimination' | 'victory';
+
+export type PixiSoundSettings = { enabled: boolean; volume: number; chimes: boolean; music: number; effects: number; voice: number; theme: MusicThemeChoice };
+/** A card as decklists give it; only these fields are read for the theme. */
+export type MusicThemeCard = { typeLine?: unknown; manaCost?: unknown; quantity?: unknown; isToken?: unknown; isGamePiece?: unknown };
+
+/** The `sound` prop of PixiGame and PixiBroadcastStage (see PixiMatchSound.vue). */
+export type PixiTableSound = {
+    settings?: Partial<PixiSoundSettings> | null;
+    /** The host's settled music layer; without it, the scene's. */
+    layer?: AmbientLayer | null;
+    /** The director's tension (0–1); the broadcast stage fills it from its own cues. */
+    tension?: number | null;
+    /** One effect cue per new id. */
+    signal?: { id: number; cue: MatchCue; amount?: number } | null;
+    /** One director stinger per new id; the broadcast stage fills it from its own cues. */
+    stinger?: { id: number; sound: BroadcastSound } | null;
+    /** Decklists for the automatic theme; without them, the cards the scene shows. */
+    decks?: MusicThemeCard[][] | null;
+    gameKey?: string;
+    resetKey?: string;
+};
+export type PixiSoundState = { running: boolean; needsGesture: boolean; error: string; theme: MusicThemeId };
+
+export const PixiMatchSound: DefineComponent<PixiTableSound & { scene?: Record<string, unknown> | null }>;
+
+export type SoundGraph = {
+    context: AudioContext;
+    master: GainNode;
+    music: GainNode;
+    effects: GainNode;
+    voice: GainNode;
+    duck: GainNode;
+    limiter: DynamicsCompressorNode;
+};
+export type MixVolumes = { enabled: boolean; volume: number; music: number; effects: number; voice?: number };
+export const BROADCAST_SOUNDS: readonly BroadcastSound[];
+export const MUSIC_HEADROOM: number;
+export const DUCK_LEVEL: number;
+export const DUCK_SECONDS: number;
+export const STINGER_CUES: ReadonlySet<MatchCue>;
+export const STINGER_SECONDS: Readonly<Record<BroadcastSound, number>>;
+export function createSoundGraph(context: AudioContext): SoundGraph;
+/** The live graph of the page (the video recorder taps its limiter), or null. */
+export function currentSoundGraph(): SoundGraph | null;
+export function applyVolumes(graph: SoundGraph, volumes: MixVolumes): void;
+export function duckMusic(graph: SoundGraph, seconds?: number): void;
+export function disposeSoundGraph(graph: SoundGraph): void;
+export function playCue(graph: SoundGraph, cue: MatchCue, amount?: number): AudioScheduledSourceNode[];
+export function playStinger(graph: SoundGraph, sound: BroadcastSound): AudioScheduledSourceNode[];
+
+export type MusicTheme = {
+    id: MusicThemeId;
+    name: string;
+    evokes: string;
+    tempo: number;
+    stepsPerBar: number;
+    swing: number;
+    tonic: number;
+    mode: readonly number[];
+    [key: string]: unknown;
+};
+export const MUSIC_THEMES: Readonly<Record<MusicThemeId, MusicTheme>>;
+export const MUSIC_THEME_IDS: readonly MusicThemeId[];
+export const DEFAULT_MUSIC_THEME: MusicTheme;
+export function isMusicThemeId(value: unknown): value is MusicThemeId;
+export function autoMusicTheme(decks: ReadonlyArray<readonly MusicThemeCard[]>): MusicThemeId;
+export function resolveMusicTheme(choice: MusicThemeChoice, auto: MusicThemeId, gameKey: string): MusicThemeId;
+
+export const DEFAULT_SOUND_SETTINGS: Readonly<PixiSoundSettings>;
+export function normalizeSoundSettings(settings?: Partial<PixiSoundSettings> | null): PixiSoundSettings;
+
+/** Engine views as the cue rules read them (`sessionId`, `revision`, `state`). */
+export type AudibleView = { sessionId: string; revision: number; state?: Record<string, any> | null; [key: string]: unknown };
+export function matchCue(previous: AudibleView | null | undefined, next: AudibleView): MatchCue | null;
+export function cueAmount(cue: string | null, previous: AudibleView | null | undefined, next: AudibleView | null | undefined, sequence?: number): number;
+export function ambientLayer(view: AudibleView | null | undefined): AmbientLayer;
+export function musicLayer(heuristic: AmbientLayer, tension: number | null | undefined): AmbientLayer;
+export function tensionLayer(level: number): AmbientLayer;
+export function phaseForStep(step?: string): string | undefined;
+export function sceneLayer(scene: Record<string, unknown> | null | undefined): AmbientLayer;

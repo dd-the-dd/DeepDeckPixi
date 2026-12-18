@@ -17,6 +17,7 @@
           :directed="directed"
           :camera="cameraShot"
           :history="history"
+          :sound="tableSound"
           @broadcast-cue="forwardCue"
         />
       </div>
@@ -72,6 +73,7 @@
  * shot: cold open, intro).
  */
 import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch } from 'vue';
+import { broadcastAudioCue } from '../../helpers/audio/matchCues.mjs';
 import PixiGame from '../PixiGamePrototype.vue';
 import BroadcastLayer from './BroadcastLayer.vue';
 import { preloadBroadcastImages } from './broadcastImages.mjs';
@@ -97,8 +99,33 @@ const props = defineProps({
     labels: { type: Object, default: () => ({}) },
     /** Live delay in frames; default from the settings (bufferMs / frameMs). */
     bufferFrames: { type: Number, default: null },
+    /** The table's sound (PixiTableSound); the stage adds the director's tension and stingers. */
+    sound: { type: Object, default: null },
 });
 const emit = defineEmits(['broadcast-cue', 'hold', 'update:playbackRate']);
+
+// The table's sound hears the director: its tension leads the music once
+// given, and its sound cues play as stingers. A new `sound.resetKey` (a new
+// game, a seek) forgets the tension until the director speaks again.
+const directorAudio = ref({ tension: null, stinger: null });
+function hearCue(cue) {
+    const audio = broadcastAudioCue(cue);
+    if (!audio) return;
+    const current = directorAudio.value;
+    directorAudio.value = audio.kind === 'tension'
+        ? { ...current, tension: audio.level }
+        : { ...current, stinger: { id: (current.stinger?.id ?? 0) + 1, sound: audio.cue } };
+}
+watch(() => props.sound?.resetKey, () => { directorAudio.value = { ...directorAudio.value, tension: null }; });
+const tableSound = computed(() => {
+    const sound = props.sound;
+    if (!sound) return null;
+    return {
+        ...sound,
+        tension: sound.tension ?? directorAudio.value.tension,
+        stinger: sound.stinger ?? directorAudio.value.stinger,
+    };
+});
 
 /** How long a cue stays on screen when the director gives no duration. */
 const DEFAULT_CUE_MS = Object.freeze({
@@ -390,6 +417,7 @@ function applyCues(frame, cues) {
     const added = [];
     for (const cue of cues) {
         if (SIGNAL_KINDS.has(cue.kind)) {
+            hearCue(cue);
             emit('broadcast-cue', cue);
             continue;
         }
@@ -443,6 +471,7 @@ clock = setInterval(tick, 100);
 onBeforeUnmount(() => clearInterval(clock));
 
 function forwardCue(cue) {
+    hearCue(cue);
     emit('broadcast-cue', cue);
 }
 
