@@ -90,6 +90,9 @@ describe('sandbox game', () => {
         expect(scene.stack[0].name).toBe('Lightning Bolt');
         state = play(state, { type: 'resolve' });
         expect(state.zones.graveyard).toEqual([bolt]);
+        expect(state.log.slice(-4), 'one line per action').toEqual([
+            'Played Mountain.', 'Played Orcish Bowmasters.', 'Cast Lightning Bolt.', 'Lightning Bolt resolved.',
+        ]);
     });
 
     test('tap, untap, counters, and leaving play clears them', () => {
@@ -132,6 +135,7 @@ describe('sandbox game', () => {
         expect(tokens.items).toEqual([{ id: 'token:0', label: 'Orc Army 0/0' }, { id: 'token:1', label: 'Treasure' }]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'token:0' }), { type: 'token', index: 9 });
         const [orc] = state.zones.battlefield;
+        expect(state.log.at(-1)).toBe('Created a token: Orc Army.');
         expect(state.cards[orc]).toEqual(expect.objectContaining({ name: 'Orc Army', token: true, imageUrl: 'https://img/orc.jpg' }));
         expect(pixiSandboxRow(state.cards[orc])).toBe('creature');
         state = play(state, { type: 'copyToken', id: orc }, { type: 'move', id: orc, to: 'graveyard' });

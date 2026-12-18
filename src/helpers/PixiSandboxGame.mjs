@@ -55,7 +55,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     toLibraryBottom: 'Library bottom',
     toCommand: 'Command zone',
     toSideboard: 'Sideboard',
-    logDealt: 'Shuffled {count} cards and drew 7.',
+    logDealt: 'Shuffled {count} cards and drew {drawn}.',
     logRestart: 'Restarted: new shuffle, new opening hand.',
     logShuffle: 'Shuffled the library.',
     logDraw: 'Drew a card.',
@@ -68,7 +68,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logResolve: '{name} resolved.',
     logMove: '{name} moved to {zone}.',
     logTokenGone: '{name} token left the battlefield.',
-    logToken: 'Created a {name} token.',
+    logToken: 'Created a token: {name}.',
     logTokenCopy: 'Created a token copy of {name}.',
     logTutor: 'Searched the library for {name}, then shuffled.',
 });
@@ -257,7 +257,8 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
         nextToken: 1,
         log: [],
     };
-    return log(drawCards(state, PIXI_SANDBOX_OPENING_HAND), fill(labels.logDealt, { count: library.length }));
+    const drawn = Math.min(PIXI_SANDBOX_OPENING_HAND, library.length);
+    return log(drawCards(state, PIXI_SANDBOX_OPENING_HAND), fill(labels.logDealt, { count: library.length, drawn }));
 }
 
 /** The zone a card is in, or null when it is gone. */
@@ -274,7 +275,7 @@ function zoneName(to, labels) {
     return destination ? labels[destination.label] : to;
 }
 
-function moveCard(state, id, to, labels) {
+function moveCard(state, id, to, labels, quiet = false) {
     const from = pixiSandboxZoneOf(state, id);
     const card = state.cards[id];
     if (!from || !card || (!ZONES.includes(to) && to !== 'libraryTop' && to !== 'libraryBottom') || to === 'library') return state;
@@ -289,6 +290,8 @@ function moveCard(state, id, to, labels) {
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
     else zones[to] = [...zones[to], id];
+    // Playing and resolving say so themselves: one line per action.
+    if (quiet) return { ...state, cards, zones };
     return log({ ...state, cards, zones }, fill(labels.logMove, { name: card.name, zone: zoneName(to, labels) }));
 }
 
@@ -390,14 +393,14 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
         const from = pixiSandboxZoneOf(state, action.id);
         if (!card || !from || !PLAYABLE_FROM.has(from)) return state;
         if (pixiSandboxIsSpell(card.typeLine)) {
-            return log(moveCard(state, action.id, 'stack', labels), fill(labels.logCast, { name: card.name }));
+            return log(moveCard(state, action.id, 'stack', labels, true), fill(labels.logCast, { name: card.name }));
         }
-        return log(moveCard(state, action.id, 'battlefield', labels), fill(labels.logPlay, { name: card.name }));
+        return log(moveCard(state, action.id, 'battlefield', labels, true), fill(labels.logPlay, { name: card.name }));
     }
     case 'resolve': {
         const id = action.id ?? state.zones.stack.at(-1);
         if (!id || !state.zones.stack.includes(id)) return state;
-        return log(moveCard(state, id, 'graveyard', labels), fill(labels.logResolve, { name: state.cards[id].name }));
+        return log(moveCard(state, id, 'graveyard', labels, true), fill(labels.logResolve, { name: state.cards[id].name }));
     }
     case 'token': {
         const choice = state.tokenChoices[action.index];
