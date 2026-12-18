@@ -409,7 +409,8 @@ export interface PixiSandboxItem {
  */
 export interface PixiSandboxBar {
     notice: string;
-    actions: PixiSandboxItem[];
+    /** An action with `items` opens them as a menu; choosing one emits `sandbox-action` `{ id }` with its id. */
+    actions: Array<PixiSandboxItem & { items?: PixiSandboxItem[] }>;
 }
 
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
@@ -428,6 +429,84 @@ export function pixiSandboxTapper(
     delay?: number,
     timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>,
 ): { tap(onSingle: () => void, onDouble: () => void): void; cancel(): void };
+
+/** The enabled entry with this one-letter shortcut, or null. */
+export function pixiSandboxShortcut<T extends PixiSandboxItem>(entries: T[] | null | undefined, key: string): T | null;
+
+/** A card of a sandbox deck. `zone`: `library` (default), `sideboard`, or `command` (commander, companion). */
+export interface PixiSandboxDeckCard {
+    name: string;
+    quantity: number;
+    zone?: 'library' | 'sideboard' | 'command';
+    typeLine?: string;
+    imageUrl?: string;
+    power?: string | null;
+    toughness?: string | null;
+}
+
+/** A token the deck makes; one "Create" choice per distinct name, type and power/toughness. */
+export interface PixiSandboxDeckToken {
+    name: string;
+    typeLine?: string;
+    imageUrl?: string;
+    power?: string | null;
+    toughness?: string | null;
+    /** The deck cards that make it. */
+    makers?: string[];
+}
+
+export interface PixiSandboxDeck {
+    name?: string;
+    cards: PixiSandboxDeckCard[];
+    tokens?: PixiSandboxDeckToken[];
+}
+
+export type PixiSandboxGameLabels = typeof defaultPixiSandboxGameLabels;
+export type PixiSandboxGameState = Record<string, unknown> & {
+    name: string;
+    zones: Record<'library' | 'hand' | 'battlefield' | 'stack' | 'graveyard' | 'exile' | 'command' | 'sideboard', string[]>;
+    kept: boolean;
+    turn: number;
+    life: number;
+    log: string[];
+};
+export type PixiSandboxGameEvent =
+    | { kind: 'action'; actionId: string }
+    | { kind: 'card-action'; actionId: string; cardId: string }
+    | { kind: 'card-double-click'; cardId: string };
+
+export const PIXI_SANDBOX_OPENING_HAND: number;
+export const PIXI_SANDBOX_STARTING_LIFE: number;
+export const PIXI_SANDBOX_MAX_CARDS: number;
+export const PIXI_SANDBOX_MAX_TOKEN_CHOICES: number;
+export const defaultPixiSandboxGameLabels: Readonly<Record<string, string>>;
+export function resolvePixiSandboxGameLabels(labels?: Record<string, unknown> | null): PixiSandboxGameLabels;
+export function pixiSandboxTokenChoices(tokens: PixiSandboxDeckToken[] | null | undefined): Array<Required<Omit<PixiSandboxDeckToken, 'makers'>> & { makers: string[] }>;
+export function createPixiSandboxGame(deck: PixiSandboxDeck, seed?: number, labels?: PixiSandboxGameLabels): PixiSandboxGameState;
+export function pixiSandboxGameReduce(state: PixiSandboxGameState, action: Record<string, unknown>, labels?: PixiSandboxGameLabels): PixiSandboxGameState;
+export function pixiSandboxGameScene(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): Record<string, unknown>;
+export function pixiSandboxGameAction(state: PixiSandboxGameState, event: PixiSandboxGameEvent, seed?: () => number): Record<string, unknown> | null;
+export function pixiSandboxGameActions(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxBar['actions'];
+export function pixiSandboxGameCardMenu(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
+export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
+export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
+export function pixiSandboxIsSpell(typeLine: string): boolean;
+
+/**
+ * The table in sandbox mode, ready to use: a one-player playtest with no engine
+ * and no rule. Give it a deck; it shuffles, deals, mulligans, draws, moves cards
+ * between zones, taps, counts counters, makes the deck's tokens and restarts.
+ * Emits `change` with the new state.
+ */
+export const PixiSandboxTable: DefineComponent<{
+    deck: PixiSandboxDeck;
+    labels?: PixiLabelOverrides;
+    sandboxLabels?: Partial<PixiSandboxGameLabels>;
+    seed?: number | null;
+    brandName?: string;
+    brandLogoUrl?: string;
+    showDiagnostics?: boolean;
+}>;
 
 export * from './shared/PixiReplayV2Element.mjs';
 

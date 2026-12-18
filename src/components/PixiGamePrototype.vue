@@ -1031,7 +1031,8 @@
           :disabled="action.disabled"
           :aria-keyshortcuts="action.shortcut || undefined"
           :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
-          @click="emitSandboxAction(action)"
+          :aria-haspopup="action.items ? 'menu' : undefined"
+          @click="emitSandboxAction(action, $event)"
         >
           {{ action.label }}
         </button>
@@ -1057,7 +1058,7 @@
         :class="{ primary: entry.primary }"
         :disabled="entry.disabled"
         :aria-keyshortcuts="entry.shortcut || undefined"
-        @click="emitSandboxCardAction(entry)"
+        @click="chooseSandboxMenuEntry(entry)"
       >
         {{ entry.label }}<small v-if="entry.shortcut">{{ entry.shortcut }}</small>
       </button>
@@ -1148,7 +1149,13 @@ import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planP
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
-import { pixiSandboxBar, pixiSandboxCardMenu, pixiSandboxMenuPosition, pixiSandboxTapper } from '../helpers/PixiSandbox.mjs';
+import {
+    pixiSandboxBar,
+    pixiSandboxCardMenu,
+    pixiSandboxMenuPosition,
+    pixiSandboxShortcut,
+    pixiSandboxTapper,
+} from '../helpers/PixiSandbox.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
@@ -3503,6 +3510,7 @@ async function openSandboxMenu(card, payload, point) {
     const table = tableRoot.value?.getBoundingClientRect?.() ?? { height: 0, width: 0 };
     sandboxMenu.value = {
         items,
+        kind: 'card',
         payload,
         title: card?.name ?? card?.raw?.name ?? labels.value.card,
         ...pixiSandboxMenuPosition(point, table, { height: 36 + items.length * 34, width: 200 }),
@@ -3515,10 +3523,58 @@ function closeSandboxMenu() {
     sandboxMenu.value = null;
 }
 
-function emitSandboxAction(action) {
+async function emitSandboxAction(action, event) {
     if (action.disabled) return;
     closeSandboxMenu();
-    emit('sandbox-action', { id: action.id });
+    if (!action.items) {
+        emit('sandbox-action', { id: action.id });
+        return;
+    }
+    // An action with items (the deck's tokens, say) opens them under its button,
+    // or above it when the bar sits at the bottom.
+    const table = tableRoot.value?.getBoundingClientRect?.() ?? { height: 0, left: 0, top: 0, width: 0 };
+    const button = event?.currentTarget?.getBoundingClientRect?.();
+    const height = 36 + action.items.length * 34;
+    const below = button ? button.bottom - table.top + 6 : 0;
+    const y = button && below + height > table.height - 8 ? button.top - table.top - height - 6 : below;
+    const point = button ? { x: button.left - table.left, y } : null;
+    sandboxMenu.value = {
+        items: action.items,
+        kind: 'bar',
+        title: action.label,
+        ...pixiSandboxMenuPosition(point, table, { height, width: 200 }),
+    };
+    await nextTick();
+    sandboxMenuElement.value?.querySelector('button:not([disabled])')?.focus();
+}
+
+function chooseSandboxMenuEntry(entry) {
+    if (sandboxMenu.value?.kind === 'bar') {
+        if (entry.disabled) return;
+        closeSandboxMenu();
+        emit('sandbox-action', { id: entry.id });
+        return;
+    }
+    emitSandboxCardAction(entry);
+}
+
+// The sandbox's letters: the open menu's entries first, then the action bar's.
+function handleSandboxShortcut(event) {
+    if (!sandboxBar.value || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    const target = event.target;
+    if (target?.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName)) return;
+    const menu = sandboxMenu.value;
+    const entry = menu ? pixiSandboxShortcut(menu.items, event.key) : null;
+    if (entry) {
+        event.preventDefault();
+        chooseSandboxMenuEntry(entry);
+        return;
+    }
+    const action = menu ? null : pixiSandboxShortcut(sandboxBar.value.actions, event.key);
+    if (action && !action.items) {
+        event.preventDefault();
+        emitSandboxAction(action);
+    }
 }
 
 function emitSandboxCardAction(entry) {
@@ -3583,7 +3639,9 @@ function handleWindowKeydown(event) {
     if (event.key === 'Escape') {
         closeKnownZone();
         settingsOpen.value = false;
+        return;
     }
+    handleSandboxShortcut(event);
 }
 
 function toggleDrawer() {

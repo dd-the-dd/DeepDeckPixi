@@ -24,12 +24,20 @@ function item(entry) {
     };
 }
 
+/** A bar action; one with `items` opens them as a menu (the deck's tokens, say). */
+function barItem(entry) {
+    const action = item(entry);
+    if (!action || !Array.isArray(entry.items)) return action;
+    const items = entry.items.map(item).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_MENU_ITEMS);
+    return items.length ? { ...action, items } : null;
+}
+
 /** The sandbox bar of a scene, or null when the scene is a real game. */
 export function pixiSandboxBar(scene) {
     const sandbox = scene?.sandbox;
     if (!sandbox || typeof sandbox !== 'object') return null;
     const actions = (Array.isArray(sandbox.actions) ? sandbox.actions : [])
-        .map(item)
+        .map(barItem)
         .filter(Boolean)
         .slice(0, PIXI_SANDBOX_MAX_ACTIONS);
     return { actions, notice: text(sandbox.notice, 200) };
@@ -87,4 +95,15 @@ export function pixiSandboxTapper(delay = PIXI_SANDBOX_DOUBLE_TAP_MS, timers = g
             pending = null;
         },
     };
+}
+
+/**
+ * The enabled entry whose shortcut is `key` (a single letter, any case), or
+ * null. The table runs it from the keyboard: the open menu's entries first,
+ * then the action bar's.
+ */
+export function pixiSandboxShortcut(entries, key) {
+    const wanted = typeof key === 'string' && key.length === 1 ? key.toUpperCase() : '';
+    if (!wanted) return null;
+    return (entries ?? []).find(entry => !entry.disabled && entry.shortcut?.toUpperCase() === wanted) ?? null;
 }

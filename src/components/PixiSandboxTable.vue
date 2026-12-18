@@ -1,0 +1,89 @@
+<template>
+  <PixiGame
+    :scene="scene"
+    :labels="labels"
+    :auto-pass-stops="false"
+    :show-diagnostics="showDiagnostics"
+    :brand-name="brandName"
+    :brand-logo-url="brandLogoUrl"
+    mode="play"
+    @sandbox-action="choose({ kind: 'action', actionId: $event?.id })"
+    @sandbox-card-action="choose({ kind: 'card-action', actionId: $event?.actionId, cardId: $event?.cardId })"
+    @card-double-click="choose({ kind: 'card-double-click', cardId: $event?.card?.id })"
+  />
+</template>
+
+<script setup>
+// The table in sandbox mode, ready to use: give it a deck and it runs a
+// one-player playtest by itself (shuffle, opening hand and mulligans, draw,
+// zones, tap, counters, the deck's tokens, restart). No engine, no rule, no
+// request: the host only supplies the decklist, its tokens and the text.
+import { computed, shallowRef, watch } from 'vue';
+import PixiGame from './PixiGamePrototype.vue';
+import {
+    createPixiSandboxGame,
+    pixiSandboxGameAction,
+    pixiSandboxGameReduce,
+    pixiSandboxGameScene,
+    resolvePixiSandboxGameLabels,
+} from '../helpers/PixiSandboxGame.mjs';
+
+const props = defineProps({
+    // { name, cards: [{ name, quantity, zone, typeLine, imageUrl, power, toughness }],
+    //   tokens: [{ name, typeLine, imageUrl, power, toughness, makers }] }
+    deck: {
+        required: true,
+        type: Object,
+    },
+    // The table's text (see defaultPixiLabels).
+    labels: {
+        default: () => ({}),
+        type: Object,
+    },
+    // The sandbox's own text: actions, menus, log (see defaultPixiSandboxGameLabels).
+    sandboxLabels: {
+        default: () => ({}),
+        type: Object,
+    },
+    // The first shuffle; a restart always draws a new one.
+    seed: {
+        default: null,
+        type: Number,
+    },
+    brandName: {
+        default: 'DeepDeck Pixi',
+        type: String,
+    },
+    brandLogoUrl: {
+        default: '',
+        type: String,
+    },
+    showDiagnostics: {
+        default: false,
+        type: Boolean,
+    },
+});
+const emit = defineEmits(['change']);
+
+const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
+const sandboxLabels = computed(() => resolvePixiSandboxGameLabels(props.sandboxLabels));
+const state = shallowRef(null);
+
+watch(() => props.deck, deck => {
+    state.value = createPixiSandboxGame(deck, props.seed ?? randomSeed(), sandboxLabels.value);
+    emit('change', state.value);
+}, { immediate: true });
+
+const scene = computed(() => pixiSandboxGameScene(state.value, sandboxLabels.value));
+
+function choose(event) {
+    const action = pixiSandboxGameAction(state.value, event, randomSeed);
+    if (!action) return;
+    const next = pixiSandboxGameReduce(state.value, action, sandboxLabels.value);
+    if (next === state.value) return;
+    state.value = next;
+    emit('change', next);
+}
+
+defineExpose({ choose, state });
+</script>

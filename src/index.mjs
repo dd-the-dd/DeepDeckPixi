@@ -1,4 +1,5 @@
 export { default as PixiGame } from './components/PixiGamePrototype.vue';
+export { default as PixiSandboxTable } from './components/PixiSandboxTable.vue';
 export { default as BroadcastLayer } from './components/broadcast/BroadcastLayer.vue';
 export { default as BroadcastSettings } from './components/broadcast/BroadcastSettings.vue';
 export { default as CasterBubbles } from './components/broadcast/CasterBubbles.vue';
@@ -36,5 +37,6 @@ export * from './helpers/PixiTableModes.mjs';
 export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/PixiStoryRail.mjs';
 export * from './helpers/PixiSandbox.mjs';
+export * from './helpers/PixiSandboxGame.mjs';
 export * from './helpers/ReplayDelta.mjs';
 export * from './shared/PixiReplayV2Element.mjs';

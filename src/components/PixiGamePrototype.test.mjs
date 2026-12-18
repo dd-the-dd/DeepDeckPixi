@@ -1575,6 +1575,52 @@ describe('sandbox table', () => {
         wrapper.unmount();
     });
 
+    test('a bar action with items opens them as a menu that emits the chosen one', async () => {
+        const scene = sandboxScene();
+        scene.sandbox.actions.push({ id: 'tokens', label: 'Tokens', items: [
+            { id: 'token:0', label: 'Orc Army' },
+            { id: 'token:1', label: 'Treasure' },
+        ] });
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        const button = wrapper.findAll('.pixi-sandbox-actions button').at(-1);
+        expect(button.attributes('aria-haspopup')).toBe('menu');
+        await button.trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toBeUndefined();
+        const menu = wrapper.get('.pixi-sandbox-menu');
+        expect(menu.get('strong').text()).toBe('Tokens');
+        await menu.findAll('button')[1].trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'token:1' }]]);
+        expect(wrapper.find('.pixi-sandbox-menu').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('a letter runs the bar action, or the open menu entry, with that shortcut', async () => {
+        const scene = sandboxScene();
+        scene.players[0].zones[0].cards[0].menu[1].shortcut = 'E';
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await nextTick(); // the table listens once mounted
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'draw' }]]);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true }));
+        expect(wrapper.emitted('sandbox-action')).toHaveLength(1);
+        await wrapper.vm.openKnownZone(scene.players[0], scene.players[0].zones[0]);
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('click');
+        await wrapper.vm.$nextTick();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+        expect(wrapper.emitted('sandbox-card-action')[0][0]).toEqual(expect.objectContaining({ actionId: 'exile', cardId: 'g1' }));
+        wrapper.unmount();
+    });
+
+    test('a real game ignores the sandbox letters', async () => {
+        const scene = sandboxScene();
+        delete scene.sandbox;
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await nextTick();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(wrapper.emitted('sandbox-action')).toBeUndefined();
+        wrapper.unmount();
+    });
+
     test('a real game opens no card menu, even when a card carries one', async () => {
         const scene = sandboxScene();
         delete scene.sandbox;
