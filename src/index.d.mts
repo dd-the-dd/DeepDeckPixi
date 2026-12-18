@@ -26,26 +26,49 @@ export const PixiGame: DefineComponent<{
     /** The table's music and effects; null: silent. Emits `sound-state` ({@link PixiSoundState}). */
     sound?: PixiTableSound | null;
     /**
-     * Zone lists: which public piles a seat's chip unrolls as card names (players'
-     * view, the local sideboard only). The player's choice in the settings wins.
+     * Host defaults for the visual preferences ({@link PIXI_VISUAL_PREFERENCES});
+     * the viewer's own choice in the settings' "Visual preferences" wins.
      * Emits `sandbox-zone-action` ({ actionId, count, playerId, zoneId }) for a
      * sandbox zone's `menu`.
      */
-    zoneLists?: Partial<PixiZoneListSettings> | null;
+    visualPreferences?: Partial<PixiVisualPreferenceValues> | null;
 }>;
 
+/** A visual preference, declared once; the settings menu draws its control. */
+export interface PixiVisualPreference {
+    key: string;
+    /** A key of the `preferences` label group. */
+    label: string;
+    kind: 'toggle' | 'choice';
+    default: boolean | string;
+    options?: readonly string[];
+    /** The view modes that show it; all when absent. */
+    modes?: readonly ('player' | 'spectator')[];
+}
+export interface PixiVisualPreferenceValues {
+    zoneListGraveyard: boolean;
+    zoneListExile: boolean;
+    zoneListSideboard: boolean;
+    zoneListOpponents: boolean;
+    zoneListPinned: boolean;
+    spectatorPresentation: 'artistic' | 'standard';
+}
+export const PIXI_VISUAL_PREFERENCES: readonly PixiVisualPreference[];
+export function resolvePixiVisualPreferences(saved?: Record<string, unknown> | null, hostDefaults?: Record<string, unknown> | null, declared?: readonly PixiVisualPreference[]): PixiVisualPreferenceValues;
+export function pixiVisualPreferenceControls(values: Record<string, unknown>, labels: Record<string, string>, viewMode: string, declared?: readonly PixiVisualPreference[]): Array<{ key: string; kind: 'toggle' | 'choice'; label: string; value: boolean | string; options: { value: string; label: string }[] }>;
+export function loadPixiVisualPreferences(storage?: Pick<Storage, 'getItem'> | null): Record<string, unknown>;
+export function savePixiVisualPreference(key: string, value: boolean | string, storage?: Pick<Storage, 'getItem' | 'setItem'> | null): Record<string, unknown>;
+
 export type PixiZoneListZone = 'graveyard' | 'exile' | 'sideboard';
-export interface PixiZoneListSettings { zones: PixiZoneListZone[]; pinned: boolean }
+export interface PixiZoneListSettings { zones: PixiZoneListZone[]; opponents: boolean; pinned: boolean }
 export interface PixiZoneListEntry { id: string; name: string; count: number; card: Record<string, unknown> }
 export const PIXI_ZONE_LIST_ZONES: readonly PixiZoneListZone[];
-export const defaultPixiZoneLists: Readonly<PixiZoneListSettings>;
-export function resolvePixiZoneLists(value?: Partial<PixiZoneListSettings> | null): PixiZoneListSettings;
+/** The zone-list settings from the visual preferences. */
+export function pixiZoneListSettings(preferences: Partial<PixiVisualPreferenceValues> | null): PixiZoneListSettings;
 /** Whether a player's zone unrolls as a list: a sideboard for its owner only. */
 export function pixiZoneListed(settings: PixiZoneListSettings, player: { local?: boolean } | null, zoneId: string): boolean;
 /** A zone's known cards newest first, copies grouped; `hidden` counts what the viewer may not see. */
 export function pixiZoneListEntries(zone: { cards?: Record<string, unknown>[]; count?: number } | null): { entries: PixiZoneListEntry[]; total: number; hidden: number };
-export function loadPixiZoneLists(storage?: Pick<Storage, 'getItem'> | null): PixiZoneListSettings | null;
-export function savePixiZoneLists(settings: Partial<PixiZoneListSettings>, storage?: Pick<Storage, 'setItem'> | null): void;
 
 export interface PixiLabels {
     /**

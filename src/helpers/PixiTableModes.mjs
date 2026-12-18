@@ -91,9 +91,24 @@ export const PIXI_PORTRAIT_LAYERS = Object.freeze({
     story: false,
 });
 
-export function pixiTableLayers(mode, { playerCount = 2, overrides = {}, portrait = false } = {}) {
+/**
+ * The spectator's "Standard" presentation (a visual preference): the table as
+ * a player sees it, without the broadcast staging (scoreboard, story rail,
+ * cinematics, commentator, win bar, deck panels), and with no action of its
+ * own. "Artistic", the default, is the broadcast view above.
+ */
+export const PIXI_SPECTATOR_STANDARD_LAYERS = Object.freeze({
+    ...MODE_LAYERS.player,
+    actions: false,
+    handCastables: false,
+    prompt: false,
+    spectatorControls: true,
+});
+
+export function pixiTableLayers(mode, { playerCount = 2, overrides = {}, portrait = false, presentation = 'artistic' } = {}) {
     const viewMode = PIXI_VIEW_MODES.includes(mode) ? mode : 'player';
-    const layers = { ...MODE_LAYERS[viewMode] };
+    const standard = viewMode === 'spectator' && presentation === 'standard' && !portrait;
+    const layers = { ...(standard ? PIXI_SPECTATOR_STANDARD_LAYERS : MODE_LAYERS[viewMode]) };
     if (viewMode === 'spectator' && playerCount > 2) {
         layers.scoreboard = false;
         layers.evaluation = false;

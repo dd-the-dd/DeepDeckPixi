@@ -713,6 +713,27 @@
           {{ labels.spectatorHands }}
         </button>
       </template>
+      <!-- Settings for every table but a live seat (whose ⚙ sits among its buttons). -->
+      <div v-if="!liveSettings && !directed && !dockFolded" class="pixi-settings">
+        <button
+          type="button"
+          class="pixi-settings-toggle pixi-settings-dock-toggle"
+          :aria-expanded="settingsOpen ? 'true' : 'false'"
+          :aria-label="labels.settings"
+          :title="labels.settings"
+          @click.stop="settingsOpen = !settingsOpen"
+        >
+          ⚙
+        </button>
+        <div v-if="settingsOpen" class="pixi-settings-menu pixi-settings-popover">
+          <PixiVisualPreferences
+            :values="visualPreferences"
+            :labels="labels.preferences"
+            :view-mode="viewMode"
+            @change="setVisualPreference"
+          />
+        </div>
+      </div>
       <template v-if="!layers.actions" />
       <template v-else-if="isReplay">
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
@@ -778,7 +799,12 @@
           >
             {{ labels.autoPass }}: {{ autoPassShown ? 'ON' : 'OFF' }}
           </button>
-          <PixiZoneListSettings :settings="zoneListSettings" :labels="labels" @change="setZoneLists" />
+          <PixiVisualPreferences
+            :values="visualPreferences"
+            :labels="labels.preferences"
+            :view-mode="viewMode"
+            @change="setVisualPreference"
+          />
           <button type="button" class="pixi-return-menu" @click="emit('exit')">
             {{ labels.exitToMenu }}
           </button>
@@ -1065,35 +1091,20 @@
       <p v-if="sandboxBar.notice" class="pixi-sandbox-notice" role="note">
         {{ sandboxBar.notice }}
       </p>
-      <div class="pixi-sandbox-row">
-        <div class="pixi-sandbox-actions">
-          <button
-            v-for="action in sandboxBar.actions"
-            :key="action.id"
-            type="button"
-            :class="{ primary: action.primary }"
-            :disabled="action.disabled"
-            :aria-keyshortcuts="action.shortcut || undefined"
-            :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
-            :aria-haspopup="action.items ? 'menu' : undefined"
-            @click="emitSandboxAction(action, $event)"
-          >
-            {{ action.label }}
-          </button>
-        </div>
+      <div class="pixi-sandbox-actions">
         <button
+          v-for="action in sandboxBar.actions"
+          :key="action.id"
           type="button"
-          class="pixi-sandbox-settings-toggle"
-          :aria-expanded="settingsOpen ? 'true' : 'false'"
-          :aria-label="labels.settings"
-          :title="labels.settings"
-          @click="settingsOpen = !settingsOpen"
+          :class="{ primary: action.primary }"
+          :disabled="action.disabled"
+          :aria-keyshortcuts="action.shortcut || undefined"
+          :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
+          :aria-haspopup="action.items ? 'menu' : undefined"
+          @click="emitSandboxAction(action, $event)"
         >
-          ⚙
+          {{ action.label }}
         </button>
-      </div>
-      <div v-if="settingsOpen" class="pixi-settings-menu pixi-sandbox-settings">
-        <PixiZoneListSettings :settings="zoneListSettings" :labels="labels" @change="setZoneLists" />
       </div>
     </div>
 
@@ -1198,13 +1209,13 @@ import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
-import PixiZoneListSettings from './PixiZoneListSettings.vue';
+import PixiVisualPreferences from './PixiVisualPreferences.vue';
+import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
 import {
-    loadPixiZoneLists,
-    pixiZoneListed,
-    resolvePixiZoneLists,
-    savePixiZoneLists,
-} from '../helpers/PixiZoneLists.mjs';
+    loadPixiVisualPreferences,
+    resolvePixiVisualPreferences,
+    savePixiVisualPreference,
+} from '../helpers/PixiVisualPreferences.mjs';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { fillBroadcastLabel } from '../helpers/PixiBroadcastLabels.mjs';
@@ -1325,10 +1336,10 @@ const props = defineProps({
         default: null,
         type: Object,
     },
-    // Zone lists (see PixiZoneLists.mjs): which public piles unroll as names
-    // under each seat, `{ zones: ['graveyard', 'exile', 'sideboard'], pinned }`.
-    // The player's own choice in the settings menu, saved on the device, wins.
-    zoneLists: {
+    // The host's defaults for the visual preferences (PIXI_VISUAL_PREFERENCES),
+    // e.g. `{ zoneListPinned: true }`. The viewer's own choice in the settings
+    // menu's "Visual preferences", saved on the device, wins.
+    visualPreferences: {
         default: null,
         type: Object,
     },
@@ -1387,8 +1398,9 @@ const inspectedZoneKey = ref(null);
 const zoneInspectorElement = ref(null);
 const zoneFilter = ref('all');
 const zoneOperationCount = ref(1);
-const savedZoneLists = ref(loadPixiZoneLists());
-const zoneListSettings = computed(() => savedZoneLists.value ?? resolvePixiZoneLists(props.zoneLists ?? undefined));
+const savedVisualPreferences = ref(loadPixiVisualPreferences());
+const visualPreferences = computed(() => resolvePixiVisualPreferences(savedVisualPreferences.value, props.visualPreferences));
+const zoneListSettings = computed(() => pixiZoneListSettings(visualPreferences.value));
 // The lists the player opened or closed by hand, by `playerId:zoneId`.
 const zoneListToggles = ref({});
 const swipeStartX = ref(null);
@@ -1407,10 +1419,14 @@ const seatColorVars = Object.fromEntries(Object.entries(PIXI_SEAT_COLORS).map(([
 const viewMode = computed(() => pixiViewMode(activeScene.value));
 // The table host's size, kept by layoutScene: a tall host gets the portrait table.
 const tableHostSize = ref({ height: 0, width: 0 });
+// The Standard presentation keeps the player's table on a tall screen too;
+// only a host asking for a 9:16 Short gets the portrait bands then.
 const portrait = computed(() => viewMode.value === 'spectator'
+    && (visualPreferences.value.spectatorPresentation !== 'standard' || props.format === '9:16')
     && pixiPortraitTable({ ...tableHostSize.value, format: props.format }));
 const layers = computed(() => pixiTableLayers(viewMode.value, {
     overrides: activeScene.value.layers,
+    presentation: visualPreferences.value.spectatorPresentation,
     playerCount: (activeScene.value.players ?? []).length,
     portrait: portrait.value,
 }));
@@ -1437,6 +1453,8 @@ const orbHits = ref({});
 const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
+// A live seat keeps its ⚙ among its buttons; every other table has one in the dock.
+const liveSettings = computed(() => Boolean(layers.value.actions && isPlay.value && !sandboxBar.value));
 // The host opts into the game log and a decision host by sending `scene.log`.
 const sidePanelVisible = computed(() => isPlay.value && Array.isArray(props.scene?.log));
 const logVisible = computed(() => Array.isArray(activeScene.value.log));
@@ -3529,9 +3547,10 @@ function zoneChips(player) {
     });
 }
 
-// Players' seats only: a spectator's plate keeps opening the shared viewer.
+// Players' seats, and spectators in the Standard presentation; the Artistic
+// broadcast keeps opening the shared viewer.
 function zoneListed(player, zoneId) {
-    if (viewMode.value !== 'player') return false;
+    if (viewMode.value !== 'player' && visualPreferences.value.spectatorPresentation !== 'standard') return false;
     return pixiZoneListed(zoneListSettings.value, player, zoneId);
 }
 
@@ -3561,12 +3580,11 @@ function pickZoneListCard(card) {
     else emitCardHover(card);
 }
 
-// The player's choice in the settings menu, kept on this device.
-function setZoneLists(settings) {
-    const pinnedChanged = Boolean(settings.pinned) !== zoneListSettings.value.pinned;
-    savedZoneLists.value = resolvePixiZoneLists(settings);
-    if (pinnedChanged) zoneListToggles.value = {};
-    savePixiZoneLists(savedZoneLists.value);
+// A visual preference changed in the settings menu, kept on this device.
+function setVisualPreference({ key, value }) {
+    savedVisualPreferences.value = { ...savePixiVisualPreference(key, value), [key]: value };
+    // Pinning (or unpinning) the lists drops the lists opened or closed by hand.
+    if (key === 'zoneListPinned') zoneListToggles.value = {};
 }
 
 function zoneOperationLabel(item) {
@@ -5038,10 +5056,6 @@ button {
 .pixi-zone-ops-count { display: inline-flex; align-items: center; gap: .6cqh; }
 .pixi-zone-ops button:disabled { opacity: .45; cursor: default; }
 
-.pixi-sandbox-settings {
-    align-self: flex-end;
-    pointer-events: auto;
-}
 
 .pixi-hand-count {
     position: absolute;
@@ -5417,6 +5431,39 @@ button {
 .pixi-actions-secondary button.danger { border-color: var(--attack); color: #ffb3a8; }
 .pixi-actions-secondary button:disabled { cursor: not-allowed; opacity: .45; }
 
+/* The dock's ⚙ (sandbox, spectator, replay): its menu opens above it. */
+.pixi-settings {
+    position: relative;
+    display: flex;
+    pointer-events: auto;
+}
+
+.pixi-spectator-controls .pixi-settings { order: 5; }
+
+.pixi-settings-dock-toggle {
+    min-width: max(30px, 4cqh);
+    min-height: max(30px, 4cqh);
+    padding: 0 1.1cqh;
+    border: 1px solid var(--line);
+    border-radius: 2.2cqh;
+    background: var(--panel, rgb(12 14 18 / 92%));
+    color: var(--ink);
+    cursor: pointer;
+    font: inherit;
+    font-size: max(13px, 1.6cqh);
+}
+
+.pixi-settings-dock-toggle:hover,
+.pixi-settings-dock-toggle[aria-expanded='true'] { border-color: var(--gold-soft); }
+
+.pixi-settings-popover {
+    position: absolute;
+    z-index: 40;
+    right: 0;
+    bottom: calc(100% + 1cqh);
+    pointer-events: auto;
+}
+
 .pixi-settings-menu {
     display: flex;
     flex-direction: column;
@@ -5493,16 +5540,7 @@ button {
     text-align: center;
 }
 
-.pixi-sandbox-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    max-width: 100%;
-    pointer-events: auto;
-}
-
 .pixi-sandbox-actions {
-    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -5511,7 +5549,6 @@ button {
 }
 
 .pixi-sandbox-actions button,
-.pixi-sandbox-settings-toggle,
 .pixi-sandbox-menu button {
     min-height: 32px;
     padding: 4px 12px;
@@ -5567,10 +5604,7 @@ button {
         white-space: nowrap;
     }
 
-    .pixi-sandbox-row { width: 100%; }
-
     .pixi-sandbox-actions {
-        flex: 1 1 auto;
         flex-wrap: nowrap;
         justify-content: flex-start;
         overflow-x: auto;

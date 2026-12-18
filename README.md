@@ -77,17 +77,28 @@ keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 action bar (an action with `items` opens them as a menu) and the cards' menus.
 `npm run demo`, then `/?sandbox=1`, plays a sample deck.
 
-## Zone lists
+## Visual preferences
 
-On a player's table, in a sandbox and in a match alike, the graveyard, exile
-and sideboard chips under a seat unroll the pile as a compact list of card
-names with its count, like a graveyard spread out on a real table; hovering or
-tapping a name shows the card. It works for the opponent's piles too; a
-sideboard is listed for its owner only, and a face-down card is never named
-(the list only shows what the scene shows the viewer). The settings menu (⚙)
-chooses the piles and pins them open; the choice is saved on the device. The
-`zoneLists` prop gives the host's default: `{ zones: ['graveyard', 'exile',
-'sideboard'], pinned: false }`. Spectators keep the shared zone viewer.
+The settings menu (⚙, bottom right: among a live seat's buttons, in the dock
+everywhere else) has a "Visual preferences" section. Each preference is
+declared once in `PIXI_VISUAL_PREFERENCES` (key, label, kind, default, and
+optionally the view modes that show it); the section draws a checkbox or a
+choice for each entry, so a new preference needs no menu code. The choices are
+saved on the device (`deepdeck-pixi:visual-preferences`) and are the same in a
+sandbox, a match and a spectated game. The `visualPreferences` prop gives the
+host's defaults; the viewer's choice wins.
+
+- **Zone lists** (`zoneListGraveyard`, `zoneListExile`, `zoneListSideboard`,
+  `zoneListOpponents`, `zoneListPinned`): a seat's graveyard, exile and
+  sideboard chips unroll the pile as a compact list of card names with its
+  count, like a graveyard spread out on a real table; hovering or tapping a
+  name shows the card. Opponents' piles too unless turned off; a sideboard is
+  listed for its owner only, and a face-down card is never named (the list
+  only shows what the scene shows the viewer). Players' seats only.
+- **Spectator presentation** (`spectatorPresentation`, spectators only):
+  `artistic`, the default, is the broadcast view (scoreboard, story rail,
+  cinematics); `standard` shows the table as a player sees it, without any
+  action. Same table, other layers (`pixiTableLayers(mode, { presentation })`).
 
 ## Sound
 

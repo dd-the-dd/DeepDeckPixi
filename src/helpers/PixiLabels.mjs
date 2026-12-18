@@ -218,9 +218,20 @@ export const defaultPixiLabels = Object.freeze({
     zoneCount: 'Nombre',
     zoneListHidden: 'face cachée',
     zoneListOpen: 'Voir les cartes',
-    zoneLists: 'Listes des zones',
-    zoneListsPinned: 'Épinglées ouvertes',
     zoneOperations: 'Opérations sur la zone',
+    // The settings menu's "Visual preferences": one label per declared
+    // preference (PIXI_VISUAL_PREFERENCES) and per choice option.
+    preferences: Object.freeze({
+        title: 'Préférences visuelles',
+        zoneListGraveyard: 'Dérouler le cimetière',
+        zoneListExile: 'Dérouler l’exil',
+        zoneListSideboard: 'Dérouler ma réserve',
+        zoneListOpponents: 'Dérouler aussi les piles adverses',
+        zoneListPinned: 'Listes épinglées ouvertes',
+        spectatorPresentation: 'Présentation spectateur',
+        artistic: 'Artistique',
+        standard: 'Standard',
+    }),
     zoneNames: Object.freeze({
         commandZone: 'Zone de commandement',
         exile: 'Exil',
@@ -324,7 +335,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'stackKinds', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

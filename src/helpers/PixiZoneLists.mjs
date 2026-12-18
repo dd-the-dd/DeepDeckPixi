@@ -1,24 +1,25 @@
 /**
- * Zone lists: a table option that unrolls a player's public piles under their
- * seat as a compact list of card names, like a graveyard spread out on a real
- * table. One helper for every zone and every player, in a sandbox and in a
- * match alike: a list only ever names what the scene shows the viewer.
+ * Zone lists: a visual preference that unrolls a player's public piles under
+ * their seat as a compact list of card names, like a graveyard spread out on
+ * a real table. One helper for every zone and every player, in a sandbox and
+ * in a match alike: a list only ever names what the scene shows the viewer.
+ * The viewer's choices live in the visual preferences (PixiVisualPreferences.mjs).
  */
 
 /** The piles a list may unroll. */
 export const PIXI_ZONE_LIST_ZONES = Object.freeze(['graveyard', 'exile', 'sideboard']);
 
-/** By default every pile unrolls on demand; nothing is pinned open. */
-export const defaultPixiZoneLists = Object.freeze({ zones: PIXI_ZONE_LIST_ZONES, pinned: false });
-
-const STORAGE_KEY = 'deepdeck-pixi:zone-lists';
-
-/** The zone-list settings, cleaned: known zones only, once each, and a boolean `pinned`. */
-export function resolvePixiZoneLists(value) {
-    const zones = Array.isArray(value?.zones)
-        ? PIXI_ZONE_LIST_ZONES.filter(zone => value.zones.includes(zone))
-        : [...defaultPixiZoneLists.zones];
-    return { zones, pinned: Boolean(value?.pinned ?? defaultPixiZoneLists.pinned) };
+/**
+ * The zone-list settings from the visual preferences: the piles that unroll,
+ * whether opponents' piles do too, and whether lists start open.
+ */
+export function pixiZoneListSettings(preferences) {
+    const flag = (key, fallback) => (typeof preferences?.[key] === 'boolean' ? preferences[key] : fallback);
+    return {
+        zones: PIXI_ZONE_LIST_ZONES.filter(zone => flag(`zoneList${zone[0].toUpperCase()}${zone.slice(1)}`, true)),
+        opponents: flag('zoneListOpponents', true),
+        pinned: flag('zoneListPinned', false),
+    };
 }
 
 /**
@@ -27,7 +28,8 @@ export function resolvePixiZoneLists(value) {
  */
 export function pixiZoneListed(settings, player, zoneId) {
     if (!player || !settings?.zones?.includes(zoneId)) return false;
-    return zoneId !== 'sideboard' || Boolean(player.local);
+    if (zoneId === 'sideboard') return Boolean(player.local);
+    return Boolean(player.local) || settings.opponents !== false;
 }
 
 function visible(card) {
@@ -60,22 +62,4 @@ export function pixiZoneListEntries(zone) {
     }
     const shown = entries.reduce((sum, entry) => sum + entry.count, 0);
     return { entries, total, hidden: Math.max(0, total - shown) };
-}
-
-/** The settings the player saved on this device, or null. */
-export function loadPixiZoneLists(storage = globalThis.localStorage) {
-    try {
-        const saved = storage?.getItem?.(STORAGE_KEY);
-        return saved ? resolvePixiZoneLists(JSON.parse(saved)) : null;
-    } catch {
-        return null;
-    }
-}
-
-export function savePixiZoneLists(settings, storage = globalThis.localStorage) {
-    try {
-        storage?.setItem?.(STORAGE_KEY, JSON.stringify(resolvePixiZoneLists(settings)));
-    } catch {
-        // Private browsing or a full storage: the setting lasts for this visit only.
-    }
 }
