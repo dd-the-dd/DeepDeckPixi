@@ -7,7 +7,7 @@ import {
     pixiSandboxGameReduce,
     pixiSandboxGameScene,
     pixiSandboxGameZoneMenu,
-    pixiSandboxEffectLabel,
+    pixiSandboxGameOffers,
     pixiSandboxGameActions,
     pixiSandboxRow,
     pixiSandboxTokenChoices,
@@ -134,8 +134,11 @@ describe('sandbox game', () => {
             { name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, imageUrl: '', makers: [] },
         ]);
         let state = createPixiSandboxGame(deck, 2);
-        const tokens = pixiSandboxGameScene(state).sandbox.actions.find(action => action.id === 'tokens');
-        expect(tokens.items).toEqual([{ id: 'token:0', label: 'Orc Army 0/0' }, { id: 'token:1', label: 'Treasure' }]);
+        // The deck's tokens and life live in the seat's own menu, not in a bar.
+        expect(pixiSandboxGameScene(state).sandbox.playerMenu).toEqual([
+            { id: 'life:-1', label: 'Life −1' }, { id: 'life:+1', label: 'Life +1' },
+            { id: 'token:0', label: 'Create Orc Army 0/0' }, { id: 'token:1', label: 'Create Treasure' },
+        ]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'token:0' }), { type: 'token', index: 9 });
         const [orc] = state.zones.battlefield;
         expect(state.log.at(-1)).toBe('Created a token: Orc Army.');
@@ -173,7 +176,7 @@ describe('sandbox game', () => {
         expect(scene.players[0].zones.map(zone => [zone.id, zone.count])).toEqual([
             ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2],
         ]);
-        expect(pixiSandboxBar(scene).actions.map(action => action.id)).toEqual(['keep', 'mulligan', 'shuffle', 'tokens', 'life:-1', 'life:+1', 'restart']);
+        expect(pixiSandboxBar(scene).actions.map(action => action.id), 'game commands only: the dock').toEqual(['keep', 'mulligan', 'restart']);
         expect(scene.players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
         expect(scene.status).toBe('Opening hand');
         expect(JSON.parse(JSON.stringify(scene)), 'the scene is plain data').toEqual(scene);
@@ -314,61 +317,99 @@ describe('sandbox game', () => {
         expect(state.zones.graveyard).toHaveLength(2);
     });
 
-    test('a card\'s projected effects are one-click actions, through one table', () => {
-        const effects = {
-            name: 'Mill',
+    test('a card\'s abilities lead its menu and run step by step, through one table', () => {
+        const fetch = { when: 'activated', steps: [
+            { op: 'tap' }, { op: 'loseLife', count: 1 }, { op: 'sacrifice' },
+            { op: 'search', filter: { subtypes: ['Island', 'Swamp'] }, to: 'battlefield', tapped: false, shuffle: true },
+        ] };
+        const abilities = {
+            name: 'Abilities',
             cards: [
-                { name: 'Island', quantity: 30, typeLine: 'Basic Land — Island' },
-                { name: 'Tome Scour', quantity: 10, typeLine: 'Sorcery', effects: [{ op: 'mill', count: 5, who: 'target', when: 'resolve' }] },
-                { name: 'Hedron Crab', quantity: 10, typeLine: 'Creature — Crab', effects: [
-                    { op: 'mill', count: 3, who: 'target', when: 'activated' },
-                    { op: 'draw', count: 99, who: 'self', when: 'enters' },
-                    { op: 'mill', count: 2, who: 'opponent', when: 'enters' },
-                    { op: 'shuffle', count: 1, who: 'self', when: 'resolve' },
-                    { op: 'mill', count: 'X', who: 'self', when: 'resolve' },
+                { name: 'Polluted Delta', quantity: 4, typeLine: 'Land', abilities: [fetch, { when: 'activated', steps: [{ op: 'tap' }] }] },
+                { name: 'Island', quantity: 20, typeLine: 'Basic Land — Island' },
+                { name: 'Mountain', quantity: 16, typeLine: 'Basic Land — Mountain' },
+                { name: 'Tome Scour', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'mill', count: 5, who: 'target' }] }] },
+                { name: 'Cathartic Reunion', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'discard', count: 2 }, { op: 'draw', count: 3 }] }] },
+                { name: 'Tutor', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'search', filter: null, to: null }, { op: 'manual' }, { op: 'draw', count: 1 }] }] },
+                { name: 'Stitcher', quantity: 8, typeLine: 'Creature — Zombie', abilities: [
+                    { when: 'enters', steps: [{ op: 'mill', count: 99, who: 'self' }] },
+                    { when: 'enters', steps: [{ op: 'mill', count: 2, who: 'opponent' }, { op: 'shuffle' }] },
                 ] },
-                { name: 'Bowmasters', quantity: 10, typeLine: 'Creature — Orc', effects: [{ op: 'token', count: 2, token: 'Orc Army', who: 'self', when: 'enters' }] },
             ],
-            tokens: [{ name: 'Orc Army', typeLine: 'Token Creature — Orc Army', imageUrl: 'https://img/orc.jpg', power: '0', toughness: '0' }],
         };
-        let state = play(createPixiSandboxGame(effects, 2), { type: 'keep' });
-        const crab = Object.values(state.cards).find(entry => entry.name === 'Hedron Crab');
-        expect(crab.effects, 'no opponent in a sandbox; unknown ops and counts dropped; 60 at most')
-            .toEqual([{ op: 'mill', count: 3, when: 'activated' }, { op: 'draw', count: 60, when: 'enters' }]);
-        expect(pixiSandboxEffectLabel({ op: 'token', count: 2, token: 'Orc Army' })).toBe('Create 2 Orc Army');
+        let state = play(createPixiSandboxGame(abilities, 2), { type: 'keep' });
+        const named = name => Object.values(state.cards).filter(card => card.name === name).map(card => card.id);
+        expect(state.cards[named('Polluted Delta')[0]].abilities.map(ability => ability.steps.map(step => step.op)), 'costs alone are no ability')
+            .toEqual([['tap', 'loseLife', 'sacrifice', 'search']]);
+        expect(state.cards[named('Polluted Delta')[0]].abilities[0].steps[3]).toEqual({
+            op: 'search', filter: { types: [], subtypes: ['Island', 'Swamp'], basic: false }, to: 'battlefield', tapped: false, shuffle: true,
+        });
+        expect(state.cards[named('Stitcher')[0]].abilities, 'no opponent; unknown op is manual; 60 at most')
+            .toEqual([{ when: 'enters', steps: [{ op: 'mill', count: 60 }] }]);
 
-        // A spell: cast, its effect suggested on the bar, one click mills.
-        const scour = Object.values(state.cards).find(entry => entry.name === 'Tome Scour').id;
-        state = play(state, { type: 'move', id: scour, to: 'hand' }, { type: 'play', id: scour });
-        expect(state.zones.stack).toEqual([scour]);
-        const bar = pixiSandboxGameActions(state);
-        expect(bar.slice(0, 2).map(action => [action.id, action.label])).toEqual([
-            [`suggest:${scour}:0`, 'Tome Scour: Mill 5'], ['dismiss', 'Dismiss'],
+        // The fetchland: one entry runs every step, each step stays on its own.
+        const delta = named('Polluted Delta')[0];
+        state = play(state, { type: 'move', id: delta, to: 'battlefield' });
+        expect(pixiSandboxGameCardMenu(state, state.cards[delta], 'battlefield').slice(0, 5).map(item => [item.id, item.label])).toEqual([
+            ['ability:0', 'Tap, Lose 1, Sacrifice, Search'], ['step:0:0', 'Tap'], ['step:0:1', 'Lose 1'], ['step:0:2', 'Sacrifice'], ['step:0:3', 'Search'],
         ]);
-        expect(pixiSandboxGameCardMenu(state, state.cards[scour], 'stack')[0]).toEqual({ id: 'effect:0', label: 'Mill 5', primary: true });
-        const top = state.zones.library.slice(0, 5);
-        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: `suggest:${scour}:0` }));
-        expect(state.zones.graveyard).toEqual(top);
-        expect(state.suggestions, 'used').toEqual([]);
-        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: `suggest:${scour}:0` }), 'gone').toBeNull();
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', cardId: delta, actionId: 'ability:0' }));
+        expect([state.life, state.zones.graveyard]).toEqual([19, [delta]]);
+        const pick = pixiSandboxGameScene(state).sandbox.pick;
+        expect(pick).toEqual(expect.objectContaining({ zone: 'library', title: 'Polluted Delta: search the library', destinations: [] }));
+        expect(pick.pickable.every(id => state.cards[id].name === 'Island')).toBe(true);
+        expect(pixiSandboxGameAction(state, { kind: 'pick', cardId: named('Mountain').find(id => state.zones.library.includes(id)) }), 'not a fit').toBeNull();
+        const island = pick.pickable[0];
+        state = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: island }));
+        expect(state.pending).toBeNull();
+        expect(state.zones.battlefield).toEqual([island]);
+        expect(state.cards[island].tapped).toBe(false);
+        expect(state.log.slice(-5)).toEqual([
+            'Polluted Delta: tapped.', 'Lost 1 life.', 'Polluted Delta: sacrificed.', 'Searched the library: Island to Battlefield.', 'Shuffled the library.',
+        ]);
 
-        // A permanent: its "enters" effect is suggested, never run by itself; the activated one is in its menu.
-        const bowmasters = Object.values(state.cards).find(entry => entry.name === 'Bowmasters').id;
-        state = play(state, { type: 'move', id: bowmasters, to: 'battlefield' });
-        expect(state.zones.battlefield).toEqual([bowmasters]);
-        expect(state.suggestions).toEqual([{ cardId: bowmasters, index: 0 }]);
-        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'effect:0', cardId: bowmasters }));
-        const armies = state.zones.battlefield.filter(id => state.cards[id].name === 'Orc Army');
-        expect(armies).toHaveLength(2);
-        expect(state.cards[armies[0]].imageUrl, 'the deck\'s printing').toBe('https://img/orc.jpg');
-        expect(state.log.at(-1)).toBe('Created a token: 2 × Orc Army.');
-        const crabId = crab.id;
-        state = play(state, { type: 'move', id: crabId, to: 'battlefield' });
-        expect(pixiSandboxGameCardMenu(state, state.cards[crabId], 'battlefield').slice(0, 2).map(item => item.label)).toEqual(['Mill 3', 'Draw 60']);
-        expect(state.suggestions.map(entry => entry.cardId)).toEqual([crabId]);
-        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'dismiss' }));
-        expect(state.suggestions).toEqual([]);
-        state = play(state, { type: 'move', id: crabId, to: 'hand' }, { type: 'move', id: crabId, to: 'battlefield' }, { type: 'nextTurn' });
-        expect(state.suggestions, 'a new turn clears them').toEqual([]);
+        // From the hand, a spell plays, runs and resolves in one click.
+        const scour = named('Tome Scour')[0];
+        state = play(state, { type: 'move', id: scour, to: 'hand' });
+        expect(pixiSandboxGameCardMenu(state, state.cards[scour], 'hand')[0]).toEqual({ id: 'ability:0', label: 'Play: Mill 5', primary: true });
+        const top = state.zones.library.slice(0, 5);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', cardId: scour, actionId: 'ability:0' }));
+        expect(state.zones.graveyard).toEqual([delta, ...top, scour]);
+        expect(state.offers, 'run, so not offered').toEqual([]);
+
+        // A discard waits for the player's picks in hand, then draws.
+        const reunion = named('Cathartic Reunion')[0];
+        state = play(state, { type: 'move', id: reunion, to: 'stack' });
+        expect(pixiSandboxGameOffers(state).map(offer => offer.label)).toEqual(['Cathartic Reunion: Discard 2, Draw 3', 'Dismiss']);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: `offer:${reunion}:0` }));
+        expect(pixiSandboxGameScene(state).sandbox.pick).toEqual(expect.objectContaining({ zone: 'hand', title: 'Cathartic Reunion: discard 2' }));
+        const handBefore = state.zones.hand.length;
+        state = play(state, { type: 'pick', id: state.zones.hand[0] });
+        state = play(state, { type: 'pick', id: state.zones.hand[0] });
+        expect(state.pending).toBeNull();
+        expect(state.zones.hand).toHaveLength(handBefore - 2 + 3);
+
+        // An unknown destination is the player's; a manual step stops the run, said in the log.
+        const tutor = named('Tutor')[0];
+        state = play(state, { type: 'move', id: tutor, to: 'stack' }, { type: 'ability', id: tutor, ability: 0 });
+        expect(pixiSandboxGameScene(state).sandbox.pick.destinations.map(entry => entry.id)).toEqual(['hand', 'battlefield', 'libraryTop', 'graveyard']);
+        const wanted = named('Mountain').find(id => state.zones.library.includes(id));
+        state = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: wanted, to: 'libraryTop' }));
+        expect(state.zones.library[0], 'shuffled first, then on top').toBe(wanted);
+        expect(state.log.at(-1)).toBe('Tutor: the rest is done by hand.');
+
+        // Stop leaves the rest to the player.
+        state = play(state, { type: 'move', id: delta, to: 'battlefield' }, { type: 'ability', id: delta, ability: 0, step: 3 });
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+        expect([state.pending, state.log.at(-1)]).toEqual([null, 'Polluted Delta: the rest is done by hand.']);
+
+        // Triggers are not rules: an "enters" ability is offered, never run; a new turn clears it.
+        const stitcher = named('Stitcher')[0];
+        const library = state.zones.library.length;
+        state = play(state, { type: 'move', id: stitcher, to: 'battlefield' });
+        expect(state.zones.library).toHaveLength(library);
+        expect(pixiSandboxGameOffers(state)[0]).toEqual({ id: `offer:${stitcher}:0`, label: 'Stitcher: Mill 60', suggested: true });
+        state = play(state, { type: 'nextTurn' });
+        expect(pixiSandboxGameOffers(state)).toEqual([]);
     });
 });

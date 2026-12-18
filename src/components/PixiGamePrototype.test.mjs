@@ -1540,18 +1540,38 @@ describe('sandbox table', () => {
         return scene;
     }
 
-    test('shows the notice and emits the host action of each bar button', async () => {
+    test('shows the notice and puts the game commands in the dock a match uses, bottom right', async () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: sandboxScene() } });
         expect(wrapper.classes()).toContain('pixi-sandbox');
         expect(wrapper.get('.pixi-sandbox-notice').text()).toBe('Sandbox: no rules are enforced.');
-        const buttons = wrapper.findAll('.pixi-sandbox-actions button');
-        expect(buttons.map(button => button.text())).toEqual(['Draw', 'Next turn']);
-        expect(buttons[0].attributes('aria-keyshortcuts')).toBe('D');
-        await buttons[1].trigger('click');
+        expect(wrapper.find('.pixi-sandbox-actions').exists(), 'no options bar').toBe(false);
+        const secondary = wrapper.findAll('.pixi-actions-secondary .pixi-control-slot');
+        expect(secondary.map(button => button.text())).toEqual(['Draw']);
+        expect(secondary[0].attributes('aria-keyshortcuts')).toBe('D');
+        const primary = wrapper.get('.pixi-actions .pixi-control-primary');
+        expect(primary.text()).toBe('Next turn');
+        await primary.trigger('click');
         expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'next-turn' }]]);
         // No phases, priority or "continue" on a table without rules.
         expect(wrapper.find('.pixi-turn-track').exists()).toBe(false);
-        expect(wrapper.find('.pixi-actions-secondary').exists()).toBe(false);
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('a sandbox offers what a card just brought, and the pick a running ability waits for, above the commands', async () => {
+        const scene = sandboxScene();
+        scene.sandbox.offers = [{ id: 'offer:c1:0', label: 'Stitcher: Mill 3', suggested: true }, { id: 'dismiss', label: 'Dismiss' }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        const offers = wrapper.findAll('.pixi-actions .pixi-sandbox-prompt button');
+        expect(offers.map(button => button.text())).toEqual(['Stitcher: Mill 3', 'Dismiss']);
+        await offers[0].trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'offer:c1:0' }]]);
+        const picking = sandboxScene();
+        picking.sandbox.pick = { zone: 'hand', title: 'Faithless Looting: discard 2', stop: 'Stop here', destinations: [], pickable: ['h1'] };
+        await wrapper.setProps({ scene: picking });
+        expect(wrapper.get('.pixi-sandbox-prompt p').text()).toBe('Faithless Looting: discard 2');
+        await wrapper.get('.pixi-sandbox-stop').trigger('click');
+        expect(wrapper.emitted('sandbox-action').at(-1)).toEqual([{ id: 'pick-stop' }]);
         wrapper.unmount();
     });
 
@@ -1562,35 +1582,38 @@ describe('sandbox table', () => {
         await wrapper.get('.pixi-zone-inspector-grid > button').trigger('click');
         expect(wrapper.emitted('card-click')).toHaveLength(1);
         await wrapper.vm.$nextTick();
-        const menu = wrapper.get('.pixi-sandbox-menu');
-        expect(menu.attributes('role')).toBe('menu');
-        expect(menu.findAll('button').map(button => button.text())).toEqual(['Return to hand', 'Exile']);
-        await menu.findAll('button')[1].trigger('click');
+        // A layer over the whole page, never clipped by the table.
+        const menu = document.body.querySelector('.pixi-floating-menu');
+        expect(menu.parentElement).toBe(document.body);
+        expect(menu.getAttribute('role')).toBe('menu');
+        expect([...menu.querySelectorAll('button')].map(button => button.textContent.trim())).toEqual(['Return to hand', 'Exile']);
+        menu.querySelectorAll('button')[1].click();
+        await wrapper.vm.$nextTick();
         expect(wrapper.emitted('sandbox-card-action')[0][0]).toEqual(expect.objectContaining({
             actionId: 'exile',
             cardId: 'g1',
             zone: 'graveyard',
         }));
-        expect(wrapper.find('.pixi-sandbox-menu').exists()).toBe(false);
+        expect(document.body.querySelector('.pixi-floating-menu')).toBeNull();
         wrapper.unmount();
     });
 
-    test('a bar action with items opens them as a menu that emits the chosen one', async () => {
+    test('a command with items opens them as a menu that emits the chosen one', async () => {
         const scene = sandboxScene();
         scene.sandbox.actions.push({ id: 'tokens', label: 'Tokens', items: [
             { id: 'token:0', label: 'Orc Army' },
             { id: 'token:1', label: 'Treasure' },
         ] });
         const wrapper = mount(PixiGamePrototype, { props: { scene } });
-        const button = wrapper.findAll('.pixi-sandbox-actions button').at(-1);
-        expect(button.attributes('aria-haspopup')).toBe('menu');
+        const button = wrapper.findAll('.pixi-actions-secondary .pixi-control-slot').at(-1);
         await button.trigger('click');
         expect(wrapper.emitted('sandbox-action')).toBeUndefined();
-        const menu = wrapper.get('.pixi-sandbox-menu');
-        expect(menu.get('strong').text()).toBe('Tokens');
-        await menu.findAll('button')[1].trigger('click');
+        const menu = document.body.querySelector('.pixi-floating-menu');
+        expect(menu.querySelector('strong').textContent).toBe('Tokens');
+        menu.querySelectorAll('button')[1].click();
+        await wrapper.vm.$nextTick();
         expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'token:1' }]]);
-        expect(wrapper.find('.pixi-sandbox-menu').exists()).toBe(false);
+        expect(document.body.querySelector('.pixi-floating-menu')).toBeNull();
         wrapper.unmount();
     });
 
@@ -1812,9 +1835,9 @@ describe('zone lists', () => {
             [{ actionId: 'zone:library:graveyard', count: 3, playerId: 'me', zoneId: 'library' }],
         ]);
         // The sandbox's settings sit in the bottom-right dock.
-        expect(wrapper.find('.pixi-sandbox-actions .pixi-settings-toggle').exists()).toBe(false);
-        await wrapper.get('.pixi-actions .pixi-settings-dock-toggle').trigger('click');
-        expect(wrapper.find('.pixi-settings-popover .pixi-visual-preferences').exists()).toBe(true);
+        await wrapper.get('.pixi-actions-secondary .pixi-settings-toggle').trigger('click');
+        expect(wrapper.find('.pixi-actions .pixi-settings-menu .pixi-visual-preferences').exists()).toBe(true);
+        expect(wrapper.find('.pixi-return-menu').exists(), 'no menu to return to in a sandbox').toBe(false);
         wrapper.unmount();
     });
 });

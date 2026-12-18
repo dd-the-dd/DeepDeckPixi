@@ -53,13 +53,28 @@ sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
 
-A card may carry `effects`, its operations as the host projected them from the
-engine's rule IR (`{ op: 'mill', count: 3, who: 'target', when: 'resolve' }`):
-draw, mill, exile the top N, look at the top N, create a named token. They lead
-its menu ("Mill 3", "Create Orc Army") and run in one click, through one table
-of effect actions over the same generic operations. Triggers are not rules: a
-spell put on the stack, or a permanent with an "enters" effect, only gets its
-effects suggested on the bar, never run by itself; a new turn clears them.
+A card may carry `abilities`, as the host projected them from the engine's
+rule IR: each ability is its steps in order, costs first (tap, sacrifice, lose
+life, discard), then effects (draw, mill, exile the top N, look, create a named
+token, search the library). A card's menu starts with them: one entry runs a
+whole ability ("Tap, Lose 1, Sacrifice, Search"), then each step stays on its
+own, then the generic moves; from the hand, "Play: Mill 3" plays the card and
+runs it. Every step goes through one table of steps over the generic
+operations, with one log line each; no code per card. A search opens the
+library to pick a card that fits its filter (where it goes and the shuffle come
+from the ability, or the player picks the destination); a discard waits for
+cards picked in hand. A step the projection could not express (`manual`) stops
+the run and the log says the rest is done by hand. Triggers are not rules: a
+spell put on the stack, or a permanent with an "enters" ability, only gets it
+offered in one click, never run; a new turn clears the offers.
+
+There is no options bar. The game commands (keep, mulligan, next turn, extra
+turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
+uses, the primary one where Pass priority sits; offers and the pick in progress
+sit above them. Life and the deck's tokens are in the seat's menu (click the
+portrait); pile operations in the pile's viewer. Menus are one floating layer
+(`PixiFloatingMenu`) over the whole page: they flip above or left when the page
+lacks room and scroll past its height, so no parent box clips them.
 
 ```js
 import { PixiSandboxTable } from '@deepdeck/pixi';
@@ -78,11 +93,11 @@ h(PixiSandboxTable, {
 ```
 
 Each card opens a menu of what it can do where it stands; a double-click
-plays it (taps it on the battlefield). The bar and menu letters work from the
+plays it (taps it on the battlefield). The command and menu letters work from the
 keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
-action bar (an action with `items` opens them as a menu) and the cards' menus.
+commands in the dock, its offers, its pick, the seat's menu and the cards' menus.
 `npm run demo`, then `/?sandbox=1`, plays a sample deck.
 
 ## Visual preferences

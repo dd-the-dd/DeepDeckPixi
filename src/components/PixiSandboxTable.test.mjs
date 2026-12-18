@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, test } from 'vitest';
 import PixiSandboxTable from './PixiSandboxTable.vue';
+import PixiFloatingMenu from './PixiFloatingMenu.vue';
 
 const deck = {
     name: 'Burn',
@@ -13,21 +14,26 @@ const deck = {
 };
 
 describe('PixiSandboxTable', () => {
-    test('deals the deck on the table and plays from the bar, the menus and double-clicks', async () => {
+    test('deals the deck on the table and plays from the dock, the menus and double-clicks', async () => {
         const wrapper = mount(PixiSandboxTable, { props: { deck, seed: 11, sandboxLabels: { keep: 'Garder {count}' } } });
-        const buttons = () => wrapper.findAll('.pixi-sandbox-actions button');
-        expect(buttons().map(button => button.text())).toEqual(['Garder 7', 'Mulligan', 'Shuffle', 'Tokens', 'Life −1', 'Life +1', 'Restart']);
+        // The game commands sit where a match's do: the dock, bottom right. No options bar.
+        const primary = () => wrapper.get('.pixi-actions .pixi-control-primary');
+        const buttons = () => wrapper.findAll('.pixi-actions-secondary .pixi-control-slot');
+        expect(primary().text()).toBe('Garder 7');
+        expect(buttons().map(button => button.text())).toEqual(['Mulligan', 'Restart']);
+        expect(wrapper.find('.pixi-sandbox-actions').exists()).toBe(false);
         expect(wrapper.get('.pixi-sandbox-notice').text()).toBe('Sandbox: no rules are enforced.');
 
-        await buttons()[1].trigger('click');
+        await buttons()[0].trigger('click');
         expect(wrapper.vm.state.toBottom).toBe(1);
         const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
         const first = wrapper.vm.state.zones.hand[0];
         game.vm.$emit('card-double-click', { card: { id: first }, zone: 'hand' });
         await wrapper.vm.$nextTick();
         expect(wrapper.vm.state.toBottom).toBe(0);
-        await buttons()[0].trigger('click');
+        await primary().trigger('click');
         expect(wrapper.vm.state.kept).toBe(true);
+        expect(primary().text()).toBe('Next turn');
 
         const card = wrapper.vm.state.zones.hand[0];
         game.vm.$emit('sandbox-card-action', { actionId: 'move:exile', cardId: card });
@@ -35,8 +41,16 @@ describe('PixiSandboxTable', () => {
         game.vm.$emit('sandbox-card-action', { actionId: 'tap', cardId: card });
         expect(wrapper.vm.state.cards[card].tapped, 'no tap in exile').toBe(false);
 
-        game.vm.$emit('sandbox-action', { id: 'token:0' });
+        // The seat's own menu: life and the deck's tokens, in the floating menu.
+        await wrapper.get('.pixi-avatar').trigger('click', { clientX: 40, clientY: 700 });
+        // The menu is a layer over the whole page (teleported to the body), so no parent box clips it.
+        const items = () => [...document.body.querySelectorAll('.pixi-floating-menu button')];
+        expect(wrapper.findComponent(PixiFloatingMenu).exists()).toBe(true);
+        expect(items().map(button => button.textContent.trim())).toEqual(['Life −1', 'Life +1', 'Create Goblin 1/1']);
+        items()[2].click();
+        await wrapper.vm.$nextTick();
         expect(wrapper.vm.state.zones.battlefield).toHaveLength(1);
+        expect(wrapper.findComponent(PixiFloatingMenu).exists(), 'closed once chosen').toBe(false);
         expect(wrapper.emitted('change').length).toBeGreaterThan(3);
         game.vm.$emit('sandbox-action', { id: 'restart' });
         expect(wrapper.vm.state.zones.battlefield).toEqual([]);
@@ -63,6 +77,36 @@ describe('PixiSandboxTable', () => {
         await wrapper.setProps({ deck: { cards: [{ name: 'Island', quantity: 10, typeLine: 'Basic Land — Island' }] } });
         expect(wrapper.vm.state.zones.library).toHaveLength(3);
         expect(wrapper.vm.state.name).toBe('Playtest');
+        wrapper.unmount();
+    });
+
+    test('a fetchland runs its steps, opens the library to pick a fitting land, then shuffles', async () => {
+        const fetch = { when: 'activated', steps: [
+            { op: 'tap' }, { op: 'loseLife', count: 1 }, { op: 'sacrifice' },
+            { op: 'search', filter: { subtypes: ['Mountain'] }, to: 'battlefield', shuffle: true },
+        ] };
+        const fetchDeck = { name: 'Fetch', cards: [{ name: 'Bloodstained Mire', quantity: 4, typeLine: 'Land', abilities: [fetch] }, ...deck.cards] };
+        const wrapper = mount(PixiSandboxTable, { props: { deck: fetchDeck, seed: 3 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        const mire = Object.values(wrapper.vm.state.cards).find(card => card.name === 'Bloodstained Mire').id;
+        game.vm.$emit('sandbox-card-action', { actionId: 'move:battlefield', cardId: mire });
+        game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId: mire });
+        await wrapper.vm.$nextTick();
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.pixi-sandbox-prompt p').text()).toBe('Bloodstained Mire: search the library');
+        const grid = wrapper.get('.pixi-zone-inspector-grid');
+        const pickable = grid.findAll('button.pickable');
+        expect(pickable.length).toBeGreaterThan(0);
+        expect(pickable.every(button => button.text().includes('Mountain'))).toBe(true);
+        await grid.find('button.out').trigger('click');
+        expect(wrapper.vm.state.pending, 'a card that does not fit is not picked').not.toBeNull();
+        await pickable[0].trigger('click');
+        expect(wrapper.vm.state.pending).toBeNull();
+        expect(wrapper.vm.state.life).toBe(19);
+        expect(wrapper.vm.state.zones.battlefield.map(id => wrapper.vm.state.cards[id].name)).toEqual(['Mountain']);
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-zone-inspector').exists(), 'the viewer closes with the pick').toBe(false);
         wrapper.unmount();
     });
 });
