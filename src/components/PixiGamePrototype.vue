@@ -24,6 +24,12 @@
     @touchend.passive="endMobilePlayerSwipe"
     @keydown.esc="closeSandboxMenu(); closeKnownZone(); closeDecklist()"
   >
+    <PixiMatchSound
+      v-if="sound"
+      v-bind="sound"
+      :scene="scene"
+      @sound-state="emit('sound-state', $event)"
+    />
     <div
       ref="canvasHost"
       class="pixi-game-canvas"
@@ -1131,6 +1137,7 @@ import {
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiCardArt from './PixiCardArt.vue';
+import PixiMatchSound from './PixiMatchSound.vue';
 import { VisualSceneLatch } from '../helpers/VisualSceneLatch.mjs';
 import { resolvePixiLabels } from '../helpers/PixiLabels.mjs';
 import { fillBroadcastLabel } from '../helpers/PixiBroadcastLabels.mjs';
@@ -1238,6 +1245,13 @@ const props = defineProps({
         default: true,
         type: Boolean,
     },
+    // The table's music and effects (see PixiMatchSound.vue): settings,
+    // and optionally the host's music layer, cues, stingers and decklists.
+    // Null: the table stays silent.
+    sound: {
+        default: null,
+        type: Object,
+    },
 });
 const labels = computed(() => resolvePixiLabels(props.labels));
 const emit = defineEmits([
@@ -1261,6 +1275,7 @@ const emit = defineEmits([
     'controls-ready',
     'decision-host-ready',
     'visual-settled',
+    'sound-state',
 ]);
 const extensionControls = ref(null);
 // A host that enforces no rules sends `scene.sandbox`: an action bar and card menus.
