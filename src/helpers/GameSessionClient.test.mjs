@@ -427,6 +427,22 @@ describe('GameSessionClient', () => {
         expect(projected.players[1].zones.handRevealed).toBe(false);
     });
 
+    test('Feature: a castable card in hand carries the engine total cost when it differs.', () => {
+        const base = sessionView();
+        const projected = projectGameSessionView({
+            ...base,
+            castCosts: { 'cast:hand:player-1:card:0:0': '{5}{U}' },
+        });
+        const hand = projected.players[0].zones.hand;
+        expect(hand[0].castCost).toEqual(expect.objectContaining({ direction: 'higher', text: '5U' }));
+        expect(projectGameSessionView(base).players[0].zones.hand[0].castCost).toBeUndefined();
+        const unchanged = projectGameSessionView({
+            ...base,
+            castCosts: { 'cast:hand:player-1:card:0:0': hand[0].manaCost },
+        });
+        expect(unchanged.players[0].zones.hand[0].castCost).toBeUndefined();
+    });
+
     test('Feature: a privately known top library card is projected face up.', () => {
         const base = sessionView();
         const knownTop = {
