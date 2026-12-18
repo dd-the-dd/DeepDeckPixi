@@ -107,3 +107,11 @@ export function pixiSandboxShortcut(entries, key) {
     if (!wanted) return null;
     return (entries ?? []).find(entry => !entry.disabled && entry.shortcut?.toUpperCase() === wanted) ?? null;
 }
+
+/**
+ * The entry of a card's own menu whose shortcut is `key`: with the pointer on
+ * the card, its letters act on it without opening the menu. Null in a real game.
+ */
+export function pixiSandboxCardShortcut(scene, card, key) {
+    return card ? pixiSandboxShortcut(pixiSandboxCardMenu(scene, card), key) : null;
+}

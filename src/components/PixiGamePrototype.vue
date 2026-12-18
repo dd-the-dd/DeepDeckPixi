@@ -1229,6 +1229,7 @@ import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
     pixiSandboxBar,
     pixiSandboxCardMenu,
+    pixiSandboxCardShortcut,
     pixiSandboxMenuPosition,
     pixiSandboxShortcut,
     pixiSandboxTapper,
@@ -2474,6 +2475,7 @@ function createCardView(model, options = {}) {
         const taps = pixiSandboxTapper();
         view.on('pointerover', () => {
             view.hovered = true;
+            hoveredSandboxView = view;
             view.parent.sortableChildren = true;
             view.parent.zIndex = 100;
             view.zIndex = 1000;
@@ -2497,6 +2499,7 @@ function createCardView(model, options = {}) {
         });
         view.on('pointerout', () => {
             view.hovered = false;
+            if (hoveredSandboxView === view) hoveredSandboxView = null;
             view.parent.zIndex = view.parent.restZIndex ?? 0;
             view.zIndex = view.restZIndex ?? view.handIndex ?? 10;
             if (view.hoveredStatsBadge) {
@@ -3750,6 +3753,14 @@ function handleSandboxShortcut(event) {
         chooseSandboxMenuEntry(entry);
         return;
     }
+    // With the pointer on a card, its menu's letters act on that card, before the bar's.
+    const hovered = menu ? null : hoveredSandboxCard();
+    const cardEntry = pixiSandboxCardShortcut(props.scene, hovered?.sceneCard, event.key);
+    if (cardEntry) {
+        event.preventDefault();
+        emitCardAction(cardEntry, sandboxCardPayload(hovered));
+        return;
+    }
     const action = menu ? null : pixiSandboxShortcut(sandboxBar.value.actions, event.key);
     if (action && !action.items) {
         event.preventDefault();
@@ -3759,15 +3770,36 @@ function handleSandboxShortcut(event) {
 
 function emitSandboxCardAction(entry) {
     const menu = sandboxMenu.value;
-    if (!menu || entry.disabled) return;
+    if (!menu) return;
+    emitCardAction(entry, menu.payload);
+}
+
+function emitCardAction(entry, payload) {
+    if (entry.disabled || !payload) return;
     closeSandboxMenu();
     emit('sandbox-card-action', {
         actionId: entry.id,
-        card: menu.payload.card,
-        cardId: menu.payload.card?.id,
-        player: menu.payload.player,
-        zone: menu.payload.zone,
+        card: payload.card,
+        cardId: payload.card?.id,
+        player: payload.player,
+        zone: payload.zone,
     });
+}
+
+// The card under the pointer, if its view is still on the table.
+let hoveredSandboxView = null;
+function hoveredSandboxCard() {
+    const view = hoveredSandboxView;
+    if (!view || view.destroyed || !view.hovered || !view.sceneCard) return null;
+    return view;
+}
+
+function sandboxCardPayload(view) {
+    return {
+        card: view.sceneCard.raw ?? view.sceneCard,
+        player: view.scenePlayer?.raw ?? view.scenePlayer,
+        zone: view.sceneZone,
+    };
 }
 function focusOpponent(playerId) {
     if (!opponentPlayers.value.some(player => player.id === playerId)) {
