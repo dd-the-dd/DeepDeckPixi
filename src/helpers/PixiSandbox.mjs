@@ -21,6 +21,8 @@ function item(entry) {
         label,
         primary: entry.primary === true,
         shortcut: text(entry.shortcut, 12),
+        // A card's effect offered on the bar when it arrived (never run by itself).
+        ...(entry.suggested === true ? { suggested: true } : {}),
     };
 }
 

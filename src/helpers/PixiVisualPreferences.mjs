@@ -15,6 +15,7 @@ export const PIXI_VISUAL_PREFERENCES = Object.freeze([
     Object.freeze({ key: 'zoneListSideboard', label: 'zoneListSideboard', kind: 'toggle', default: true }),
     Object.freeze({ key: 'zoneListOpponents', label: 'zoneListOpponents', kind: 'toggle', default: true }),
     Object.freeze({ key: 'zoneListPinned', label: 'zoneListPinned', kind: 'toggle', default: false }),
+    Object.freeze({ key: 'animateCardMoves', label: 'animateCardMoves', kind: 'toggle', default: true }),
     Object.freeze({
         key: 'spectatorPresentation',
         label: 'spectatorPresentation',

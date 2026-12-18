@@ -36,6 +36,7 @@ describe('visual preferences', () => {
             zoneListSideboard: true,
             zoneListOpponents: true,
             zoneListPinned: true,
+            animateCardMoves: true,
             spectatorPresentation: 'standard',
         });
     });

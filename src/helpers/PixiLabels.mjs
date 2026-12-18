@@ -228,6 +228,7 @@ export const defaultPixiLabels = Object.freeze({
         zoneListSideboard: 'Dérouler ma réserve',
         zoneListOpponents: 'Dérouler aussi les piles adverses',
         zoneListPinned: 'Listes épinglées ouvertes',
+        animateCardMoves: 'Animer les déplacements de cartes',
         spectatorPresentation: 'Présentation spectateur',
         artistic: 'Artistique',
         standard: 'Standard',

@@ -53,6 +53,14 @@ sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
 
+A card may carry `effects`, its operations as the host projected them from the
+engine's rule IR (`{ op: 'mill', count: 3, who: 'target', when: 'resolve' }`):
+draw, mill, exile the top N, look at the top N, create a named token. They lead
+its menu ("Mill 3", "Create Orc Army") and run in one click, through one table
+of effect actions over the same generic operations. Triggers are not rules: a
+spell put on the stack, or a permanent with an "enters" effect, only gets its
+effects suggested on the bar, never run by itself; a new turn clears them.
+
 ```js
 import { PixiSandboxTable } from '@deepdeck/pixi';
 
@@ -99,6 +107,15 @@ host's defaults; the viewer's choice wins.
   `artistic`, the default, is the broadcast view (scoreboard, story rail,
   cinematics); `standard` shows the table as a player sees it, without any
   action. Same table, other layers (`pixiTableLayers(mode, { presentation })`).
+- **Animate card moves** (`animateCardMoves`, on by default): a card drawn,
+  milled, discarded, exiled from the top or shuffled back flies from one zone
+  to the other, face up when the scene shows it, face down otherwise. The
+  moves are read from two consecutive scenes (`zoneMoveEvents`, also the
+  `move` events of the broadcast's `transitionEvents`), so a match, a
+  spectated game and a sandbox show the same flights with nothing more from
+  the engine. Hidden zones only change size: when two of them lose cards in
+  one step (an opponent's discard and a mill), which card came from where is a
+  guess, marked `ambiguous`. `prefers-reduced-motion` turns the flights off.
 
 ## Sound
 

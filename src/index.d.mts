@@ -51,6 +51,7 @@ export interface PixiVisualPreferenceValues {
     zoneListSideboard: boolean;
     zoneListOpponents: boolean;
     zoneListPinned: boolean;
+    animateCardMoves: boolean;
     spectatorPresentation: 'artistic' | 'standard';
 }
 export const PIXI_VISUAL_PREFERENCES: readonly PixiVisualPreference[];
@@ -485,7 +486,38 @@ export interface PixiSandboxDeckCard {
     imageUrl?: string;
     power?: string | null;
     toughness?: string | null;
+    /** What the card does, projected by the host from the engine's rule IR: one-click actions. */
+    effects?: PixiSandboxCardEffect[];
 }
+
+/**
+ * One operation of a card. `who: opponent` and unknown ops are dropped (no
+ * opponent in a one-player sandbox); `count` is 1 to 60.
+ */
+export interface PixiSandboxCardEffect {
+    op: 'draw' | 'mill' | 'exileTop' | 'look' | 'token';
+    count: number;
+    who: 'self' | 'target' | 'each' | 'opponent';
+    when: 'resolve' | 'enters' | 'activated';
+    /** The token's name, for `token`. */
+    token?: string;
+}
+export function pixiSandboxEffectLabel(effect: PixiSandboxCardEffect, labels?: PixiSandboxGameLabels): string;
+
+/** Cards moving between zones off the battlefield (draw, mill, discard…), read from two scenes. */
+export interface PixiZoneMove {
+    type: 'move';
+    playerId: string;
+    from: string;
+    to: string;
+    count: number;
+    /** The cards the viewer may see, in order; fewer than `count` when some stay hidden. */
+    cards: { id: string; name: string; imageUrl: string }[];
+    /** Two hidden zones lost cards in one step: which one each came from is a guess. */
+    ambiguous: boolean;
+}
+export const PIXI_MOVE_ZONES: readonly string[];
+export function zoneMoveEvents(previous: unknown, next: unknown): PixiZoneMove[];
 
 /** A token the deck makes; one "Create" choice per distinct name, type and power/toughness. */
 export interface PixiSandboxDeckToken {

@@ -1742,7 +1742,7 @@ describe('zone lists', () => {
         const section = wrapper.get('.pixi-settings-menu .pixi-visual-preferences');
         expect(section.get('legend').text()).toBe('Préférences visuelles');
         expect(section.findAll('.pixi-preference').map(control => control.text())).toEqual([
-            'Dérouler le cimetière', 'Dérouler l’exil', 'Dérouler ma réserve', 'Dérouler aussi les piles adverses', 'Listes épinglées ouvertes',
+            'Dérouler le cimetière', 'Dérouler l’exil', 'Dérouler ma réserve', 'Dérouler aussi les piles adverses', 'Listes épinglées ouvertes', 'Animer les déplacements de cartes',
         ]);
         expect(section.find('[data-preference="spectatorPresentation"]').exists(), 'spectators only').toBe(false);
         await section.get('[data-preference="zoneListExile"] input').setValue(true);
@@ -1816,5 +1816,39 @@ describe('zone lists', () => {
         await wrapper.get('.pixi-actions .pixi-settings-dock-toggle').trigger('click');
         expect(wrapper.find('.pixi-settings-popover .pixi-visual-preferences').exists()).toBe(true);
         wrapper.unmount();
+    });
+});
+
+describe('card moves', () => {
+    function moveScene({ library = 40, graveyard = [], hand = [] } = {}) {
+        const scene = liveScene();
+        scene.players = [{
+            battlefield: [], hand, id: 'me', life: 20, local: true, name: 'Me',
+            zones: [{ id: 'library', cards: [], count: library }, { id: 'graveyard', count: graveyard.length, cards: graveyard }],
+        }];
+        return scene;
+    }
+    const milled = [1, 2, 3].map(index => ({ id: `m${index}`, name: `Milled ${index}`, imageUrl: `https://img/m${index}.jpg` }));
+
+    test('a mill flies the cards, faces up, from the library to the graveyard, in every mode; the preference turns it off', async () => {
+        const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+            .mockReturnValue({ left: 0, top: 0, right: 40, bottom: 40, width: 40, height: 40, x: 0, y: 0 });
+        try {
+            localStorage.clear();
+            const wrapper = mount(PixiGamePrototype, { props: { scene: moveScene(), mode: 'play' } });
+            await wrapper.setProps({ scene: moveScene({ library: 37, graveyard: milled }) });
+            const flights = wrapper.findAll('.pixi-move-flight');
+            expect(flights).toHaveLength(3);
+            expect(flights.map(flight => flight.attributes('src'))).toEqual(milled.map(card => card.imageUrl));
+            expect(flights[2].attributes('style')).toContain('--move-delay: 180ms');
+
+            const quiet = mount(PixiGamePrototype, {
+                props: { scene: moveScene(), mode: 'play', visualPreferences: { animateCardMoves: false } },
+            });
+            await quiet.setProps({ scene: moveScene({ library: 37, graveyard: milled }) });
+            expect(quiet.findAll('.pixi-move-flight')).toHaveLength(0);
+        } finally {
+            bounds.mockRestore();
+        }
     });
 });

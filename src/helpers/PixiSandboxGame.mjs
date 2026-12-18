@@ -87,6 +87,14 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logToken: 'Created a token: {name}.',
     logTokenCopy: 'Created a token copy of {name}.',
     logTutor: 'Searched the library for {name}, then shuffled.',
+    effectDraw: 'Draw {count}',
+    effectMill: 'Mill {count}',
+    effectExileTop: 'Exile the top {count}',
+    effectLook: 'Look at the top {count}',
+    effectToken: 'Create {name}',
+    effectTokens: 'Create {count} {name}',
+    suggestion: '{card}: {effect}',
+    dismiss: 'Dismiss',
 });
 
 const ZONES = ['library', 'hand', 'battlefield', 'stack', 'graveyard', 'exile', 'command', 'sideboard'];
@@ -112,6 +120,43 @@ const LIBRARY_OPERATIONS = [
     { to: 'libraryBottom', label: 'zoneTopToBottom' },
 ];
 const PILE_TARGETS = ['hand', 'graveyard', 'exile', 'libraryBottom', 'libraryShuffle'];
+
+/**
+ * A card's effects (`deck.cards[].effects`, projected by the host from the
+ * engine's rule IR) as sandbox actions: one entry per operation, no code per
+ * card. `when` is `resolve` (a spell), `enters` (when it enters) or
+ * `activated`; `who: opponent` has no one to act on in a one-player sandbox.
+ */
+const EFFECT_ACTIONS = Object.freeze({
+    draw: { label: 'effectDraw', action: op => ({ type: 'zoneMove', from: 'library', to: 'hand', count: op.count }) },
+    mill: { label: 'effectMill', action: op => ({ type: 'zoneMove', from: 'library', to: 'graveyard', count: op.count }) },
+    exileTop: { label: 'effectExileTop', action: op => ({ type: 'zoneMove', from: 'library', to: 'exile', count: op.count }) },
+    look: { label: 'effectLook', action: op => ({ type: 'look', count: op.count }) },
+    token: { label: 'effectToken', action: op => ({ type: 'tokenNamed', name: op.token, count: op.count }) },
+});
+const EFFECT_TIMINGS = ['resolve', 'enters', 'activated'];
+// The effects a card offers where it stands, and the arrival that suggests them.
+const EFFECTS_BY_ZONE = { stack: ['resolve'], battlefield: ['enters', 'activated'] };
+const SUGGESTED_ON = { stack: 'resolve', battlefield: 'enters' };
+const MAX_EFFECTS = 8;
+const MAX_EFFECT_COUNT = 60;
+
+function sandboxEffects(effects) {
+    return (Array.isArray(effects) ? effects : []).flatMap(effect => {
+        const count = Math.floor(Number(effect?.count));
+        if (!Object.hasOwn(EFFECT_ACTIONS, effect?.op) || !EFFECT_TIMINGS.includes(effect.when)) return [];
+        if (!['self', 'target', 'each'].includes(effect.who) || !(count >= 1)) return [];
+        const token = effect.op === 'token' ? text(effect.token) : '';
+        if (effect.op === 'token' && !token) return [];
+        return [{ op: effect.op, count: Math.min(count, MAX_EFFECT_COUNT), when: effect.when, ...(token ? { token } : {}) }];
+    }).slice(0, MAX_EFFECTS);
+}
+
+/** The label of an effect: "Mill 3", "Create Orc Army". */
+export function pixiSandboxEffectLabel(effect, labels = defaultPixiSandboxGameLabels) {
+    const key = effect.op === 'token' && effect.count > 1 ? 'effectTokens' : EFFECT_ACTIONS[effect.op]?.label;
+    return fill(labels[key] ?? effect.op, { count: effect.count, name: effect.token ?? '' });
+}
 
 function fill(template, values = {}) {
     return String(template ?? '').replace(/\{(\w+)\}/gu, (match, key) => (key in values ? String(values[key]) : match));
@@ -188,6 +233,7 @@ function sourceCard(card) {
         imageUrl: text(card.imageUrl, 500),
         power: stat(card.power),
         toughness: stat(card.toughness),
+        effects: sandboxEffects(card.effects),
     };
 }
 
@@ -232,6 +278,7 @@ function newCard(id, source, origin, token = false) {
         counters: 0,
         token,
         origin,
+        effects: source.effects ?? [],
     };
 }
 
@@ -282,6 +329,7 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
         turn: 0,
         life: PIXI_SANDBOX_STARTING_LIFE,
         nextToken: 1,
+        suggestions: [],
         log: [],
     };
     const drawn = Math.min(PIXI_SANDBOX_OPENING_HAND, library.length);
@@ -395,6 +443,31 @@ function addTokens(state, sources, labels, line) {
  * that means nothing where the card stands returns the state unchanged.
  */
 export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandboxGameLabels) {
+    const next = reduceAction(state, action, labels);
+    return next === state ? state : withSuggestions(state, next);
+}
+
+/**
+ * Triggers are not rules: a card that arrives where its effects apply (a spell
+ * on the stack, a permanent with an "enters" effect) only gets its effects
+ * suggested on the bar, one click each. A new turn or a restart clears them.
+ */
+function withSuggestions(previous, next) {
+    const kept = next.turn === previous.turn && next.log.length >= previous.log.length && next.kept === previous.kept;
+    const suggestions = (kept ? next.suggestions ?? [] : [])
+        .filter(entry => next.cards[entry.cardId]?.effects?.[entry.index]);
+    for (const [zone, when] of Object.entries(SUGGESTED_ON)) {
+        for (const id of next.zones[zone]) {
+            if (previous.zones[zone].includes(id)) continue;
+            (next.cards[id]?.effects ?? []).forEach((effect, index) => {
+                if (effect.when === when) suggestions.push({ cardId: id, index });
+            });
+        }
+    }
+    return { ...next, suggestions };
+}
+
+function reduceAction(state, action, labels) {
     switch (action?.type) {
     case 'restart': {
         const deck = Object.values(state.cards).filter(card => !card.token);
@@ -412,6 +485,7 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
             turn: 0,
             life: PIXI_SANDBOX_STARTING_LIFE,
             nextToken: 1,
+            suggestions: [],
             log: [],
         };
         return log(drawCards(fresh, PIXI_SANDBOX_OPENING_HAND), labels.logRestart);
@@ -476,6 +550,25 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
         if (!id || !state.zones.stack.includes(id)) return state;
         return log(moveCard(state, id, 'graveyard', labels, true), fill(labels.logResolve, { name: state.cards[id].name }));
     }
+    // A token by name (a card's effect): the deck's printing when it has one.
+    case 'tokenNamed': {
+        const name = text(action.name);
+        if (!name) return state;
+        const choice = state.tokenChoices.find(entry => entry.name.toLowerCase() === name.toLowerCase()) ??
+            { name, typeLine: 'Token', imageUrl: '', power: null, toughness: null };
+        const count = Math.max(1, Math.min(MAX_EFFECT_COUNT, Math.floor(Number(action.count)) || 1));
+        const line = fill(labels.logToken, { name: count > 1 ? `${count} × ${choice.name}` : choice.name });
+        return addTokens(state, Array.from({ length: count }, () => choice), labels, line);
+    }
+    // A card's effect, through the one table of effect actions.
+    case 'effect': {
+        const effect = state.cards[action.id]?.effects?.[action.index];
+        if (!effect) return state;
+        const used = { ...state, suggestions: (state.suggestions ?? []).filter(entry => entry.cardId !== action.id || entry.index !== action.index) };
+        return reduceAction(used, EFFECT_ACTIONS[effect.op].action(effect), labels);
+    }
+    case 'dismiss':
+        return { ...state, suggestions: [] };
     case 'token': {
         const choice = state.tokenChoices[action.index];
         return choice ? addTokens(state, [choice], labels, fill(labels.logToken, { name: choice.name })) : state;
@@ -511,7 +604,9 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
 /** The menu of a card where it stands: what the player may do with it. */
 export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiSandboxGameLabels) {
     if (zone === 'hand' && state.toBottom > 0) return [{ id: 'bottom', label: labels.bottom, primary: true }];
-    const items = [];
+    const items = (card.effects ?? []).flatMap((effect, index) => (EFFECTS_BY_ZONE[zone]?.includes(effect.when)
+        ? [{ id: `effect:${index}`, label: pixiSandboxEffectLabel(effect, labels), primary: true }]
+        : []));
     if (zone === 'library') items.push({ id: 'tutor', label: labels.takeIt, primary: true });
     else if (PLAYABLE_FROM.has(zone)) items.push({ id: 'play', label: labels.play, primary: true, shortcut: 'P' });
     if (zone === 'stack') items.push({ id: 'resolve', label: labels.resolve, primary: true });
@@ -577,6 +672,21 @@ export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLab
             },
             { id: 'mulligan', label: labels.mulligan, disabled: state.mulligans >= PIXI_SANDBOX_OPENING_HAND },
         ];
+    // At most four on the bar, the oldest first; the card menus keep every effect.
+    const suggestions = (state.suggestions ?? []).filter(entry => state.cards[entry.cardId]?.effects?.[entry.index]).slice(0, 4);
+    if (suggestions.length) {
+        actions.unshift(
+            ...suggestions.map(({ cardId, index }) => ({
+                id: `suggest:${cardId}:${index}`,
+                label: fill(labels.suggestion, {
+                    card: state.cards[cardId].name,
+                    effect: pixiSandboxEffectLabel(state.cards[cardId].effects[index], labels),
+                }),
+                suggested: true,
+            })),
+            { id: 'dismiss', label: labels.dismiss },
+        );
+    }
     if (state.zones.stack.length) actions.push({ id: 'resolve', label: labels.resolveTop, shortcut: 'O' });
     actions.push({ id: 'shuffle', label: labels.shuffle, shortcut: 'S' });
     if (state.tokenChoices.length) {
@@ -706,6 +816,13 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             life: () => ({ type: 'life', delta: argument === '-1' ? -1 : 1 }),
             restart: () => ({ type: 'restart', seed: seed() }),
             token: () => (/^\d+$/u.test(argument ?? '') ? { type: 'token', index: Number(argument) } : null),
+            dismiss: () => ({ type: 'dismiss' }),
+            // `suggest:<cardId>:<index>`: only a suggestion still on the bar.
+            suggest: () => {
+                const [, cardId, index] = String(event.actionId).split(':');
+                const offered = (state.suggestions ?? []).some(entry => entry.cardId === cardId && entry.index === Number(index));
+                return offered ? { type: 'effect', id: cardId, index: Number(index) } : null;
+            },
         };
         return Object.hasOwn(bar, verb) ? bar[verb]() : null;
     }
@@ -743,6 +860,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
     case 'plus-one': return { type: 'counter', id, kind: 'plusOne', delta: argument === 'remove' ? -1 : 1 };
     case 'counter': return { type: 'counter', id, kind: 'counters', delta: argument === 'remove' ? -1 : 1 };
     case 'copy-token': return { type: 'copyToken', id };
+    case 'effect': return { type: 'effect', id, index: Number(argument) };
     case 'move': return { type: 'move', id, to: argument };
     default: return null;
     }
