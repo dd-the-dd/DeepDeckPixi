@@ -3,7 +3,9 @@
  * itself, with no engine and no rule. It shuffles a deck, deals an opening hand
  * (London mulligan), draws, and moves cards between the library, the hand, the
  * battlefield, the stack, the graveyard, exile, the command zone and the
- * sideboard. It taps and untaps, counts counters and creates the deck's tokens.
+ * sideboard, one card or a whole zone at a time (mill, exile the top, look,
+ * shuffle a pile back in). It taps and untaps, counts counters, takes extra
+ * turns and creates the deck's tokens.
  *
  * Everything here is pure: `createPixiSandboxGame` deals, `pixiSandboxGameReduce`
  * applies an action, `pixiSandboxGameScene` draws the state as a sandbox scene
@@ -28,6 +30,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     putOnBottom: 'Put {count} on the bottom',
     mulligan: 'Mulligan',
     nextTurn: 'Next turn',
+    extraTurn: 'Extra turn',
     draw: 'Draw',
     untapAll: 'Untap all',
     resolveTop: 'Resolve top',
@@ -55,6 +58,15 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     toLibraryBottom: 'Library bottom',
     toCommand: 'Command zone',
     toSideboard: 'Sideboard',
+    library: 'Library',
+    zoneDraw: 'Draw {count}',
+    zoneMill: 'Mill {count}',
+    zoneExileTop: 'Exile the top {count}',
+    zoneLook: 'Look at the top {count}',
+    zoneTopToBottom: 'Put the top {count} on the bottom',
+    zoneShuffle: 'Shuffle',
+    zoneAllTo: 'All to {zone}',
+    zoneShuffleIn: 'Shuffle all into the library',
     logDealt: 'Shuffled {count} cards and drew {drawn}.',
     logRestart: 'Restarted: new shuffle, new opening hand.',
     logShuffle: 'Shuffled the library.',
@@ -63,6 +75,10 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logMulligan: 'Mulligan to {count}: drew 7, choose the cards to put on the bottom.',
     logKeep: 'Kept {count} cards. Turn 1.',
     logTurn: 'Turn {turn}: untapped and drew a card.',
+    logExtraTurn: 'Extra turn (turn {turn}): untapped and drew a card.',
+    logZoneMove: '{count} from {from} to {zone}: {names}.',
+    logShuffleIn: 'Shuffled {count} from {from} into the library.',
+    logLook: 'Looked at the top {count}: {names}.',
     logPlay: 'Played {name}.',
     logCast: 'Cast {name}.',
     logResolve: '{name} resolved.',
@@ -85,6 +101,17 @@ const DESTINATIONS = [
     { to: 'sideboard', label: 'toSideboard' },
 ];
 const PLAYABLE_FROM = new Set(['hand', 'graveyard', 'exile', 'command', 'sideboard', 'library']);
+// Whole-zone operations: a source zone, a destination, and how many cards.
+const ZONE_SOURCES = ['library', 'graveyard', 'exile', 'command', 'sideboard'];
+const ZONE_TARGETS = ['hand', 'battlefield', 'graveyard', 'exile', 'libraryTop', 'libraryBottom', 'libraryShuffle', 'command', 'sideboard'];
+const LIBRARY_OPERATIONS = [
+    { to: 'hand', label: 'zoneDraw' },
+    { to: 'graveyard', label: 'zoneMill' },
+    { to: 'exile', label: 'zoneExileTop' },
+    { to: 'look', label: 'zoneLook' },
+    { to: 'libraryBottom', label: 'zoneTopToBottom' },
+];
+const PILE_TARGETS = ['hand', 'graveyard', 'exile', 'libraryBottom', 'libraryShuffle'];
 
 function fill(template, values = {}) {
     return String(template ?? '').replace(/\{(\w+)\}/gu, (match, key) => (key in values ? String(values[key]) : match));
@@ -271,8 +298,53 @@ function withoutCard(zones, id) {
 }
 
 function zoneName(to, labels) {
+    if (to === 'library') return labels.library;
     const destination = DESTINATIONS.find(entry => entry.to === to);
     return destination ? labels[destination.label] : to;
+}
+
+/** How many cards an operation takes: `'all'`, or a whole number from 1 to the zone's size. */
+function operationCount(count, size) {
+    if (count === 'all') return size;
+    const number = Math.floor(Number(count));
+    return Number.isFinite(number) ? Math.max(0, Math.min(size, number)) : 0;
+}
+
+/**
+ * Moves cards from one zone to another in one action: the top of the library
+ * (mill, exile, draw, to the bottom), or the newest cards of any other zone;
+ * `libraryShuffle` shuffles them into the library. One log line names them.
+ */
+function zoneMove(state, from, to, count, labels) {
+    if (!ZONE_SOURCES.includes(from) || !ZONE_TARGETS.includes(to) || from === to) return state;
+    if (from === 'library' && ['libraryTop', 'libraryShuffle'].includes(to)) return state;
+    const pile = state.zones[from];
+    const taken = operationCount(count, pile.length);
+    if (!taken) return state;
+    const ids = from === 'library' ? pile.slice(0, taken) : pile.slice(pile.length - taken);
+    const names = ids.map(id => state.cards[id]?.name).filter(Boolean).join(', ');
+    if (to === 'libraryShuffle') {
+        const rest = { ...state.zones, [from]: pile.filter(id => !ids.includes(id)) };
+        const [library, rng] = shuffled([...rest.library, ...ids], state.rng);
+        return log({ ...state, rng, zones: { ...rest, library } },
+            fill(labels.logShuffleIn, { count: ids.length, from: zoneName(from, labels) }));
+    }
+    // To the top, the last one moved lands on top: move them in reverse to keep their order.
+    const order = to === 'libraryTop' ? [...ids].reverse() : ids;
+    const moved = order.reduce((current, id) => moveCard(current, id, to, labels, true), state);
+    return log(moved, fill(labels.logZoneMove, { count: ids.length, from: zoneName(from, labels), zone: zoneName(to, labels), names }));
+}
+
+/** The untap-and-draw of a new turn; `line` is the log template. */
+function takeTurn(state, labels, line) {
+    if (!state.kept) return state;
+    const resolved = state.zones.stack.length
+        ? { ...state, zones: { ...state.zones, stack: [], graveyard: [...state.zones.graveyard, ...state.zones.stack] } }
+        : state;
+    const untapped = untapAll(resolved);
+    const turn = state.turn + 1;
+    const drawn = untapped.zones.library.length ? drawCards(untapped, 1) : untapped;
+    return log({ ...drawn, turn }, untapped.zones.library.length ? fill(line, { turn }) : labels.logEmpty);
 }
 
 function moveCard(state, id, to, labels, quiet = false) {
@@ -377,16 +449,18 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
             : state;
     case 'untapAll':
         return untapAll(state);
-    case 'nextTurn': {
-        if (!state.kept) return state;
-        const resolved = state.zones.stack.length
-            ? { ...state, zones: { ...state.zones, stack: [], graveyard: [...state.zones.graveyard, ...state.zones.stack] } }
-            : state;
-        const untapped = untapAll(resolved);
-        const turn = state.turn + 1;
-        const drawn = untapped.zones.library.length ? drawCards(untapped, 1) : untapped;
-        const line = untapped.zones.library.length ? fill(labels.logTurn, { turn }) : labels.logEmpty;
-        return log({ ...drawn, turn }, line);
+    case 'nextTurn':
+        return takeTurn(state, labels, labels.logTurn);
+    // In a goldfish an extra turn plays like the next one; the log says which it was.
+    case 'extraTurn':
+        return takeTurn(state, labels, labels.logExtraTurn);
+    case 'zoneMove':
+        return zoneMove(state, action.from, action.to, action.count, labels);
+    case 'look': {
+        const taken = operationCount(action.count, state.zones.library.length);
+        if (!taken) return state;
+        const names = state.zones.library.slice(0, taken).map(id => state.cards[id].name).join(', ');
+        return log(state, fill(labels.logLook, { count: taken, names }));
     }
     case 'play': {
         const card = state.cards[action.id];
@@ -451,11 +525,36 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
         );
     }
     for (const move of DESTINATIONS) {
-        if (move.to === zone || (zone === 'library' && move.to.startsWith('library'))) continue;
+        if (move.to === zone) continue;
         items.push({ id: `move:${move.to}`, label: labels[move.label], shortcut: move.shortcut });
     }
     if (zone === 'battlefield' || zone === 'hand') items.push({ id: 'copy-token', label: labels.tokenCopy });
     return items;
+}
+
+/**
+ * The menu of a whole zone (the pile's menu in the zone viewer): one generic
+ * operation per source and destination, `zone:<from>:<to>`. A `counted` entry
+ * takes the number the player sets ({count} in its label); the others take
+ * every card of the zone.
+ */
+export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandboxGameLabels) {
+    const size = state.zones[zone]?.length ?? 0;
+    if (!ZONE_SOURCES.includes(zone) || !size) return [];
+    if (zone === 'library') {
+        return [
+            ...LIBRARY_OPERATIONS.map(operation => ({
+                id: `zone:library:${operation.to}`,
+                label: labels[operation.label],
+                counted: true,
+            })),
+            { id: 'zone:library:shuffle', label: labels.zoneShuffle },
+        ];
+    }
+    return PILE_TARGETS.filter(to => to !== zone).map(to => ({
+        id: `zone:${zone}:${to}`,
+        label: to === 'libraryShuffle' ? labels.zoneShuffleIn : fill(labels.zoneAllTo, { zone: zoneName(to, labels) }),
+    }));
 }
 
 /** The table's action bar: the opening hand first, then the turn's actions. */
@@ -463,6 +562,7 @@ export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLab
     const actions = state.kept
         ? [
             { id: 'next-turn', label: labels.nextTurn, primary: true, shortcut: 'N' },
+            { id: 'extra-turn', label: labels.extraTurn, shortcut: 'X' },
             { id: 'draw', label: labels.draw, shortcut: 'D' },
             { id: 'untap-all', label: labels.untapAll, shortcut: 'U' },
         ]
@@ -567,6 +667,9 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
                 cards: ids(zone).map(cardId => sceneCard(state, cardId, zone, labels)),
                 count: state.zones[zone].length,
                 id,
+                menu: pixiSandboxGameZoneMenu(state, zone, labels),
+                // The library reads from its top; the other piles newest first.
+                ...(zone === 'library' ? { order: 'top-first' } : {}),
             })),
         }],
         sandbox: { actions: pixiSandboxGameActions(state, labels), notice: labels.notice },
@@ -595,6 +698,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             keep: () => ({ type: 'keep' }),
             mulligan: () => ({ type: 'mulligan' }),
             'next-turn': () => ({ type: 'nextTurn' }),
+            'extra-turn': () => ({ type: 'extraTurn' }),
             draw: () => ({ type: 'draw' }),
             'untap-all': () => ({ type: 'untapAll' }),
             resolve: () => ({ type: 'resolve' }),
@@ -604,6 +708,16 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             token: () => (/^\d+$/u.test(argument ?? '') ? { type: 'token', index: Number(argument) } : null),
         };
         return Object.hasOwn(bar, verb) ? bar[verb]() : null;
+    }
+    if (event?.kind === 'zone-action') {
+        // Only what the zone's menu offers now: `zone:<from>:<to>`.
+        const [, from, to] = String(event.actionId ?? '').split(':');
+        const offered = pixiSandboxGameZoneMenu(state, from).find(item => item.id === event.actionId);
+        if (!offered) return null;
+        const count = offered.counted ? event.count : 'all';
+        if (to === 'shuffle') return { type: 'shuffle' };
+        if (to === 'look') return { type: 'look', count };
+        return { type: 'zoneMove', from, to, count };
     }
     const id = String(event?.cardId ?? '');
     const zone = pixiSandboxZoneOf(state, id);

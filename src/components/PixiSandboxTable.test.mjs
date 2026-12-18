@@ -44,6 +44,20 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
+    test('takes an extra turn from the bar and mills from the library viewer', async () => {
+        const wrapper = mount(PixiSandboxTable, { props: { deck, seed: 5 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        game.vm.$emit('sandbox-action', { id: 'extra-turn' });
+        expect(wrapper.vm.state.turn).toBe(2);
+        const top = wrapper.vm.state.zones.library.slice(0, 3);
+        game.vm.$emit('sandbox-zone-action', { actionId: 'zone:library:graveyard', count: 3, zoneId: 'library' });
+        expect(wrapper.vm.state.zones.graveyard).toEqual(top);
+        game.vm.$emit('sandbox-zone-action', { actionId: 'zone:graveyard:libraryShuffle', count: 1, zoneId: 'graveyard' });
+        expect(wrapper.vm.state.zones.graveyard, 'a pile moves whole').toEqual([]);
+        wrapper.unmount();
+    });
+
     test('a new deck deals a new game', async () => {
         const wrapper = mount(PixiSandboxTable, { props: { deck, seed: 1 } });
         await wrapper.setProps({ deck: { cards: [{ name: 'Island', quantity: 10, typeLine: 'Basic Land — Island' }] } });

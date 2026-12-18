@@ -38,5 +38,6 @@ export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/PixiStoryRail.mjs';
 export * from './helpers/PixiSandbox.mjs';
 export * from './helpers/PixiSandboxGame.mjs';
+export * from './helpers/PixiZoneLists.mjs';
 export * from './helpers/ReplayDelta.mjs';
 export * from './shared/PixiReplayV2Element.mjs';

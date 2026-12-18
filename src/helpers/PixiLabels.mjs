@@ -213,6 +213,14 @@ export const defaultPixiLabels = Object.freeze({
     zoneAll: 'Tout',
     zoneEmpty: 'Aucune carte',
     zoneHint: 'Survole pour lire la carte · ordre : la plus récente en premier',
+    zoneHintTop: 'Survole pour lire la carte · ordre : le dessus en premier',
+    // Zone lists (table option) and the sandbox's zone operations.
+    zoneCount: 'Nombre',
+    zoneListHidden: 'face cachée',
+    zoneListOpen: 'Voir les cartes',
+    zoneLists: 'Listes des zones',
+    zoneListsPinned: 'Épinglées ouvertes',
+    zoneOperations: 'Opérations sur la zone',
     zoneNames: Object.freeze({
         commandZone: 'Zone de commandement',
         exile: 'Exil',

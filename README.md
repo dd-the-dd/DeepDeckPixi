@@ -41,11 +41,17 @@ the game log.
 
 `PixiSandboxTable` is the same table in sandbox mode: a one-player playtest
 with no engine, no rules and no request. Give it a deck and it runs by itself:
-shuffle, opening hand and London mulligan, draw, next turn, play a card (a
-land or a permanent takes its row, an instant or a sorcery goes on the stack),
-move a card to any zone (hand, battlefield, graveyard, exile, library top or
-bottom, command zone, sideboard), tap and untap, +1/+1 and other counters, the
-deck's tokens and token copies, life, and restart.
+shuffle, opening hand and London mulligan, draw, next turn and extra turns,
+play a card (a land or a permanent takes its row, an instant or a sorcery goes
+on the stack), move a card to any zone (hand, battlefield, graveyard, exile,
+library top or bottom, command zone, sideboard), tap and untap, +1/+1 and other
+counters, the deck's tokens and token copies, life, and restart.
+
+A zone's viewer also works on the whole pile: from the library, draw, mill,
+exile, look at or bottom the top N, or shuffle; from the graveyard, exile, the
+sideboard or the command zone, move every card to another zone or shuffle them
+into the library. It is one generic operation, `zone:<from>:<to>`
+(`pixiSandboxGameZoneMenu`), not one button per card.
 
 ```js
 import { PixiSandboxTable } from '@deepdeck/pixi';
@@ -70,6 +76,18 @@ keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 action bar (an action with `items` opens them as a menu) and the cards' menus.
 `npm run demo`, then `/?sandbox=1`, plays a sample deck.
+
+## Zone lists
+
+On a player's table, in a sandbox and in a match alike, the graveyard, exile
+and sideboard chips under a seat unroll the pile as a compact list of card
+names with its count, like a graveyard spread out on a real table; hovering or
+tapping a name shows the card. It works for the opponent's piles too; a
+sideboard is listed for its owner only, and a face-down card is never named
+(the list only shows what the scene shows the viewer). The settings menu (⚙)
+chooses the piles and pins them open; the choice is saved on the device. The
+`zoneLists` prop gives the host's default: `{ zones: ['graveyard', 'exile',
+'sideboard'], pinned: false }`. Spectators keep the shared zone viewer.
 
 ## Sound
 
