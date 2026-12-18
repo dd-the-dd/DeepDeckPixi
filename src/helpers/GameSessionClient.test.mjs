@@ -2545,6 +2545,103 @@ describe('GameSessionClient', () => {
         });
     });
 
+    test('Feature: A searched hand and library are shown face up, the choosable cards marked.', () => {
+        const base = sessionView();
+        const card = (owner, id, name) => ({
+            controller: owner,
+            definition: { id, manaCost: '{R}', name, rules: [], typeLine: 'Instant' },
+            flags: { knownToViewer: true },
+            instanceId: `${owner}:${id}`,
+            owner,
+            tapped: false,
+        });
+        const handShock = card('player-2', 'hand-shock', 'Shock');
+        const handBear = card('player-2', 'hand-bear', 'Grizzly Bears');
+        const libraryShock = card('player-2', 'library-shock', 'Shock');
+        const libraryIsland = card('player-2', 'library-island', 'Island');
+        const grant = (zone, cards, viewerId = 'player-1') => ({
+            cardInstanceIds: cards.map(entry => entry.instanceId),
+            duration: { kind: 'whileResolving' },
+            kind: 'cardVisibility',
+            playerId: 'player-2',
+            reason: 'search',
+            sourceCardInstanceId: 'player-1:surgical',
+            stackObjectId: 'stack:1',
+            viewerId,
+            zone,
+        });
+        const projected = projectGameSessionView(sessionView({
+            decision: {
+                choice: {
+                    candidateCardInstanceIds: [handShock.instanceId, libraryShock.instanceId],
+                    decisionId: 'searchedCards',
+                    kind: 'cardSelection',
+                    maximum: 2,
+                    minimum: 0,
+                    prompt: 'Choose cards to exile.',
+                },
+                id: 'resolution:stack:1:searchedCards',
+                kind: 'resolutionChoice',
+                options: [{
+                    decisions: { searchedCards: [] },
+                    id: 'resolve:stack:1:searchedCards:0',
+                    kind: 'chooseResolution',
+                    label: 'Choose no cards',
+                    playerId: 'player-1',
+                }],
+                playerId: 'player-1',
+                sourceCardInstanceId: 'player-1:surgical',
+            },
+            state: {
+                ...base.state,
+                players: [base.state.players[0], {
+                    ...base.state.players[0],
+                    hand: [handShock, handBear],
+                    id: 'player-2',
+                    library: [libraryIsland, libraryShock],
+                }],
+                ruleModifiers: [
+                    grant('hand', [handShock, handBear]),
+                    grant('library', [libraryIsland, libraryShock]),
+                    // Another viewer's grant is not this chooser's to show.
+                    grant('hand', [handBear], 'player-3'),
+                ],
+            },
+        }), { playerRoles: ['human', 'ai'] });
+
+        const revealed = projected.resolutionCardChoice.revealedCards;
+        expect(revealed.map(entry => [entry.id, entry.sourceZone, entry.selectable])).toEqual([
+            [handShock.instanceId, 'hand', true],
+            [handBear.instanceId, 'hand', false],
+            [libraryIsland.instanceId, 'library', false],
+            [libraryShock.instanceId, 'library', true],
+        ]);
+        expect(revealed.every(entry => entry.knownToViewer && entry.ownerId === 'player-2')).toBe(true);
+        expect(revealed[0].revealedUntil).toBe('whileResolving');
+        // The engine's knownToViewer flag turns the searched hand face up.
+        const opponent = projected.players[1];
+        expect(opponent.zones.hand.every(entry => entry.knownToViewer)).toBe(true);
+    });
+
+    test('Feature: A choice without a visibility grant reveals nothing more.', () => {
+        const projected = projectGameSessionView(sessionView({
+            decision: {
+                choice: {
+                    candidateCardInstanceIds: ['player-1:card:0'],
+                    decisionId: 'pick',
+                    kind: 'cardSelection',
+                    maximum: 1,
+                    minimum: 0,
+                },
+                id: 'resolution:stack:2:pick',
+                kind: 'resolutionChoice',
+                options: [],
+                playerId: 'player-1',
+            },
+        }), { playerRoles: ['human'] });
+        expect(projected.resolutionCardChoice.revealedCards).toBeUndefined();
+    });
+
     test('Feature: Sideboarding projects the current main deck as the initial selection.', () => {
         const base = sessionView();
         const card = (id, name) => ({
