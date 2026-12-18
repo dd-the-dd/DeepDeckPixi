@@ -1170,6 +1170,7 @@ function resolutionCardChoice(state, decision, cardCatalog) {
             ? [displayCard(instance, cardCatalog, [], sourceZone)]
             : [];
     });
+    const revealedCards = decisionRevealedCards(state, decision, cardInstanceIds, cardCatalog);
     const options = (decision.options ?? []).flatMap(action => {
         const cardInstanceIds = action.decisions?.[choice.decisionId];
         return action.kind === 'chooseResolution' && Array.isArray(cardInstanceIds)
@@ -1199,12 +1200,52 @@ function resolutionCardChoice(state, decision, cardCatalog) {
             ? cardInstanceIds.length
             : Number(choice.minimum ?? 0),
         options,
+        ...(revealedCards.length ? { revealedCards } : {}),
         prompt: choice.prompt ?? (
             choice.kind === 'cardOrder'
                 ? 'Order the cards for this effect.'
                 : 'Choose cards for this effect.'
         ),
     };
+}
+
+/**
+ * The cards the engine shows the chooser while this decision's effect
+ * resolves: every `cardVisibility` grant of the chooser made by the
+ * decision's source (a searched hand or library). Each card says the zone
+ * it was found in, whose zone it is, and whether it can be chosen. The
+ * engine alone decides what is visible; this only reads its grants.
+ */
+export function decisionRevealedCards(state, decision, candidateIds, cardCatalog = {}) {
+    const candidates = new Set((candidateIds ?? []).map(String));
+    const seen = new Set();
+    const cards = [];
+    for (const grant of state?.ruleModifiers ?? []) {
+        if (
+            grant?.kind !== 'cardVisibility' ||
+            grant.viewerId !== decision?.playerId ||
+            (decision?.sourceCardInstanceId &&
+                grant.sourceCardInstanceId !== decision.sourceCardInstanceId)
+        ) {
+            continue;
+        }
+        for (const instanceId of grant.cardInstanceIds ?? []) {
+            const id = String(instanceId);
+            if (seen.has(id)) continue;
+            const instance = stateCardInstance(state, id);
+            if (!instance) continue;
+            seen.add(id);
+            cards.push({
+                ...displayCard(instance, cardCatalog, [], grant.zone ?? ''),
+                knownToViewer: true,
+                ownerId: grant.playerId ?? instance.owner ?? null,
+                revealedUntil: grant.duration?.kind ?? null,
+                selectable: candidates.has(id),
+                sourceZone: grant.zone ?? '',
+            });
+        }
+    }
+    return cards;
 }
 
 function resolutionCardNameChoice(decision) {
