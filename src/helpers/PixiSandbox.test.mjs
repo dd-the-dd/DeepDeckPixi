@@ -5,7 +5,7 @@ import {
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
     PIXI_SANDBOX_DOUBLE_TAP_MS,
-    pixiSandboxMenuPosition,
+    pixiFloatingMenuPlacement,
     pixiSandboxTapper,
 } from './PixiSandbox.mjs';
 
@@ -53,11 +53,12 @@ describe('sandbox table', () => {
         expect(pixiSandboxCardMenu(scene, { menu: 'nope' })).toEqual([]);
     });
 
-    test('opens the menu at the pointer but inside the table', () => {
-        const table = { width: 1000, height: 600 };
-        expect(pixiSandboxMenuPosition({ x: 100, y: 120 }, table, { width: 200, height: 240 })).toEqual({ left: 100, top: 120 });
-        expect(pixiSandboxMenuPosition({ x: 990, y: 590 }, table, { width: 200, height: 240 })).toEqual({ left: 792, top: 352 });
-        expect(pixiSandboxMenuPosition(null, table, { width: 200, height: 240 })).toEqual({ left: 500, top: 300 });
+    test('a floating menu opens at the pointer, flips above or left when the page lacks room, and stays inside', () => {
+        const page = { width: 1000, height: 600 };
+        expect(pixiFloatingMenuPlacement({ x: 100, y: 120 }, { width: 200, height: 240 }, page)).toEqual({ left: 100, top: 120 });
+        expect(pixiFloatingMenuPlacement({ x: 990, y: 590 }, { width: 200, height: 240 }, page), 'above and to the left').toEqual({ left: 790, top: 350 });
+        expect(pixiFloatingMenuPlacement({ x: 500, y: 100 }, { width: 200, height: 900 }, page), 'taller than the page: from the top').toEqual({ left: 500, top: 8 });
+        expect(pixiFloatingMenuPlacement(null, { width: 200, height: 240 }, page)).toEqual({ left: 500, top: 300 });
     });
 
     test('a single tap waits out the double-tap window, so its menu never covers the second tap', () => {

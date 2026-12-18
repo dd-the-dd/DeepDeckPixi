@@ -447,24 +447,37 @@ export interface PixiSandboxItem {
 }
 
 /**
- * `scene.sandbox`: the host enforces no rules. The table shows `notice`, an action bar that
- * emits `sandbox-action` `{ id }`, and on cards with `menu` items a menu that emits
- * `sandbox-card-action` `{ actionId, cardId, card, player, zone }`.
+ * `scene.sandbox`: the host enforces no rules. The table shows `notice`, puts `actions` (the game
+ * commands) in the bottom-right dock a match uses, each emitting `sandbox-action` `{ id }`, and on
+ * cards with `menu` items a floating menu that emits `sandbox-card-action`
+ * `{ actionId, cardId, card, player, zone }`.
  */
 export interface PixiSandboxBar {
     notice: string;
-    /** An action with `items` opens them as a menu; choosing one emits `sandbox-action` `{ id }` with its id. */
+    /** The game commands; the `primary` one sits where a match's Pass priority does. An action with `items` opens them as a menu. */
     actions: Array<PixiSandboxItem & { items?: PixiSandboxItem[] }>;
+    /** Abilities offered in one click when their card arrived, above the commands; each emits `sandbox-action`. */
+    offers: Array<PixiSandboxItem & { suggested?: boolean }>;
+    /** The local seat's own menu (a click on its portrait): each entry emits `sandbox-action`. */
+    playerMenu: PixiSandboxItem[];
+    /**
+     * The card a running ability waits for: a click on one of `pickable` in `zone` emits
+     * `sandbox-pick` `{ cardId, to }` (`to` among `destinations` when there are some);
+     * stopping emits `sandbox-action` `{ id: 'pick-stop' }`.
+     */
+    pick: { zone: 'library' | 'hand'; title: string; stop: string; destinations: PixiSandboxItem[]; pickable: string[] } | null;
 }
 
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
 export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
 export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined): PixiSandboxBar | null;
 export function pixiSandboxCardMenu(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxItem[];
-export function pixiSandboxMenuPosition(
-    point: { x: number; y: number } | null | undefined,
-    table: { width: number; height: number },
-    menu?: { width: number; height: number },
+/** Where a floating menu opens: at `anchor`, flipped above or left when the page lacks room, inside the page. */
+export function pixiFloatingMenuPlacement(
+    anchor: { x: number; y: number } | null | undefined,
+    menu: { width: number; height: number },
+    viewport: { width: number; height: number },
+    margin?: number,
 ): { left: number; top: number };
 /** Two taps closer than this are a double-click. */
 export const PIXI_SANDBOX_DOUBLE_TAP_MS: number;
@@ -486,23 +499,39 @@ export interface PixiSandboxDeckCard {
     imageUrl?: string;
     power?: string | null;
     toughness?: string | null;
-    /** What the card does, projected by the host from the engine's rule IR: one-click actions. */
-    effects?: PixiSandboxCardEffect[];
+    /** What the card does, projected by the host from the engine's rule IR: its abilities, run in one click. */
+    abilities?: PixiSandboxAbility[];
+    /** Version 1: one operation per entry, read as one-step abilities. */
+    effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
 }
 
 /**
- * One operation of a card. `who: opponent` and unknown ops are dropped (no
- * opponent in a one-player sandbox); `count` is 1 to 60.
+ * One step of an ability, costs first. `who: opponent`, unknown ops and counts that are not
+ * 1 to 60 become `manual`: a run stops there and the player finishes by hand.
  */
-export interface PixiSandboxCardEffect {
-    op: 'draw' | 'mill' | 'exileTop' | 'look' | 'token';
-    count: number;
-    who: 'self' | 'target' | 'each' | 'opponent';
-    when: 'resolve' | 'enters' | 'activated';
+export interface PixiSandboxStep {
+    op: 'tap' | 'sacrifice' | 'loseLife' | 'discard' | 'draw' | 'mill' | 'exileTop' | 'look' | 'token' | 'search' | 'manual';
+    count?: number;
+    who?: 'self' | 'target' | 'each' | 'opponent';
     /** The token's name, for `token`. */
     token?: string;
+    /** A search: what fits (every type, one of the subtypes; null: anything), where it goes (null: the player says), tapped, then shuffle. */
+    filter?: { types?: string[]; subtypes?: string[]; basic?: boolean } | null;
+    to?: 'hand' | 'battlefield' | 'libraryTop' | 'graveyard' | null;
+    tapped?: boolean;
+    shuffle?: boolean;
 }
-export function pixiSandboxEffectLabel(effect: PixiSandboxCardEffect, labels?: PixiSandboxGameLabels): string;
+export interface PixiSandboxAbility {
+    when: 'resolve' | 'enters' | 'activated';
+    steps: PixiSandboxStep[];
+}
+export const PIXI_SANDBOX_STEP_OPS: readonly PixiSandboxStep['op'][];
+export const PIXI_SANDBOX_SEARCH_DESTINATIONS: readonly string[];
+export const PIXI_SANDBOX_MAX_STEP_COUNT: number;
+export function pixiSandboxAbilities(card: Record<string, unknown> | null | undefined): PixiSandboxAbility[];
+export function pixiSandboxStepLabel(step: PixiSandboxStep, labels: Record<string, string>): string;
+export function pixiSandboxAbilityLabel(ability: PixiSandboxAbility, labels: Record<string, string>): string;
+export function pixiSandboxSearchMatches(filter: PixiSandboxStep['filter'], typeLine: string | null | undefined): boolean;
 
 /** Cards moving between zones off the battlefield (draw, mill, discard…), read from two scenes. */
 export interface PixiZoneMove {
@@ -563,6 +592,8 @@ export function pixiSandboxGameReduce(state: PixiSandboxGameState, action: Recor
 export function pixiSandboxGameScene(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): Record<string, unknown>;
 export function pixiSandboxGameAction(state: PixiSandboxGameState, event: PixiSandboxGameEvent, seed?: () => number): Record<string, unknown> | null;
 export function pixiSandboxGameActions(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxBar['actions'];
+export function pixiSandboxGameOffers(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxBar['offers'];
+export function pixiSandboxGamePlayerMenu(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
 export function pixiSandboxGameCardMenu(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
 /** A zone's operations (`zone:<from>:<to>`); a `counted` one takes the player's number. */
 export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: string, labels?: PixiSandboxGameLabels): Array<PixiSandboxItem & { counted?: boolean }>;

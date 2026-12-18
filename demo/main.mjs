@@ -29,13 +29,17 @@ const sandboxDeck = {
     cards: [
         demoCard('mountain', 'Mountain', 'Basic Land — Mountain', 10),
         demoCard('forest', 'Forest', 'Basic Land — Forest', 6),
-        demoCard('foothills', 'Wooded Foothills', 'Land', 4),
+        // Abilities as a host projects them from the engine's rule IR.
+        demoCard('foothills', 'Wooded Foothills', 'Land', 4, { abilities: [{ when: 'activated', steps: [
+            { op: 'tap' }, { op: 'loseLife', count: 1 }, { op: 'sacrifice' },
+            { op: 'search', filter: { subtypes: ['Mountain', 'Forest'] }, to: 'battlefield', tapped: false, shuffle: true },
+        ] }] }),
         demoCard('ragavan', 'Ragavan, Nimble Pilferer', 'Legendary Creature — Monkey Pirate', 4, { power: '2', toughness: '1' }),
         demoCard('drc', 'Dragon’s Rage Channeler', 'Creature — Human Shaman', 4, { power: '1', toughness: '1' }),
         demoCard('goyf', 'Tarmogoyf', 'Creature — Lhurgoyf', 4),
         demoCard('bolt', 'Lightning Bolt', 'Instant', 8),
-        demoCard('ponder', 'Ponder', 'Sorcery', 8),
-        demoCard('bauble', 'Mishra’s Bauble', 'Artifact', 4),
+        demoCard('ponder', 'Ponder', 'Sorcery', 8, { abilities: [{ when: 'resolve', steps: [{ op: 'look', count: 3, who: 'self' }, { op: 'manual' }, { op: 'draw', count: 1, who: 'self' }] }] }),
+        demoCard('bauble', 'Mishra’s Bauble', 'Artifact', 4, { abilities: [{ when: 'activated', steps: [{ op: 'sacrifice' }, { op: 'look', count: 1, who: 'target' }, { op: 'manual' }] }] }),
         demoCard('saga', 'Urza’s Saga', 'Enchantment Land — Urza’s Saga', 4),
         demoCard('plating', 'Cranial Plating', 'Artifact — Equipment', 4),
         demoCard('solitude', 'Solitude', 'Creature — Elemental Incarnation', 2, { zone: 'sideboard' }),

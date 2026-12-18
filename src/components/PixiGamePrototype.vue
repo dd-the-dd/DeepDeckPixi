@@ -104,9 +104,9 @@
             targetable: player.targetable,
           }"
           :style="avatarStyle(player)"
-          :disabled="isLiveGame && !player.targetable"
+          :disabled="isLiveGame && !player.targetable && !(sandboxBar && player.local)"
           :aria-label="`${player.name} · ${player.life}`"
-          @click="handlePlayerClick(player)"
+          @click="handlePlayerClick(player, $event)"
         >
           <span v-if="!playerAvatarUrl(player)" class="pixi-avatar-initial">{{ playerInitial(player) }}</span>
           <span
@@ -757,10 +757,52 @@
       <template v-else-if="isReplay">
         <span class="pixi-replay-label">{{ scene?.spectator ? 'Live spectator' : 'Official replay' }}</span>
       </template>
-      <template v-else-if="isPlay && !sandboxBar">
+      <template v-else-if="isPlay">
         <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
+        <!-- A sandbox's offers (an ability its card just brought) and the pick a running ability waits for. -->
+        <div v-if="sandboxBar && (sandboxBar.pick || sandboxBar.offers.length)" class="pixi-sandbox-prompt" role="group">
+          <template v-if="sandboxBar.pick">
+            <p>{{ sandboxBar.pick.title }}</p>
+            <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
+              <button
+                v-for="destination in sandboxBar.pick.destinations"
+                :key="destination.id"
+                type="button"
+                :class="{ on: pickDestination === destination.id }"
+                :aria-pressed="pickDestination === destination.id ? 'true' : 'false'"
+                @click="pickDestination = destination.id"
+              >
+                {{ destination.label }}
+              </button>
+            </div>
+            <button type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
+              {{ sandboxBar.pick.stop }}
+            </button>
+          </template>
+          <button
+            v-for="offer in sandboxBar.pick ? [] : sandboxBar.offers"
+            :key="offer.id"
+            type="button"
+            :class="{ suggested: offer.suggested }"
+            @click="emitSandboxAction(offer, $event)"
+          >
+            {{ offer.label }}
+          </button>
+        </div>
         <div class="pixi-actions-secondary">
+          <button
+            v-for="action in sandboxCommands.secondary"
+            :key="action.id"
+            type="button"
+            class="pixi-control-slot"
+            :disabled="action.disabled"
+            :aria-keyshortcuts="action.shortcut || undefined"
+            :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
+            @click="emitSandboxAction(action, $event)"
+          >
+            {{ action.label }}
+          </button>
           <button
             v-if="attackAllShown"
             type="button"
@@ -808,7 +850,7 @@
         </div>
         <div v-show="settingsOpen" class="pixi-settings-menu" role="menu">
           <button
-            v-if="isLiveGame"
+            v-if="isLiveGame && !sandboxBar"
             type="button"
             class="pixi-auto-pass"
             :class="{ active: autoPassShown }"
@@ -824,11 +866,11 @@
             :view-mode="viewMode"
             @change="setVisualPreference"
           />
-          <button type="button" class="pixi-return-menu" @click="emit('exit')">
+          <button v-if="!sandboxBar" type="button" class="pixi-return-menu" @click="emit('exit')">
             {{ labels.exitToMenu }}
           </button>
         </div>
-        <template v-if="isLiveGame">
+        <template v-if="isLiveGame && !sandboxBar">
           <button
             v-if="scene.controls?.showPassPriority"
             type="button"
@@ -850,6 +892,17 @@
           </button>
           <span v-else class="pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
         </template>
+        <button
+          v-else-if="sandboxCommands.primary"
+          type="button"
+          class="primary pixi-control-primary"
+          :disabled="sandboxCommands.primary.disabled"
+          :aria-keyshortcuts="sandboxCommands.primary.shortcut || undefined"
+          :title="sandboxCommands.primary.shortcut ? `${sandboxCommands.primary.label} · ${sandboxCommands.primary.shortcut}` : sandboxCommands.primary.label"
+          @click="emitSandboxAction(sandboxCommands.primary, $event)"
+        >
+          {{ sandboxCommands.primary.label }}
+        </button>
       </template>
     </div>
 
@@ -1082,7 +1135,8 @@
             type="button"
             :class="{
               linked: card.linkedTo,
-              out: !zoneCardMatches(card),
+              out: !zoneCardMatches(card) || (zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id))),
+              pickable: zonePick(inspectedZone) && sandboxBar.pick.pickable.includes(String(card.id)),
               actionable: card.actionable,
               targetable: card.targetable,
             }"
@@ -1106,51 +1160,22 @@
       </div>
     </div>
 
-    <div v-if="sandboxBar" class="pixi-sandbox-bar" role="toolbar" :aria-label="labels.sandboxActions">
-      <p v-if="sandboxBar.notice" class="pixi-sandbox-notice" role="note">
+    <!-- A sandbox has no options bar: its commands sit in the dock, its card and
+         seat actions in their menus. Only its notice shows up here. -->
+    <div v-if="sandboxBar?.notice" class="pixi-sandbox-bar">
+      <p class="pixi-sandbox-notice" role="note">
         {{ sandboxBar.notice }}
       </p>
-      <div class="pixi-sandbox-actions">
-        <button
-          v-for="action in sandboxBar.actions"
-          :key="action.id"
-          type="button"
-          :class="{ primary: action.primary, suggested: action.suggested }"
-          :disabled="action.disabled"
-          :aria-keyshortcuts="action.shortcut || undefined"
-          :title="action.shortcut ? `${action.label} · ${action.shortcut}` : action.label"
-          :aria-haspopup="action.items ? 'menu' : undefined"
-          @click="emitSandboxAction(action, $event)"
-        >
-          {{ action.label }}
-        </button>
-      </div>
     </div>
 
-    <div
+    <PixiFloatingMenu
       v-if="sandboxMenu"
-      ref="sandboxMenuElement"
-      class="pixi-sandbox-menu"
-      role="menu"
-      :aria-label="sandboxMenu.title"
-      :style="{ left: `${sandboxMenu.left}px`, top: `${sandboxMenu.top}px` }"
-      tabindex="-1"
-      @keydown.esc.stop="closeSandboxMenu"
-    >
-      <strong>{{ sandboxMenu.title }}</strong>
-      <button
-        v-for="entry in sandboxMenu.items"
-        :key="entry.id"
-        type="button"
-        role="menuitem"
-        :class="{ primary: entry.primary }"
-        :disabled="entry.disabled"
-        :aria-keyshortcuts="entry.shortcut || undefined"
-        @click="chooseSandboxMenuEntry(entry)"
-      >
-        {{ entry.label }}<small v-if="entry.shortcut">{{ entry.shortcut }}</small>
-      </button>
-    </div>
+      :anchor="sandboxMenu.anchor"
+      :items="sandboxMenu.items"
+      :title="sandboxMenu.title"
+      @choose="chooseSandboxMenuEntry"
+      @close="closeSandboxMenu"
+    />
   </section>
 </template>
 
@@ -1229,6 +1254,7 @@ import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
+import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
 import { zoneMoveEvents } from '../helpers/broadcast/zoneMoves.mjs';
 import {
@@ -1250,7 +1276,6 @@ import {
     pixiSandboxBar,
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
-    pixiSandboxMenuPosition,
     pixiSandboxShortcut,
     pixiSandboxTapper,
 } from '../helpers/PixiSandbox.mjs';
@@ -1380,6 +1405,7 @@ const emit = defineEmits([
     'sandbox-action',
     'sandbox-card-action',
     'sandbox-zone-action',
+    'sandbox-pick',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -1394,7 +1420,7 @@ const extensionControls = ref(null);
 // A host that enforces no rules sends `scene.sandbox`: an action bar and card menus.
 const sandboxBar = computed(() => pixiSandboxBar(props.scene));
 const sandboxMenu = ref(null);
-const sandboxMenuElement = ref(null);
+const pickDestination = ref('hand');
 const visualSceneLatch = new VisualSceneLatch();
 // Without a host scene the table shows a fixed sample game.
 const demoScene = pixiDemoScene();
@@ -1476,7 +1502,12 @@ const isPlay = computed(() => props.mode === 'play');
 const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
 // A live seat keeps its ⚙ among its buttons; every other table has one in the dock.
-const liveSettings = computed(() => Boolean(layers.value.actions && isPlay.value && !sandboxBar.value));
+const liveSettings = computed(() => Boolean(layers.value.actions && isPlay.value));
+// A sandbox's commands in the dock a match uses: its primary one where Pass priority sits.
+const sandboxCommands = computed(() => {
+    const actions = sandboxBar.value?.actions ?? [];
+    return { primary: actions.find(action => action.primary) ?? null, secondary: actions.filter(action => !action.primary) };
+});
 // The host opts into the game log and a decision host by sending `scene.log`.
 const sidePanelVisible = computed(() => isPlay.value && Array.isArray(props.scene?.log));
 const logVisible = computed(() => Array.isArray(activeScene.value.log));
@@ -2541,6 +2572,11 @@ function createCardView(model, options = {}) {
                 zone: view.sceneZone,
             };
             emit('card-click', eventPayload);
+            // A card of the hand picked for a sandbox ability (a discard).
+            if (sandboxBar.value?.pick?.zone === view.sceneZone && sandboxBar.value.pick.pickable.includes(String(view.sceneCard.id))) {
+                emitSandboxPick(view.sceneCard.id);
+                return;
+            }
             const point = canvasPoint(event?.global);
             // A double-click is the host's quick action: the menu waits it out.
             taps.tap(
@@ -3675,6 +3711,20 @@ async function openKnownZone(player, zone) {
     zoneInspectorElement.value?.focus();
 }
 
+// A search opens the library, picking mode; the viewer closes once the pick is made.
+watch(() => sandboxBar.value?.pick?.zone ?? null, (zone, previous) => {
+    const me = allPlayers.value.find(player => player.local);
+    if (!me) return;
+    if (zone === 'library') {
+        inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, 'library');
+        zoneFilter.value = 'all';
+        pickDestination.value = 'hand';
+        nextTick(() => zoneInspectorElement.value?.focus());
+    } else if (previous === 'library') {
+        closeKnownZone();
+    }
+});
+
 function closeKnownZone() {
     if (!inspectedZoneKey.value) return;
     inspectedZoneKey.value = null;
@@ -3682,6 +3732,10 @@ function closeKnownZone() {
 }
 
 function handleKnownZoneCardClick(card, player, zone, event) {
+    if (zonePick(inspectedZone.value)) {
+        if (sandboxBar.value.pick.pickable.includes(String(card.id))) emitSandboxPick(card.id);
+        return;
+    }
     const payload = {
         card: card.raw ?? card,
         player: player.raw ?? player,
@@ -3711,16 +3765,14 @@ async function openSandboxMenu(card, payload, point) {
         closeSandboxMenu();
         return;
     }
-    const table = tableRoot.value?.getBoundingClientRect?.() ?? { height: 0, width: 0 };
+    const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
     sandboxMenu.value = {
+        anchor: point ? { x: table.left + point.x, y: table.top + point.y } : { x: table.left, y: table.top },
         items,
         kind: 'card',
         payload,
         title: card?.name ?? card?.raw?.name ?? labels.value.card,
-        ...pixiSandboxMenuPosition(point, table, { height: 36 + items.length * 34, width: 200 }),
     };
-    await nextTick();
-    sandboxMenuElement.value?.querySelector('button:not([disabled])')?.focus();
 }
 
 function closeSandboxMenu() {
@@ -3734,22 +3786,13 @@ async function emitSandboxAction(action, event) {
         emit('sandbox-action', { id: action.id });
         return;
     }
-    // An action with items (the deck's tokens, say) opens them under its button,
-    // or above it when the bar sits at the bottom.
-    const table = tableRoot.value?.getBoundingClientRect?.() ?? { height: 0, left: 0, top: 0, width: 0 };
+    // An action with items opens them at its button.
     const button = event?.currentTarget?.getBoundingClientRect?.();
-    const height = 36 + action.items.length * 34;
-    const below = button ? button.bottom - table.top + 6 : 0;
-    const y = button && below + height > table.height - 8 ? button.top - table.top - height - 6 : below;
-    const point = button ? { x: button.left - table.left, y } : null;
-    sandboxMenu.value = {
-        items: action.items,
-        kind: 'bar',
-        title: action.label,
-        ...pixiSandboxMenuPosition(point, table, { height, width: 200 }),
-    };
-    await nextTick();
-    sandboxMenuElement.value?.querySelector('button:not([disabled])')?.focus();
+    openSandboxItems(action.label, action.items, button ? { x: button.left, y: button.top } : null);
+}
+
+function openSandboxItems(title, items, anchor) {
+    sandboxMenu.value = { anchor: anchor ?? { x: 0, y: 0 }, items, kind: 'bar', title };
 }
 
 function chooseSandboxMenuEntry(entry) {
@@ -3905,10 +3948,24 @@ function commanderDamageStyle(damage) {
     };
 }
 
-function handlePlayerClick(player) {
+function handlePlayerClick(player, event) {
     if (isLiveGame.value && player.targetable) {
         emit('player-click', player.raw ?? player);
     }
+    // A sandbox seat's own menu: life and the deck's tokens.
+    if (sandboxBar.value?.playerMenu.length && player.local) {
+        openSandboxItems(player.name, sandboxBar.value.playerMenu, Number.isFinite(event?.clientX) ? { x: event.clientX, y: event.clientY } : null);
+    }
+}
+
+// The pick a sandbox ability waits for, when it is in this viewer's zone.
+function zonePick(inspected) {
+    const pick = sandboxBar.value?.pick;
+    return Boolean(pick && inspected?.player?.local && inspected.zone.id === pick.zone);
+}
+
+function emitSandboxPick(cardId) {
+    emit('sandbox-pick', { cardId: String(cardId), to: sandboxBar.value?.pick?.destinations.length ? pickDestination.value : undefined });
 }
 function handleStackClick(item) {
     if (!isLiveGame.value || item.targetable) {
@@ -5578,6 +5635,10 @@ button {
     align-items: stretch;
     gap: .6cqh;
     padding: .8cqh;
+    /* Never taller than the table: past that, it scrolls. */
+    max-height: calc(100cqh - 12rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: 1.2cqh;
     background: rgb(12 14 18 / 95%);
@@ -5648,16 +5709,24 @@ button {
     text-align: center;
 }
 
-.pixi-sandbox-actions {
+.pixi-sandbox-prompt {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    align-items: center;
+    justify-content: flex-end;
     gap: 6px;
-    pointer-events: auto;
+    max-width: min(520px, 92cqw);
+    margin-bottom: 8px;
+    padding: 8px;
+    border: 1px solid var(--gold-soft);
+    border-radius: 8px;
+    background: var(--panel);
 }
 
-.pixi-sandbox-actions button,
-.pixi-sandbox-menu button {
+.pixi-sandbox-prompt p { flex-basis: 100%; margin: 0; font-weight: 700; text-align: right; }
+
+.pixi-sandbox-prompt button,
+.pixi-sandbox-destinations button {
     min-height: 32px;
     padding: 4px 12px;
     border: 1px solid var(--line);
@@ -5669,48 +5738,31 @@ button {
     cursor: pointer;
 }
 
-.pixi-sandbox-actions button.suggested {
+.pixi-sandbox-destinations { display: flex; flex-wrap: wrap; gap: 4px; }
+.pixi-sandbox-destinations button.on { border-color: #f4f1ea; background: #f4f1ea; color: #12161b; }
+
+.pixi-zone-inspector-grid > button.pickable img { box-shadow: 0 0 0 3px #e0b85c, 0 0 1.6cqh rgb(224 184 92 / 55%); }
+
+.pixi-sandbox-prompt button.suggested {
     border-color: #e0b85c;
     box-shadow: inset 0 0 0 1px rgb(224 184 92 / 45%);
     color: #f6dfa6;
 }
 
-.pixi-sandbox-actions button.primary,
-.pixi-sandbox-menu button.primary {
-    border-color: #f4f1ea;
-    background: #f4f1ea;
-    color: #12161b;
-    font-weight: 700;
-}
-
-.pixi-sandbox-actions button:disabled,
-.pixi-sandbox-menu button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-
-.pixi-sandbox-actions button:focus-visible,
-.pixi-sandbox-menu button:focus-visible {
-    outline: 2px solid #facc15;
-    outline-offset: 2px;
-}
-
-/* A narrow sandbox table (a phone): the bar is one row that scrolls sideways,
-   and the seat sits under it with its piles in view, since a playtest moves
-   cards to the graveyard and exile all the time. */
+/* A narrow sandbox table (a phone): the notice on one line, and the seat
+   under it with its piles in view, since a playtest moves cards to the
+   graveyard and exile all the time. */
 @container (max-width: 700px) {
     .pixi-sandbox-bar {
         top: 6px;
         right: 8px;
         left: 8px;
-        align-items: stretch;
         max-width: none;
         transform: none;
     }
 
     .pixi-sandbox-notice {
         overflow: hidden;
-        align-self: center;
         max-width: 100%;
         padding: 3px 8px;
         font-size: 11px;
@@ -5718,60 +5770,12 @@ button {
         white-space: nowrap;
     }
 
-    .pixi-sandbox-actions {
-        flex-wrap: nowrap;
-        justify-content: flex-start;
-        overflow-x: auto;
-        padding-bottom: 2px;
-        scrollbar-width: none;
-    }
-
-    .pixi-sandbox-actions button {
-        flex: 0 0 auto;
-        min-height: 36px;
-        padding: 4px 10px;
-    }
-
-    /* One seat and no opponent: the seat moves up under the bar, clear of the hand. */
+    /* One seat and no opponent: the seat moves up under the notice, clear of the hand. */
     /* (The layout places the seat inline: these win over it here only.) */
-    .pixi-sandbox .pixi-player-hud-local { top: 84px !important; bottom: auto !important; }
+    .pixi-sandbox .pixi-player-hud-local { top: 40px !important; bottom: auto !important; }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { top: calc(100% + 6px); bottom: auto; align-items: flex-start; max-width: calc(100cqw - 24px); }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { display: flex; flex-wrap: wrap; }
-    .pixi-sandbox .pixi-counter-inspector { top: calc(84px + 12cqh); }
-}
-
-.pixi-sandbox-menu {
-    position: absolute;
-    z-index: 40;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 200px;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #12161b;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 60%);
-    outline: none;
-}
-
-.pixi-sandbox-menu strong {
-    overflow: hidden;
-    padding: 0 4px 4px;
-    color: #f4f1ea;
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.pixi-sandbox-menu button {
-    display: flex;
-    justify-content: space-between;
-    text-align: left;
-}
-
-.pixi-sandbox-menu small {
-    color: var(--muted);
+    .pixi-sandbox .pixi-counter-inspector { top: calc(40px + 12cqh); }
 }
 
 .pixi-zone-inspector {

@@ -5,7 +5,7 @@
  * an action does: it emits the action id and the host updates the scene.
  */
 export const PIXI_SANDBOX_MAX_ACTIONS = 16;
-export const PIXI_SANDBOX_MAX_MENU_ITEMS = 16;
+export const PIXI_SANDBOX_MAX_MENU_ITEMS = 32;
 
 function text(value, max = 60) {
     return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -34,15 +34,40 @@ function barItem(entry) {
     return items.length ? { ...action, items } : null;
 }
 
-/** The sandbox bar of a scene, or null when the scene is a real game. */
+/**
+ * The card a parked ability waits for: pick one of `pickable` in `zone`
+ * (`library` or `hand`), optionally choosing a destination, or stop.
+ */
+function sandboxPick(pick) {
+    if (!pick || !['library', 'hand'].includes(pick.zone)) return null;
+    return {
+        destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
+        pickable: (Array.isArray(pick.pickable) ? pick.pickable : []).map(String),
+        stop: text(pick.stop) || 'Stop',
+        title: text(pick.title, 120),
+        zone: pick.zone,
+    };
+}
+
+/**
+ * The sandbox's controls in a scene, or null when the scene is a real game:
+ * its commands (the dock, bottom right), the abilities it offers, the
+ * player's own menu, and the pick a parked ability waits for.
+ */
 export function pixiSandboxBar(scene) {
     const sandbox = scene?.sandbox;
     if (!sandbox || typeof sandbox !== 'object') return null;
-    const actions = (Array.isArray(sandbox.actions) ? sandbox.actions : [])
+    const list = (entries, max = PIXI_SANDBOX_MAX_ACTIONS) => (Array.isArray(entries) ? entries : [])
         .map(barItem)
         .filter(Boolean)
-        .slice(0, PIXI_SANDBOX_MAX_ACTIONS);
-    return { actions, notice: text(sandbox.notice, 200) };
+        .slice(0, max);
+    return {
+        actions: list(sandbox.actions),
+        notice: text(sandbox.notice, 200),
+        offers: list(sandbox.offers, 5),
+        pick: sandboxPick(sandbox.pick),
+        playerMenu: list(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
+    };
 }
 
 /** The menu of a card on a sandbox table: its own `menu` items, nothing in a real game. */
@@ -56,17 +81,22 @@ export function pixiSandboxCardMenu(scene, card) {
 }
 
 /**
- * Where the card menu opens: at the pointer, kept inside the table so a
- * card near an edge still shows its whole menu.
+ * Where a floating menu opens: at `anchor`, or above it / to its left when
+ * the page lacks room below / to the right, always inside the page with an
+ * 8px margin (a menu taller than the page scrolls from its top).
  */
-export function pixiSandboxMenuPosition(point, table, menu = { height: 240, width: 200 }) {
-    const width = Math.max(0, Number(table?.width) || 0);
-    const height = Math.max(0, Number(table?.height) || 0);
-    const x = Number.isFinite(point?.x) ? point.x : width / 2;
-    const y = Number.isFinite(point?.y) ? point.y : height / 2;
+export function pixiFloatingMenuPlacement(anchor, menu, viewport, margin = 8) {
+    const width = Math.max(0, Number(viewport?.width) || 0);
+    const height = Math.max(0, Number(viewport?.height) || 0);
+    const x = Number.isFinite(anchor?.x) ? anchor.x : width / 2;
+    const y = Number.isFinite(anchor?.y) ? anchor.y : height / 2;
+    const w = Math.max(0, Number(menu?.width) || 0);
+    const h = Math.max(0, Number(menu?.height) || 0);
+    const left = x + w + margin > width ? x - w : x;
+    const top = y + h + margin > height ? y - h : y;
     return {
-        left: Math.round(Math.max(8, Math.min(x, width - menu.width - 8))),
-        top: Math.round(Math.max(8, Math.min(y, height - menu.height - 8))),
+        left: Math.round(Math.max(margin, Math.min(left, width - w - margin))),
+        top: Math.round(Math.max(margin, Math.min(top, height - h - margin))),
     };
 }
 
