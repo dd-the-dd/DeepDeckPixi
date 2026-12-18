@@ -691,6 +691,7 @@
         '--dy': `${Math.round(flight.dy)}px`,
         '--move-ms': `${flight.duration}ms`,
         '--move-delay': `${flight.delay}ms`,
+        '--lift': flight.lift,
       }"
       alt=""
       aria-hidden="true"
@@ -4288,7 +4289,7 @@ const cinematicTimers = new Set();
 // Draws, mills, discards…: the cards that moved between two scenes fly from
 // one zone to the other, the same in a match, a spectated game and a sandbox.
 const MOVE_FLIGHTS_PER_STEP = 6;
-const MOVE_FLIGHT_MS = 520;
+const MOVE_FLIGHT_MS = 640;
 const MOVE_FLIGHT_STAGGER_MS = 90;
 let previousMoveScene = activeScene.value;
 function playCardMoves(scene) {
@@ -4296,6 +4297,7 @@ function playCardMoves(scene) {
     previousMoveScene = scene;
     if (!previous || previous === scene || !visualPreferences.value.animateCardMoves || prefersReducedMotion()) return;
     let shown = 0;
+    const middle = (tableRoot.value?.getBoundingClientRect?.().height ?? 0) / 2;
     for (const move of zoneMoveEvents(previous, scene)) {
         const from = zoneAnchor(move.playerId, move.from);
         const to = zoneAnchor(move.playerId, move.to);
@@ -4309,6 +4311,8 @@ function playCardMoves(scene) {
                 id: (cinematicSerial += 1),
                 // A card's face only where the scene shows it to this viewer.
                 imageUrl: move.cards[index]?.imageUrl ?? '',
+                // The arc rises toward the middle of the table, wherever the seat is.
+                lift: from.y < middle ? '9cqh' : '-9cqh',
                 x: from.x,
                 y: from.y,
             };
@@ -6640,14 +6644,15 @@ button {
 .pixi-move-flight {
     position: absolute;
     z-index: 27;
-    width: 7cqh;
-    min-width: 34px;
+    --lift: -9cqh;
+    width: 9cqh;
+    min-width: 44px;
     aspect-ratio: 63 / 88;
     border-radius: .6cqh;
     box-shadow: 0 .8cqh 2cqh rgb(0 0 0 / 70%);
     opacity: 0;
     transform: translate(-50%, -50%);
-    animation: pixi-move var(--move-ms, 520ms) cubic-bezier(.3, .7, .4, 1) var(--move-delay, 0ms) forwards;
+    animation: pixi-move var(--move-ms, 640ms) cubic-bezier(.3, .7, .4, 1) var(--move-delay, 0ms) forwards;
     pointer-events: none;
 }
 
@@ -6780,11 +6785,14 @@ button {
     from { transform: scale(.7) translateY(4cqh); }
 }
 
+/* A card lifts off its pile, arcs above the table, and drops onto the other one:
+   two piles side by side on a seat still read as a move. */
 @keyframes pixi-move {
-    0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); }
-    15% { opacity: 1; transform: translate(-50%, -50%) translate(calc(var(--dx) * .05), calc(var(--dy) * .05 - 1.5cqh)) scale(1.05); }
-    85% { opacity: 1; }
-    100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(.8); }
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
+    12% { opacity: 1; }
+    45% { transform: translate(-50%, -50%) translate(calc(var(--dx) * .4), calc(var(--dy) * .4 + var(--lift))) scale(1.2); }
+    88% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(.75); }
 }
 
 @keyframes pixi-snap {
