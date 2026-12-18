@@ -94,7 +94,10 @@ describe('PixiSandboxTable', () => {
         game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId: mire });
         await wrapper.vm.$nextTick();
         await wrapper.vm.$nextTick();
-        expect(wrapper.get('.pixi-sandbox-prompt p').text()).toBe('Bloodstained Mire: search the library');
+        // The pick sits in the open viewer, above its veil, not under it in the dock.
+        expect(wrapper.get('.pixi-zone-inspector .pixi-zone-pick p').text()).toBe('Bloodstained Mire: search the library');
+        expect(wrapper.find('.pixi-zone-inspector .pixi-sandbox-stop').exists()).toBe(true);
+        expect(wrapper.find('.pixi-actions .pixi-sandbox-prompt').exists()).toBe(false);
         const grid = wrapper.get('.pixi-zone-inspector-grid');
         const pickable = grid.findAll('button.pickable');
         expect(pickable.length).toBeGreaterThan(0);
@@ -107,6 +110,24 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.vm.state.zones.battlefield.map(id => wrapper.vm.state.cards[id].name)).toEqual(['Mountain']);
         await wrapper.vm.$nextTick();
         expect(wrapper.find('.pixi-zone-inspector').exists(), 'the viewer closes with the pick').toBe(false);
+        wrapper.unmount();
+    });
+
+    test('Stop in the viewer ends a search by hand, and the viewer closes', async () => {
+        const fetch = { when: 'activated', steps: [{ op: 'sacrifice' }, { op: 'search', filter: null, to: 'hand' }] };
+        const wrapper = mount(PixiSandboxTable, { props: { deck: { cards: [{ name: 'Tutor', quantity: 4, typeLine: 'Artifact', abilities: [fetch] }, ...deck.cards] }, seed: 2 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        const tutor = Object.values(wrapper.vm.state.cards).find(card => card.name === 'Tutor').id;
+        game.vm.$emit('sandbox-card-action', { actionId: 'move:battlefield', cardId: tutor });
+        game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId: tutor });
+        await wrapper.vm.$nextTick();
+        await wrapper.vm.$nextTick();
+        await wrapper.get('.pixi-zone-inspector .pixi-sandbox-stop').trigger('click');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.vm.state.pending).toBeNull();
+        expect(wrapper.vm.state.log.at(-1)).toBe('Tutor: the rest is done by hand.');
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
         wrapper.unmount();
     });
 });

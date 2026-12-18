@@ -761,7 +761,8 @@
         <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
         <!-- A sandbox's offers (an ability its card just brought) and the pick a running ability waits for. -->
-        <div v-if="sandboxBar && (sandboxBar.pick || sandboxBar.offers.length)" class="pixi-sandbox-prompt" role="group">
+        <!-- A pick in an open viewer sits in that viewer, above its veil; here otherwise (a discard from the hand). -->
+        <div v-if="sandboxBar && ((sandboxBar.pick && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
           <template v-if="sandboxBar.pick">
             <p>{{ sandboxBar.pick.title }}</p>
             <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
@@ -1086,10 +1087,28 @@
         <header>
           <h3>{{ zoneTitle(inspectedZone) }}</h3>
           <span class="pixi-zone-count">{{ inspectedZone.zone.count ?? inspectedZone.zone.cards.length }} {{ (inspectedZone.zone.count ?? inspectedZone.zone.cards.length) > 1 ? labels.cards : labels.card }}</span>
-          <button type="button" class="pixi-zone-close" aria-label="Fermer la zone" @click="closeKnownZone">
+          <button type="button" class="pixi-zone-close" :aria-label="labels.close" @click="closeKnownZone">
             {{ labels.close }}
           </button>
         </header>
+        <div v-if="zonePick(inspectedZone)" class="pixi-sandbox-prompt pixi-zone-pick" role="group">
+          <p>{{ sandboxBar.pick.title }}</p>
+          <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
+            <button
+              v-for="destination in sandboxBar.pick.destinations"
+              :key="destination.id"
+              type="button"
+              :class="{ on: pickDestination === destination.id }"
+              :aria-pressed="pickDestination === destination.id ? 'true' : 'false'"
+              @click="pickDestination = destination.id"
+            >
+              {{ destination.label }}
+            </button>
+          </div>
+          <button type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
+            {{ sandboxBar.pick.stop }}
+          </button>
+        </div>
         <div
           v-if="inspectedZone.zone.menu?.length"
           class="pixi-zone-ops"
@@ -3959,6 +3978,8 @@ function handlePlayerClick(player, event) {
 }
 
 // The pick a sandbox ability waits for, when it is in this viewer's zone.
+const pickInViewer = computed(() => zonePick(inspectedZone.value));
+
 function zonePick(inspected) {
     const pick = sandboxBar.value?.pick;
     return Boolean(pick && inspected?.player?.local && inspected.zone.id === pick.zone);
@@ -5724,6 +5745,9 @@ button {
 }
 
 .pixi-sandbox-prompt p { flex-basis: 100%; margin: 0; font-weight: 700; text-align: right; }
+/* In the viewer: under its header, on the left, so Stop is never under the veil. */
+.pixi-zone-inspector > .pixi-zone-pick { justify-content: flex-start; margin: 0 0 1cqh; }
+.pixi-zone-inspector > .pixi-zone-pick p { flex-basis: auto; text-align: left; }
 
 .pixi-sandbox-prompt button,
 .pixi-sandbox-destinations button {
