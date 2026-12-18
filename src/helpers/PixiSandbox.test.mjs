@@ -3,12 +3,27 @@ import {
     PIXI_SANDBOX_MAX_ACTIONS,
     pixiSandboxBar,
     pixiSandboxCardMenu,
+    pixiSandboxCardShortcut,
     PIXI_SANDBOX_DOUBLE_TAP_MS,
     pixiSandboxMenuPosition,
     pixiSandboxTapper,
 } from './PixiSandbox.mjs';
 
 describe('sandbox table', () => {
+    test('the hovered card takes its own menu letters; a real game and a disabled entry take none', () => {
+        const sandbox = { sandbox: { actions: [{ id: 'draw', label: 'Draw', shortcut: 'D' }] }, players: [] };
+        const card = { id: 'c1', menu: [
+            { id: 'tap', label: 'Tap', shortcut: 'T' },
+            { id: 'exile', label: 'Exile', shortcut: 'E', disabled: true },
+        ] };
+        expect(pixiSandboxCardShortcut(sandbox, card, 't')).toEqual(expect.objectContaining({ id: 'tap' }));
+        expect(pixiSandboxCardShortcut(sandbox, { raw: card }, 'T')).toEqual(expect.objectContaining({ id: 'tap' }));
+        expect(pixiSandboxCardShortcut(sandbox, card, 'e')).toBeNull();
+        expect(pixiSandboxCardShortcut(sandbox, card, 'd')).toBeNull();
+        expect(pixiSandboxCardShortcut(sandbox, null, 't')).toBeNull();
+        expect(pixiSandboxCardShortcut({ players: [] }, card, 't')).toBeNull();
+    });
+
     test('a real game has no sandbox bar and no card menu', () => {
         const card = { id: 'c1', menu: [{ id: 'play', label: 'Play' }] };
         expect(pixiSandboxBar({ players: [] })).toBeNull();
