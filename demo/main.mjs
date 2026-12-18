@@ -4,10 +4,10 @@
 // &format=9:16 lays the spectator table out for a Short; &stage=short mounts
 // it in the broadcast stage with the Short preset (a letterboxed 9:16 frame
 // whatever the window's shape).
-// ?sandbox=1 shows a sandbox table: one player, no priority, an action bar
-// and card menus; the demo host taps cards and puts them in the graveyard.
+// ?sandbox=1 shows the sandbox table: a one-player playtest of a sample deck,
+// no engine and no rules (PixiSandboxTable).
 import { createApp, h, shallowRef } from 'vue';
-import { PixiBroadcastStage, PixiGame, pixiDemoScene } from '../src/index.mjs';
+import { PixiBroadcastStage, PixiGame, PixiSandboxTable, pixiDemoScene } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
 import { demoMatchContext, demoMultiplayerContext } from './matchContext.mjs';
 
@@ -20,57 +20,30 @@ for (const id of (query.get('out') ?? '').split(',').filter(Boolean)) {
     const player = initial.players.find(candidate => candidate.id === id);
     if (player) Object.assign(player, { eliminatedTurn: 4, hasLost: true, life: 0 });
 }
+// ?sandbox=1: the table plays a sample deck by itself (PixiSandboxTable).
 const sandbox = query.get('sandbox') === '1';
-const scene = shallowRef(sandbox ? sandboxScene() : initial);
-
-function sandboxScene() {
-    const sample = pixiDemoScene({ players: 2, viewMode: 'player' });
-    const me = sample.players.find(player => player.local);
-    const menu = [
-        { id: 'tap', label: 'Tap / untap', shortcut: 'T' },
-        { id: 'graveyard', label: 'Graveyard', shortcut: 'G' },
-    ];
-    return {
-        ...sample,
-        combat: [],
-        controls: { canAdvance: false, canPassPriority: false, canPassStack: false, showPassPriority: false, showPassStack: false },
-        players: [{
-            ...me,
-            active: true,
-            battlefield: me.battlefield.map(card => ({ ...card, menu })),
-            hand: me.hand.map(card => ({ ...card, menu: [{ id: 'play', label: 'Play', primary: true }, ...menu.slice(1)] })),
-            priority: false,
-        }],
-        sandbox: {
-            actions: [
-                { id: 'draw', label: 'Draw', shortcut: 'D' },
-                { id: 'untap-all', label: 'Untap all', shortcut: 'U' },
-                { id: 'next-turn', label: 'Next turn', primary: true, shortcut: 'N' },
-            ],
-            notice: 'Sandbox: no rules are enforced.',
-        },
-        stack: [],
-        status: 'Sandbox',
-    };
-}
-
-// The demo host of the sandbox: the table emits, the host changes the scene.
-function sandboxCardAction({ actionId, cardId }) {
-    const next = structuredClone(scene.value);
-    const me = next.players[0];
-    const all = [...me.battlefield, ...me.hand];
-    const card = all.find(candidate => candidate.id === cardId);
-    if (!card) return;
-    if (actionId === 'tap') card.tapped = !card.tapped;
-    if (actionId === 'graveyard' || actionId === 'play') {
-        me.battlefield = me.battlefield.filter(candidate => candidate.id !== cardId);
-        me.hand = me.hand.filter(candidate => candidate.id !== cardId);
-        if (actionId === 'play') me.battlefield.push({ ...card, menu: scene.value.players[0].battlefield[0]?.menu ?? [] });
-        else me.zones.find(zone => zone.id === 'graveyard')?.cards.push({ ...card, tapped: false });
-    }
-    me.handCount = me.hand.length;
-    scene.value = next;
-}
+const scene = shallowRef(initial);
+const demoCard = (key, name, typeLine, quantity, extra = {}) => ({ imageUrl: pixiDemoImageUrl(key), name, quantity, typeLine, ...extra });
+const sandboxDeck = {
+    name: 'Sample deck',
+    cards: [
+        demoCard('mountain', 'Mountain', 'Basic Land — Mountain', 10),
+        demoCard('forest', 'Forest', 'Basic Land — Forest', 6),
+        demoCard('foothills', 'Wooded Foothills', 'Land', 4),
+        demoCard('ragavan', 'Ragavan, Nimble Pilferer', 'Legendary Creature — Monkey Pirate', 4, { power: '2', toughness: '1' }),
+        demoCard('drc', 'Dragon’s Rage Channeler', 'Creature — Human Shaman', 4, { power: '1', toughness: '1' }),
+        demoCard('goyf', 'Tarmogoyf', 'Creature — Lhurgoyf', 4),
+        demoCard('bolt', 'Lightning Bolt', 'Instant', 8),
+        demoCard('ponder', 'Ponder', 'Sorcery', 8),
+        demoCard('bauble', 'Mishra’s Bauble', 'Artifact', 4),
+        demoCard('saga', 'Urza’s Saga', 'Enchantment Land — Urza’s Saga', 4),
+        demoCard('plating', 'Cranial Plating', 'Artifact — Equipment', 4),
+        demoCard('solitude', 'Solitude', 'Creature — Elemental Incarnation', 2, { zone: 'sideboard' }),
+    ],
+    tokens: [
+        { imageUrl: pixiDemoImageUrl('construct'), makers: ['Urza’s Saga'], name: 'Construct', power: '0', toughness: '0', typeLine: 'Token Artifact Creature — Construct' },
+    ],
+};
 
 // Spectator sample, one host scene per step: Bêta casts Solitude on the
 // Construct, Alpha answers with Lightning Bolt on Thalia (the stack grows in
@@ -179,13 +152,13 @@ const tableProps = () => ({
     showDiagnostics: false,
     onPassPriority: () => console.info('pass-priority'),
     onCardClick: payload => console.info('card-click', payload.card?.name, payload.zone),
-    onSandboxAction: payload => console.info('sandbox-action', payload.id),
-    onSandboxCardAction: sandboxCardAction,
 });
 const stage = query.get('stage');
 
 createApp({
-    render: () => (stage
+    render: () => (sandbox
+        ? h(PixiSandboxTable, { brandName: 'DeepDeck', deck: sandboxDeck })
+        : stage
         ? h(PixiBroadcastStage, { ...tableProps(), bufferFrames: 0, settings: stage })
         : h(PixiGame, { ...tableProps(), format: query.get('format') })),
 }).mount('#app');

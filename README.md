@@ -37,6 +37,40 @@ frame-rate counter from players. A scene may carry `subtitle` (for example the
 matchup), shown beside the brand, and `turn` / `log` for the turn track and
 the game log.
 
+## Sandbox table (playtest)
+
+`PixiSandboxTable` is the same table in sandbox mode: a one-player playtest
+with no engine, no rules and no request. Give it a deck and it runs by itself:
+shuffle, opening hand and London mulligan, draw, next turn, play a card (a
+land or a permanent takes its row, an instant or a sorcery goes on the stack),
+move a card to any zone (hand, battlefield, graveyard, exile, library top or
+bottom, command zone, sideboard), tap and untap, +1/+1 and other counters, the
+deck's tokens and token copies, life, and restart.
+
+```js
+import { PixiSandboxTable } from '@deepdeck/pixi';
+
+h(PixiSandboxTable, {
+    deck: {
+        name: 'Mono-Red',
+        cards: [{ name: 'Mountain', quantity: 20, typeLine: 'Basic Land — Mountain', imageUrl }, ...],
+        // zone: 'sideboard' or 'command' (a commander or a companion) keeps a card out of the library
+        tokens: [{ name: 'Goblin', typeLine: 'Token Creature — Goblin', power: '1', toughness: '1', imageUrl, makers: ['Goblin Instigator'] }],
+    },
+    labels,         // the table's text (defaultPixiLabels)
+    sandboxLabels,  // the actions, menus and log (defaultPixiSandboxGameLabels)
+    onChange: state => {},
+});
+```
+
+Each card opens a menu of what it can do where it stands; a double-click
+plays it (taps it on the battlefield). The bar and menu letters work from the
+keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
+`pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
+keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
+action bar (an action with `items` opens them as a menu) and the cards' menus.
+`npm run demo`, then `/?sandbox=1`, plays a sample deck.
+
 ## Sound
 
 The table plays original procedural music and effects (WebAudio, no samples, no network) when it gets a `sound` prop; without it, it stays silent. `PixiBroadcastStage` takes the same prop and adds its director's tension and stingers.
