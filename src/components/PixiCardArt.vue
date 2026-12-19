@@ -26,7 +26,7 @@
       decoding="async"
       draggable="false"
       @load="loaded = true"
-      @error="failed = true"
+      @error="retryOnce"
     >
   </span>
 </template>
@@ -56,10 +56,26 @@ const props = defineProps({
 
 const loaded = ref(false);
 const failed = ref(false);
+let retried = false;
 watch(() => props.src, () => {
     loaded.value = false;
     failed.value = false;
+    retried = false;
 });
+// One more try after a short pause (a cold host cache can time out once);
+// the designed fallback stays up meanwhile, and for good after a second failure.
+function retryOnce(event) {
+    const image = event?.target;
+    const source = props.src;
+    if (retried || !image) {
+        failed.value = true;
+        return;
+    }
+    retried = true;
+    setTimeout(() => {
+        if (props.src === source && image.isConnected) image.src = source;
+    }, 1_000);
+}
 
 const manaSymbols = computed(() => [...String(props.manaCost ?? '').matchAll(/\{([^}]+)\}/g)]
     .map(match => match[1].replace('/', ''))
