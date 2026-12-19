@@ -597,6 +597,19 @@ function stackController(item) {
     return item?.controllerId ?? item?.controllerKey ?? item?.raw?.controllerKey ?? item?.raw?.controller ?? null;
 }
 
+/**
+ * Who controls a stack object (a spell, an ability or a trigger): the seat whose
+ * id is the engine's controller of that object, with its place among `players`.
+ * Null when the host gives no controller, or one that sits at no seat: the
+ * table never guesses it.
+ */
+export function pixiStackController(item, players = []) {
+    const id = stackController(item);
+    if (id === null || id === undefined || id === '') return null;
+    const index = (players ?? []).findIndex(player => String(player?.id) === String(id));
+    return index < 0 ? null : { id: String(id), index, player: players[index] };
+}
+
 function stackTargetIds(item) {
     const targets = item?.targets ?? item?.raw?.targets ?? item?.targetIds ?? [];
     return (Array.isArray(targets) ? targets : [])

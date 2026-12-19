@@ -554,7 +554,11 @@
               top: index === 0,
               ability: item.type !== 'INSTANT' && item.type !== 'spell',
               targetable: item.targetable,
+              controlled: Boolean(stackOwner(item)),
             }"
+            :style="stackOwnerStyle(item)"
+            :title="stackOwner(item)?.title"
+            :data-controller="stackOwner(item)?.id"
             @click="handleStackClick(item)"
             @mouseenter="emitCardHover(item.card ?? item)"
             @mouseleave="leaveCardHover"
@@ -568,6 +572,8 @@
               <strong>{{ item.name }}</strong>
               <em v-if="item.count > 1" class="pixi-stack-count">×{{ item.count }}</em>
               <span>{{ stackKindLabel(item) }}</span>
+              <!-- Who cast it, or whose ability or trigger: the seat's colour and name. -->
+              <span v-if="stackOwner(item)" class="pixi-stack-owner"><i aria-hidden="true" :style="stackOwner(item).avatar ? { backgroundImage: `url(&quot;${stackOwner(item).avatar}&quot;)` } : null" />{{ stackOwner(item).name }}</span>
               <small>{{ item.detail }}</small>
             </span>
           </button>
@@ -658,14 +664,17 @@
       <button
         type="button"
         class="pixi-stack-showcase-top"
-        :class="{ targetable: stackFocus.targetable, resolving: stackFocus === stackShowcase.top }"
-        :title="stackFocus.detail || stackFocus.name"
+        :class="{ targetable: stackFocus.targetable, resolving: stackFocus === stackShowcase.top, controlled: Boolean(stackOwner(stackFocus)) }"
+        :style="stackOwnerStyle(stackFocus)"
+        :data-controller="stackOwner(stackFocus)?.id"
+        :title="[stackFocus.detail || stackFocus.name, stackOwner(stackFocus)?.title].filter(Boolean).join(' · ')"
         @click="handleStackClick(stackFocus)"
       >
         <PixiCardArt :src="domImageUrl(stackFocus.imageUrl || magicCardBackUrl)" :name="stackFocus.name" :type-line="stackFocus.typeLine || stackKindLabel(stackFocus)" :mana-cost="stackFocus.manaCost || ''" />
         <em v-if="stackFocus.count > 1" class="pixi-stack-count">×{{ stackFocus.count }}</em>
         <span class="pixi-stack-showcase-caption">
           <strong>{{ stackFocus.name }}</strong>
+          <span v-if="stackOwner(stackFocus)" class="pixi-stack-owner"><i aria-hidden="true" :style="stackOwner(stackFocus).avatar ? { backgroundImage: `url(&quot;${stackOwner(stackFocus).avatar}&quot;)` } : null" />{{ stackOwner(stackFocus).name }}</span>
           <small>{{ stackFocus.detail || stackKindLabel(stackFocus) }}</small>
         </span>
       </button>
@@ -674,8 +683,10 @@
           v-for="item in stackShowcase.below"
           :key="item.id"
           type="button"
-          :class="{ targetable: item.targetable }"
-          :title="item.name"
+          :class="{ targetable: item.targetable, controlled: Boolean(stackOwner(item)) }"
+          :style="stackOwnerStyle(item)"
+          :data-controller="stackOwner(item)?.id"
+          :title="[item.name, stackOwner(item)?.title].filter(Boolean).join(' · ')"
           @click="handleStackClick(item)"
           @mouseenter="stackFocusId = item.id"
           @mouseleave="stackFocusId = null"
@@ -1265,6 +1276,7 @@ import {
     pixiSpectatorLayout,
     pixiSpectatorMultiLayout,
     pixiSpectatorSeats,
+    pixiStackController,
     pixiStackItemName,
     pixiStackKindLabel,
     pixiStackShowcase,
@@ -1704,6 +1716,25 @@ const stackFocus = computed(() => {
 });
 function stackKindLabel(item) {
     return pixiStackKindLabel(item, labels.value.stackKinds);
+}
+// A stack object's controller, from the engine's view: its seat's portrait, name
+// and seat colour (the colour the story rail and the spectator seats wear).
+function stackOwner(item) {
+    const owner = pixiStackController(item, allPlayers.value);
+    if (!owner) return null;
+    const name = String(owner.player.name ?? owner.id);
+    const avatar = playerAvatarUrl(owner.player);
+    return {
+        avatar: avatar ? domImageUrl(avatar) : '',
+        color: pixiSeatColors(allPlayers.value).get(owner.id)?.color ?? playerAccent(owner.player, owner.index),
+        id: owner.id,
+        name,
+        title: String(labels.value.stackControlledBy ?? '').replace('{name}', name),
+    };
+}
+function stackOwnerStyle(item) {
+    const owner = stackOwner(item);
+    return owner ? { '--stack-controller': owner.color } : null;
 }
 const displayStatus = computed(() => activeScene.value.status ?? '');
 const promptVisible = computed(() => Boolean(displayStatus.value));
@@ -5432,6 +5463,31 @@ button {
 .pixi-stack-item:hover { border-color: var(--gold-soft); }
 .pixi-stack-item.top { background: rgb(201 162 74 / 10%); }
 .pixi-stack-item.targetable { border-color: #ff6b5a; box-shadow: 0 0 1.2cqh rgb(255 107 90 / 50%); }
+/* Its controller's colour down the left edge, and its name with a dot of that colour. */
+.pixi-stack-item.controlled { border-left: .5cqh solid var(--stack-controller); }
+
+.pixi-stack-owner {
+    display: flex;
+    align-items: center;
+    gap: .5em;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--ink);
+    font-size: .88em;
+    font-weight: 600;
+}
+
+.pixi-stack-text .pixi-stack-owner { color: var(--ink); }
+
+.pixi-stack-owner i {
+    flex: none;
+    width: 1.15em;
+    height: 1.15em;
+    border-radius: 50%;
+    background: var(--stack-controller) center / cover no-repeat;
+    box-shadow: 0 0 0 .18em var(--stack-controller);
+}
 
 .pixi-stack-art {
     flex: none;
@@ -5541,6 +5597,8 @@ button {
 
 .pixi-stack-showcase-top .pixi-card-art { box-shadow: 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
 .pixi-stack-showcase-top.resolving .pixi-card-art { box-shadow: 0 0 0 .3cqh var(--gold), 0 1.6cqh 4cqh rgb(0 0 0 / 75%); }
+/* The controller's colour rings each card of the stack, outside the gold of the one resolving. */
+.pixi-stack-showcase button.controlled .pixi-card-art { outline: .35cqh solid var(--stack-controller); outline-offset: .35cqh; }
 
 .pixi-stack-showcase-top.targetable .pixi-card-art,
 .pixi-stack-showcase-below button.targetable .pixi-card-art {
@@ -5810,6 +5868,10 @@ button {
    under it with its piles in view, since a playtest moves cards to the
    graveyard and exile all the time. */
 @container (max-width: 700px) {
+    /* Narrow: with the stack drawer open, its list (controllers named) stands for the
+       large card, which would cover it. */
+    .pixi-drawer-open .pixi-stack-showcase { display: none; }
+
     .pixi-sandbox-bar {
         top: 6px;
         right: 8px;

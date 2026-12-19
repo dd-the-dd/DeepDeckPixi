@@ -980,7 +980,8 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
         },
         stack: ids('stack').map(id => {
             const card = sceneCard(state, id, 'stack', labels);
-            return { card, detail: card.typeLine, id, imageUrl: card.imageUrl, name: card.name, raw: card.raw, targetable: false, type: 'spell' };
+            // The one seat controls everything it casts.
+            return { card, controllerId: 'sandbox', detail: card.typeLine, id, imageUrl: card.imageUrl, name: card.name, raw: card.raw, targetable: false, type: 'spell' };
         }),
         status,
         subtitle: labels.subtitle,

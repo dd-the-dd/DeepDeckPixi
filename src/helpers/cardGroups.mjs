@@ -138,6 +138,8 @@ export function stackGroupKey(item) {
         item.detail ?? '',
         item.sourceId ?? card.definitionId ?? card.name ?? null,
         item.targets ?? null,
+        // Two players' copies of a spell are two objects, never one ×2.
+        item.controllerId ?? item.controllerKey ?? item.raw?.controllerKey ?? item.raw?.controller ?? null,
     ]);
 }
 

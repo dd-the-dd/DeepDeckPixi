@@ -201,6 +201,8 @@ export const defaultPixiLabels = Object.freeze({
     showControls: 'Afficher les commandes',
     spectatorHands: 'Mains visibles',
     stack: 'Pile',
+    // A stack object's controller, beside it and on hover (en: "Controlled by {name}").
+    stackControlledBy: 'Contrôlé par {name}',
     stackEmpty: 'La pile est vide.',
     stopPassStack: 'Arrêter auto-pass',
     stopPassTurn: 'Arrêter de passer',
