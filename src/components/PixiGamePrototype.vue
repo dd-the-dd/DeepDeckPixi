@@ -188,10 +188,19 @@
               :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) || zoneListOpen(player, chip.id) }"
               :data-zone="chip.id"
               :aria-expanded="zoneListed(player, chip.id) ? String(zoneListOpen(player, chip.id)) : undefined"
-              @click="zoneChipOpenable(chip) && handleZoneChip(player, chip)"
+              @click="zoneChipOpenable(chip) && handleZoneChip(player, chip, $event)"
             >
               {{ chip.label }} <b>{{ chip.count }}</b>
             </component>
+            <!-- A seat's own counters (a sandbox's storm count), read like its zones. -->
+            <span
+              v-for="counter in seatCounters(player)"
+              :key="`counter:${counter.id}`"
+              class="pixi-zone-chip pixi-seat-counter"
+              :data-counter="counter.id"
+            >
+              {{ counter.label }} <b>{{ counter.count }}</b>
+            </span>
           </div>
           <!-- Three or four spectated players: the deck in the plate itself. -->
           <section
@@ -1297,6 +1306,7 @@ import {
     pixiSandboxCardShortcut,
     pixiSandboxShortcut,
     pixiSandboxTapper,
+    pixiSeatCounters,
 } from '../helpers/PixiSandbox.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
@@ -3643,8 +3653,25 @@ function openZoneLists(player) {
     return zoneChips(player).filter(chip => zoneListOpen(player, chip.id));
 }
 
+function seatCounters(player) {
+    return pixiSeatCounters(player);
+}
+
 // A listed pile's chip unrolls its list; any other chip opens the zone viewer.
-function handleZoneChip(player, chip) {
+// A sandbox's own pile with a menu (the library: Draw) opens it, the viewer last.
+function handleZoneChip(player, chip, event) {
+    const menu = player.local ? sandboxBar.value?.zoneMenus?.[chip.id] ?? [] : [];
+    if (menu.length) {
+        const button = event?.currentTarget?.getBoundingClientRect?.();
+        sandboxMenu.value = {
+            anchor: button ? { x: button.left, y: button.bottom } : { x: 0, y: 0 },
+            items: [...menu, { id: 'show-cards', label: labels.value.showCards, disabled: false, primary: false, shortcut: '' }],
+            kind: 'zone',
+            payload: { player, zone: chip.zone },
+            title: chip.label,
+        };
+        return;
+    }
     if (!zoneListed(player, chip.id)) {
         openKnownZone(player, chip.zone);
         return;
@@ -3815,7 +3842,13 @@ function openSandboxItems(title, items, anchor) {
 }
 
 function chooseSandboxMenuEntry(entry) {
-    if (sandboxMenu.value?.kind === 'bar') {
+    const menu = sandboxMenu.value;
+    if (menu?.kind === 'zone' && entry.id === 'show-cards') {
+        closeSandboxMenu();
+        openKnownZone(menu.payload.player, menu.payload.zone);
+        return;
+    }
+    if (menu?.kind === 'bar' || menu?.kind === 'zone') {
         if (entry.disabled) return;
         closeSandboxMenu();
         emit('sandbox-action', { id: entry.id });

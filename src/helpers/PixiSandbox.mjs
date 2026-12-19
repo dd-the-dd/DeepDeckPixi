@@ -67,7 +67,19 @@ export function pixiSandboxBar(scene) {
         offers: list(sandbox.offers, 5),
         pick: sandboxPick(sandbox.pick),
         playerMenu: list(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
+        // A zone's own menu (a click on its chip), before the table's "Show cards": the library's Draw.
+        zoneMenus: { library: list(sandbox.zoneMenus?.library, PIXI_SANDBOX_MAX_MENU_ITEMS) },
     };
+}
+
+export const PIXI_SEAT_MAX_COUNTERS = 4;
+
+/** A seat's counters (`player.counters`: `[{ id, label, count }]`), shown as chips by its zones. */
+export function pixiSeatCounters(player) {
+    return (Array.isArray(player?.counters) ? player.counters : [])
+        .map(counter => ({ id: text(counter?.id, 40), label: text(counter?.label, 24), count: Math.max(0, Math.floor(Number(counter?.count) || 0)) }))
+        .filter(counter => counter.id && counter.label)
+        .slice(0, PIXI_SEAT_MAX_COUNTERS);
 }
 
 /** The menu of a card on a sandbox table: its own `menu` items, nothing in a real game. */

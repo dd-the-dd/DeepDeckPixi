@@ -68,10 +68,21 @@ the run and the log says the rest is done by hand. Triggers are not rules: a
 spell put on the stack, or a permanent with an "enters" ability, only gets it
 offered in one click, never run; a new turn clears the offers.
 
-There is no options bar. The game commands (keep, mulligan, next turn, extra
+Tapping a permanent that makes mana fills the seat's mana pool, shown as in a
+match: a card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one
+entry per colour of a choice), and a land without it taps for its basic land
+types. One kind of mana: Tap (T, a double-click) makes it; several: the menu
+has "Tap for {U}", "Tap for {R}". A deck with a `storm` card shows a Storm
+counter by the seat's zones, one more for each card cast (never a land). A new
+turn empties the pool and starts storm at 0; the seat's menu also empties the
+pool.
+
+There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
-uses, the primary one where Pass priority sits; offers and the pick in progress
-sit above them. Life and the deck's tokens are in the seat's menu (click the
+uses, the primary one where the pass button sits: Resolve while a spell is on
+the stack, Pass turn (untap, draw, the next turn) otherwise. Offers and the pick
+in progress sit above them. A click on the library opens Draw, then Show cards
+(its viewer). Life and the deck's tokens are in the seat's menu (click the
 portrait); pile operations in the pile's viewer. Menus are one floating layer
 (`PixiFloatingMenu`) over the whole page: they flip above or left when the page
 lacks room and scroll past its height, so no parent box clips them.
