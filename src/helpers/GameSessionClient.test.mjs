@@ -9,7 +9,7 @@ import {
     gameSessionRequestFromLocalDecks,
     projectGameSessionView,
 } from './GameSessionClient.mjs';
-import { pixiStackController } from './PixiTableModes.mjs';
+import { pixiStackController, pixiSummoningSick } from './PixiTableModes.mjs';
 
 test('groups one declaration whose targets the Oracle Engine mirrors into decisions', () => {
     // Shape sent by the Oracle Engine for Thespian's Stage: one exact action per
@@ -2411,6 +2411,46 @@ describe('GameSessionClient', () => {
 
         expect(card.keywords).toEqual(['flying']);
         expect(card.grantedKeywords).toEqual(['flying']);
+    });
+
+    test('Feature: summoning sickness comes from the engine; a creature with haste is not marked.', () => {
+        const base = sessionView();
+        const creature = (id, summoningSick, typeLine = 'Creature — Goblin') => ({
+            controller: 'player-1',
+            counters: {},
+            definition: { id, name: id, power: '1', rules: [], toughness: '1', typeLine },
+            instanceId: `player-1:${id}`,
+            owner: 'player-1',
+            summoningSick,
+            tapped: false,
+        });
+        const projected = projectGameSessionView(sessionView({
+            calculatedStats: {
+                'player-1:hasty': { currentPower: 1, currentToughness: 1, keywords: ['haste'] },
+                'player-1:fresh': { currentPower: 1, currentToughness: 1, keywords: [] },
+                'player-1:veteran': { currentPower: 1, currentToughness: 1, keywords: [] },
+            },
+            state: {
+                ...base.state,
+                players: [{
+                    ...base.state.players[0],
+                    battlefield: [creature('fresh', true), creature('hasty', true), creature('veteran', false), creature('relic', true, 'Artifact')],
+                    hand: [],
+                }],
+            },
+        }));
+        const zones = projected.players[0].zones.battlefield;
+        const byName = Object.fromEntries(Object.values(zones).flat().map(card => [card.name, card]));
+
+        expect(byName.fresh.state.summoningSick).toBe(true);
+        expect(pixiSummoningSick(byName.fresh)).toBe(true);
+        // The engine still flags it, but haste among its effective keywords lets it attack.
+        expect(byName.hasty.state.summoningSick).toBe(true);
+        expect(pixiSummoningSick(byName.hasty)).toBe(false);
+        // Under its controller's control since the start of the turn.
+        expect(pixiSummoningSick(byName.veteran)).toBe(false);
+        // Only a creature shows it.
+        expect(pixiSummoningSick(byName.relic)).toBe(false);
     });
 
     test.each([

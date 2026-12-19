@@ -439,7 +439,11 @@ function moveCard(state, id, to, labels, quiet = false) {
         return log({ ...state, cards, zones }, fill(labels.logTokenGone, { name: card.name }));
     }
     const leavingPlay = from === 'battlefield' && to !== 'battlefield';
-    const cards = leavingPlay ? { ...state.cards, [id]: { ...card, tapped: false, plusOne: 0, counters: 0 } } : state.cards;
+    const enteringPlay = from !== 'battlefield' && to === 'battlefield';
+    // A permanent remembers the turn it arrived: a creature is summoning sick until the next one.
+    const cards = leavingPlay
+        ? { ...state.cards, [id]: { ...card, tapped: false, plusOne: 0, counters: 0, arrivedTurn: null } }
+        : enteringPlay ? { ...state.cards, [id]: { ...card, arrivedTurn: state.turn } } : state.cards;
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
     else zones[to] = [...zones[to], id];
@@ -462,7 +466,7 @@ function untapAll(state) {
 
 function addTokens(state, sources, labels, line) {
     const ids = sources.map((_, index) => `t${state.nextToken + index}`);
-    const made = Object.fromEntries(ids.map((id, index) => [id, newCard(id, sources[index], 'main', true)]));
+    const made = Object.fromEntries(ids.map((id, index) => [id, { ...newCard(id, sources[index], 'main', true), arrivedTurn: state.turn }]));
     return log({
         ...state,
         nextToken: state.nextToken + ids.length,
@@ -911,6 +915,8 @@ function sceneCard(state, id, zone, labels) {
         name: card.name,
         raw,
         sourceZone: zone,
+        // Without an engine: a creature that arrived this turn (the table's own state).
+        state: { summoningSick: zone === 'battlefield' && state.kept && card.arrivedTurn === state.turn && pixiSandboxRow(card) === 'creature' },
         tapped: card.tapped,
         targetable: false,
         token: card.token,

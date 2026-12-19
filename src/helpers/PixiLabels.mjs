@@ -206,6 +206,9 @@ export const defaultPixiLabels = Object.freeze({
     stackEmpty: 'La pile est vide.',
     stopPassStack: 'Arrêter auto-pass',
     stopPassTurn: 'Arrêter de passer',
+    // A creature that came under its controller's control this turn, on its mark and
+    // in the preview (en: "Summoning sick: can't attack or tap this turn").
+    summoningSick: 'Mal d’invocation : ne peut ni attaquer ni s’engager ce tour',
     theirTurn: 'SON TOUR',
     // Spectators: the active player's tag (nobody watching is "you").
     toPlay: 'À JOUER',

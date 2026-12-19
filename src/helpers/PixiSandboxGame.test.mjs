@@ -16,6 +16,7 @@ import {
     resolvePixiSandboxGameLabels,
 } from './PixiSandboxGame.mjs';
 import { pixiSandboxBar } from './PixiSandbox.mjs';
+import { pixiSummoningSick } from './PixiTableModes.mjs';
 
 const deck = {
     name: 'Orcs',
@@ -473,6 +474,31 @@ describe('sandbox game: progressing like a match', () => {
         expect(state.mana).toEqual({});
         expect(pixiSandboxGameScene(state).players[0].mana).toEqual([]);
         expect(pixiSandboxGamePlayerMenu(state).map(item => item.id)).not.toContain('empty-mana');
+    });
+
+    test('a creature that arrived this turn is summoning sick until the next turn; nothing else is', () => {
+        const creatures = {
+            name: 'Goblins',
+            cards: [
+                { name: 'Mountain', quantity: 20, typeLine: 'Basic Land — Mountain' },
+                { name: 'Goblin Guide', quantity: 20, typeLine: 'Creature — Goblin Scout' },
+                { name: 'Ruby Medallion', quantity: 20, typeLine: 'Artifact' },
+            ],
+        };
+        let state = play(createPixiSandboxGame(creatures, 2), { type: 'keep' });
+        for (const name of ['Goblin Guide', 'Mountain', 'Ruby Medallion']) {
+            state = tutored(state, name);
+            state = play(state, { type: 'play', id: findIn(state, 'hand', name) });
+        }
+        const sick = current => Object.fromEntries(pixiSandboxGameScene(current).players[0].battlefield
+            .map(card => [card.name, pixiSummoningSick(card)]));
+        expect(sick(state)).toEqual({ 'Goblin Guide': true, Mountain: false, 'Ruby Medallion': false });
+        state = play(state, { type: 'nextTurn' });
+        expect(sick(state)['Goblin Guide'], 'the mark goes at the next turn').toBe(false);
+        // Leaving play and coming back makes it new again.
+        const guide = findIn(state, 'battlefield', 'Goblin Guide');
+        state = play(state, { type: 'move', id: guide, to: 'hand' }, { type: 'move', id: guide, to: 'battlefield' });
+        expect(sick(state)['Goblin Guide']).toBe(true);
     });
 
     test('storm counts the spells cast this turn, never a land, from 0 each turn', () => {

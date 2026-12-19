@@ -718,6 +718,9 @@
     >
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
       <img :src="domImageUrl(previewCard.imageUrl)" alt="">
+      <p v-if="previewCard.note" class="pixi-card-preview-note">
+        <span aria-hidden="true">Zz</span>{{ previewCard.note }}
+      </p>
     </div>
 
     <div
@@ -1278,6 +1281,7 @@ import {
     pixiSpectatorSeats,
     pixiStackController,
     pixiStackItemName,
+    pixiSummoningSick,
     pixiStackKindLabel,
     pixiStackShowcase,
     pixiEliminationTurns,
@@ -2124,6 +2128,24 @@ function createSelectionOrderBadge(container, value, width, height) {
     badge.label = 'card-selection-order';
     container.addChild(badge);
 }
+// Summoning sickness: a small "Zz" disc in the card's top-right corner, in the
+// palette of the other card badges; the preview says what it means.
+function createSummoningSickBadge(container) {
+    const badge = new Container();
+    const background = new Graphics();
+    background.beginFill(0x101828, 0.9);
+    background.lineStyle(1.5, 0xa5b4fc, 0.95);
+    background.drawCircle(0, 0, 11);
+    background.endFill();
+    const text = new Text('Zz', new TextStyle({ fill: 0xc7d2fe, fontFamily: 'system-ui', fontSize: 11, fontStyle: 'italic', fontWeight: '800' }));
+    text.anchor.set(0.5);
+    badge.addChild(background, text);
+    badge.eventMode = 'none';
+    badge.label = 'summoning-sick';
+    container.addChild(badge);
+    return badge;
+}
+
 function createKnownCardBadge(container, width = cardWidth, height = cardHeight) {
     const badge = new Container();
     const background = new Graphics();
@@ -2277,6 +2299,13 @@ function applyBadgeScale(view, scale) {
         view.hoveredStatsBadge.rotation = tapped ? -Math.PI / 2 : 0;
         if (tapped) view.hoveredStatsBadge.position.set(cardWidth / 2 - 18, -cardHeight / 2 + 22);
         else view.hoveredStatsBadge.position.set(cardWidth / 2 - 22, cardHeight / 2 - 18);
+    }
+    if (view.summoningSickBadge) {
+        // Upright in the top-right corner of what the viewer sees, tapped or not.
+        view.summoningSickBadge.scale.set(factor);
+        view.summoningSickBadge.rotation = tapped ? -Math.PI / 2 : 0;
+        if (tapped) view.summoningSickBadge.position.set(-cardWidth / 2 + 14 * factor, -cardHeight / 2 + 14 * factor);
+        else view.summoningSickBadge.position.set(cardWidth / 2 - 14 * factor, -cardHeight / 2 + 14 * factor);
     }
     if (view.keywordRow) {
         // Grow with the other badges within the visible width: above the P/T
@@ -2442,12 +2471,17 @@ function createKeywordRow(container, model, width, height) {
     return holder;
 }
 
-function showPreview(card) {
+function showPreview(card, zone = '') {
     const url = card && !card.faceDown
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
         : '';
     previewCard.value = props.cardPreview && url
-        ? { imageUrl: url, name: card.name ?? '' }
+        ? {
+            imageUrl: url,
+            name: card.name ?? '',
+            // A permanent's summoning sickness, as the host marks it.
+            note: zone === 'battlefield' && !card.faceDown && pixiSummoningSick(card) ? labels.value.summoningSick : '',
+        }
         : null;
 }
 
@@ -2578,8 +2612,11 @@ function createCardView(model, options = {}) {
     // Keyword icons on permanents only, from the engine's effective list.
     if (!showsBack && options.sceneZone === 'battlefield' && model.keywords?.length) {
         view.keywordRow = createKeywordRow(visual, model, width, height);
-        applyBadgeScale(view, 1);
     }
+    if (!showsBack && options.sceneZone === 'battlefield' && model.summoningSick) {
+        view.summoningSickBadge = createSummoningSickBadge(visual);
+    }
+    if (view.keywordRow || view.summoningSickBadge) applyBadgeScale(view, 1);
     if (options.interactive && options.sceneCard) {
         view.sceneCard = options.sceneCard;
         view.scenePlayer = options.scenePlayer;
@@ -2603,7 +2640,7 @@ function createCardView(model, options = {}) {
             } else {
                 targetView(view, view.restX, view.restY, view.restRotation, view.restScale * 1.06);
             }
-            showPreview(view.sceneCard);
+            showPreview(view.sceneCard, view.sceneZone);
             emit('card-hover', {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -2683,6 +2720,8 @@ function sceneCardModel(card, sceneZone = '') {
         rules: raw.oracleText ?? '',
         sceneZone: card.sourceZone || raw.sourceZone || sceneZone,
         selectionOrder: Number(card.selectionOrder ?? 0),
+        // From the host's flags only (the engine's, or the playtest table's).
+        summoningSick: pixiSummoningSick(card),
         stats: power !== null && power !== undefined
             ? `${power}/${toughness ?? 0}`
             : '',
@@ -2742,6 +2781,7 @@ function liveViewFingerprint(card, zone, options = {}) {
         model.rules,
         model.selectionOrder,
         model.stats,
+        model.summoningSick,
         model.targetable,
         model.type,
     ]);
@@ -5645,6 +5685,27 @@ button {
 .pixi-stack-showcase-below .pixi-card-art { box-shadow: 0 .4cqh 1cqh rgb(0 0 0 / 60%); }
 .pixi-stack-showcase-below button:hover .pixi-card-art { box-shadow: 0 0 0 .25cqh var(--gold-soft); }
 .pixi-stack-showcase-more { color: var(--muted); font-size: max(11px, 1.4cqh); font-weight: 700; }
+
+.pixi-card-preview-note {
+    display: flex;
+    align-items: center;
+    gap: .6em;
+    margin: 1cqh 0 0;
+    padding: .6cqh .8cqh;
+    border: 1px solid rgb(165 180 252 / 45%);
+    border-radius: .8cqh;
+    background: rgb(16 24 40 / 92%);
+    color: #e0e7ff;
+    font-size: clamp(10px, 1.6cqh, 14px);
+    line-height: 1.25;
+}
+
+.pixi-card-preview-note span {
+    flex: none;
+    color: #c7d2fe;
+    font-style: italic;
+    font-weight: 800;
+}
 
 .pixi-card-preview img {
     display: block;
