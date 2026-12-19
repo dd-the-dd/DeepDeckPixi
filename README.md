@@ -122,6 +122,16 @@ projection of a game session keeps the engine's `controller` as
 `controllerKey`), matched to a seat's `id` (`pixiStackController`). An object
 without one shows no mark.
 
+## Summoning sickness
+
+A creature with summoning sickness wears a small "Zz" disc in its top-right
+corner on the battlefield, and the preview of a hovered card says what it means
+(label `summoningSick`). The flag is the host's, never worked out by the table
+(`pixiSummoningSick`): the engine's `summoningSick` on the permanent (the
+projection keeps it as `state.summoningSick`), except for a creature whose
+effective keywords include `haste`, which can attack. Without an engine, the
+sandbox marks a creature that arrived this turn, until the next turn.
+
 ## Visual preferences
 
 The settings menu (⚙, bottom right: among a live seat's buttons, in the dock

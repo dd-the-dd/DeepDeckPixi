@@ -126,8 +126,9 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
         battlefield: [
             drc,
             construct,
-            withStats(card('goyf'), 4, 5),
-            withStats(card('ragavan'), 2, 1, ['haste']),
+            // Cast this turn: Tarmogoyf shows summoning sickness; Ragavan's haste lets it attack.
+            withStats(card('goyf', { state: { summoningSick: true } }), 4, 5),
+            withStats(card('ragavan', { state: { summoningSick: true } }), 2, 1, ['haste']),
             ...many('mountain', 2),
             card('mountain', { tapped: true }),
             ...many('forest', 2),

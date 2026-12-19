@@ -593,6 +593,23 @@ function cardStats(card) {
     return { power: numeric(power), toughness: numeric(toughness) };
 }
 
+/**
+ * Whether a permanent shows summoning sickness: a creature the engine marks
+ * `summoningSick` (under its controller's control since before this turn: no),
+ * unless the engine's effective keywords give it haste, so it can attack and tap
+ * anyway. Only the host's flags are read: the table never works it out.
+ */
+export function pixiSummoningSick(card) {
+    const raw = card?.raw ?? {};
+    const state = { ...(raw.state ?? {}), ...(card?.state ?? {}) };
+    if (!(card?.summoningSick ?? state.summoningSick ?? raw.summoningSick)) return false;
+    const type = String(raw.typeLine ?? card?.typeLine ?? '');
+    // Only a creature cares (a host may send a token with no type line).
+    if (type && !/\bCreature\b/iu.test(type)) return false;
+    const keywords = card?.keywords ?? raw.keywords;
+    return !(Array.isArray(keywords) && keywords.includes('haste'));
+}
+
 function stackController(item) {
     return item?.controllerId ?? item?.controllerKey ?? item?.raw?.controllerKey ?? item?.raw?.controller ?? null;
 }

@@ -118,6 +118,8 @@ export interface PixiLabels {
     stackEmpty: string;
     stopPassStack: string;
     stopPassTurn: string;
+    /** A creature's summoning sickness, on its mark and in the preview (en: "Summoning sick: can't attack or tap this turn"). */
+    summoningSick: string;
     turn: string;
     turnShort: string;
     /** Spectator view: the active player's tag ("TO PLAY"). */
@@ -481,6 +483,8 @@ export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined
 export function pixiSeatCounters(player: Record<string, unknown> | null | undefined): Array<{ id: string; label: string; count: number }>;
 export const PIXI_SEAT_MAX_COUNTERS: number;
 /** The seat that controls a stack object (its `controllerId`, `controllerKey` or `raw.controller`), or null: never guessed. */
+/** A creature the host marks summoning sick, without haste among its effective keywords. */
+export function pixiSummoningSick(card: Record<string, unknown> | null | undefined): boolean;
 export function pixiStackController(item: Record<string, unknown> | null | undefined, players?: Array<Record<string, unknown>>): { id: string; index: number; player: Record<string, unknown> } | null;
 export function pixiSandboxCardMenu(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxItem[];
 /** Where a floating menu opens: at `anchor`, flipped above or left when the page lacks room, inside the page. */
