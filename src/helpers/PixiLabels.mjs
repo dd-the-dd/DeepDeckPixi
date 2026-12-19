@@ -143,6 +143,8 @@ export const defaultPixiLabels = Object.freeze({
     graveyardShort: 'Cim.',
     handShort: 'Main',
     handOf: 'Main de',
+    // A label and its value, as in "Priorité : Mathilde" (en: "{label}: {value}").
+    labelValue: '{label} : {value}',
     inHand: 'en main',
     libraryShort: 'Biblio',
     // A sandbox library's menu: its own entries (Draw), then the viewer.

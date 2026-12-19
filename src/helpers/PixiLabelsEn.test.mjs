@@ -42,6 +42,7 @@ describe('English table text', () => {
         // A name never takes "'s": templates say "the wins for {deck}".
         expect(texts(pixiLabelsEn).filter(text => /\}['’]s\b/u.test(text))).toEqual([]);
         expect(pixiLabelsEn.exitToMenu).toBe('Back to menu');
+        expect(pixiLabelsEn.labelValue, 'no space before an English colon').toBe('{label}: {value}');
         expect(pixiLabelsEn.stackControlledBy).toBe('Controlled by {name}');
         expect(pixiLabelsEn.summoningSick).toBe("Summoning sick: can't attack or tap this turn");
     });

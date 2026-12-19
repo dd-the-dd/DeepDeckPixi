@@ -83,6 +83,8 @@ export interface PixiLabels {
     clearAttackers: string;
     counters: string;
     exitToMenu: string;
+    /** A label and its value, `{label}` and `{value}` (en: "{label}: {value}"). */
+    labelValue: string;
     liveHint: string;
     /** Tag of a linked-exile card in the zone viewer (en: "Linked exile"). */
     linkedExile: string;

@@ -73,6 +73,7 @@ export const pixiLabelsEn = Object.freeze({
     goToCombat: 'Go to combat',
     graveyardShort: 'GY',
     handOf: 'Hand of',
+    labelValue: '{label}: {value}',
     handShort: 'Hand',
     hideControls: 'Hide controls',
     inHand: 'in hand',

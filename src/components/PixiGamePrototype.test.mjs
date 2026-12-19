@@ -650,11 +650,13 @@ describe('Pixi table status', () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene, labels: { priorityHolder: 'Priority' } } });
         await wrapper.vm.$nextTick();
         const panel = wrapper.get('.pixi-stack-panel.pixi-side-panel');
-        expect(panel.text()).toContain('Priority : Rival');
+        expect(panel.text(), 'French spacing by default').toContain('Priority : Rival');
         expect(panel.text()).not.toContain('Avatar Aang');
         expect(panel.get('.pixi-stack-empty').text()).toBe('La pile est vide.');
         expect(panel.get('.pixi-game-log li').text()).toBe('T17 Pilot casts Brainstorm.');
         expect(panel.find('.pixi-decision-host').exists()).toBe(false);
+        await wrapper.setProps({ labels: { priorityHolder: 'Priority', labelValue: '{label}: {value}' } });
+        expect(wrapper.get('.pixi-stack-panel.pixi-side-panel').text(), 'the host\'s separator').toContain('Priority: Rival');
         const host = wrapper.get('.pixi-actions .pixi-decision-host').element;
         expect(wrapper.emitted('decision-host-ready').at(-1)).toEqual([host]);
         // Host choices come before the action buttons, next to Pass turn.
