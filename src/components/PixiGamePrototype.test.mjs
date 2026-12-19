@@ -3,6 +3,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test, vi } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
 import prototypeSource from './PixiGamePrototype.vue?raw';
+import { pixiSeatColors } from '../helpers/PixiTableModes.mjs';
 
 function liveScene(controls = {}) {
     return {
@@ -403,6 +404,39 @@ describe('Pixi game controls', () => {
         expect(wrapper.find('.pixi-stack-showcase').exists()).toBe(false);
         await wrapper.setProps({ scene: { ...scene, viewMode: 'spectator' } });
         expect(wrapper.find('.pixi-stack-showcase').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('marks each stack object with its controller: the seat colour, and its name beside it and on hover.', () => {
+        const seat = (id, name, extra = {}) => ({ id, name, life: 20, hand: [], zones: [], battlefield: [], ...extra });
+        const item = (id, controllerId, type = 'INSTANT') => ({ detail: `${id} text`, id, imageUrl: `/${id}.jpg`, name: id, type, controllerId });
+        const scene = {
+            ...liveScene(),
+            players: [seat('p2', 'Rival', { avatarUrl: 'https://img/rival.jpg' }), seat('p1', 'Me', { local: true })],
+            // A spell, then the opponent's trigger, then an object the host gave no controller.
+            stack: [item('Ponder', 'p1'), { ...item('Bowmasters', null, 'TRIGGER'), raw: { controllerKey: 'p2' } }, { ...item('Mystery', null), controllerId: undefined }],
+        };
+        const wrapper = mount(PixiGamePrototype, { props: { scene, labels: { stackControlledBy: 'Controlled by {name}' } } });
+        const entries = wrapper.findAll('.pixi-drawer .pixi-stack-item');
+        expect(entries.map(entry => entry.attributes('data-controller') ?? null)).toEqual([null, 'p2', 'p1']);
+        expect(entries[1].get('.pixi-stack-owner').text()).toBe('Rival');
+        expect(entries[1].attributes('title')).toBe('Controlled by Rival');
+        // The seat colour the story rail and the spectator seats already wear.
+        const colors = pixiSeatColors(scene.players);
+        expect(entries[1].attributes('style')).toContain(`--stack-controller: ${colors.get('p2').color}`);
+        expect(entries[2].attributes('style')).toContain(`--stack-controller: ${colors.get('p1').color}`);
+        expect(colors.get('p1').color).not.toBe(colors.get('p2').color);
+        // The seat's portrait beside the name, when it has one.
+        expect(entries[1].get('.pixi-stack-owner i').attributes('style')).toContain('rival.jpg');
+        expect(entries[2].get('.pixi-stack-owner i').attributes('style') ?? '').not.toContain('url(');
+        expect(entries[0].find('.pixi-stack-owner').exists(), 'never guessed').toBe(false);
+        expect(entries[0].classes()).not.toContain('controlled');
+        // On the table: the top card and the smaller ones carry it too.
+        const top = wrapper.get('.pixi-stack-showcase-top');
+        expect(top.attributes('data-controller')).toBeUndefined();
+        const below = wrapper.findAll('.pixi-stack-showcase-below button');
+        expect(below.map(button => button.attributes('data-controller'))).toEqual(['p2', 'p1']);
+        expect(below[0].attributes('title')).toBe('Bowmasters · Controlled by Rival');
         wrapper.unmount();
     });
 

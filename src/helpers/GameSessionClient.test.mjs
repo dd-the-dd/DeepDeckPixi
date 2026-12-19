@@ -9,6 +9,7 @@ import {
     gameSessionRequestFromLocalDecks,
     projectGameSessionView,
 } from './GameSessionClient.mjs';
+import { pixiStackController } from './PixiTableModes.mjs';
 
 test('groups one declaration whose targets the Oracle Engine mirrors into decisions', () => {
     // Shape sent by the Oracle Engine for Thespian's Stage: one exact action per
@@ -3002,5 +3003,47 @@ describe('GameSessionClient', () => {
                 zone: 'library',
             }],
         }]);
+    });
+});
+
+describe('stack controllers', () => {
+    test('each stack object keeps the engine\'s controller, and the table finds its seat from it', () => {
+        const base = sessionView();
+        const me = base.state.players[0];
+        const opponent = { ...me, hand: [], id: 'player-2', name: 'Rival' };
+        const opt = me.hand[0];
+        const bowmasters = {
+            controller: 'player-2',
+            definition: { id: 'bowmasters', name: 'Orcish Bowmasters', rules: [], typeLine: 'Creature — Orc Archer' },
+            instanceId: 'player-2:card:1',
+            owner: 'player-2',
+        };
+        const projected = projectGameSessionView(sessionView({
+            state: {
+                ...base.state,
+                players: [me, opponent],
+                stack: [
+                    { card: opt, controller: 'player-1', id: 'stack:spell:1' },
+                    { abilityKind: 'triggeredAbility', card: bowmasters, controller: 'player-2', id: 'stack:trigger:2' },
+                    { abilityKind: 'activatedAbility', card: bowmasters, controller: 'player-2', id: 'stack:ability:3' },
+                    // A spell its owner no longer controls: the engine's controller wins.
+                    { card: { ...opt, instanceId: 'player-1:card:9' }, controller: 'player-2', id: 'stack:spell:4' },
+                ],
+            },
+        }));
+        expect(projected.stack.map(item => [item.id, item.type, item.controllerKey])).toEqual([
+            ['stack:spell:1', 'spell', 'player-1'],
+            ['stack:trigger:2', 'triggeredAbility', 'player-2'],
+            ['stack:ability:3', 'activatedAbility', 'player-2'],
+            ['stack:spell:4', 'spell', 'player-2'],
+        ]);
+        // The hosts' scenes: seats by the engine's player key, each item with its raw object.
+        const seats = projected.players.map(player => ({ id: player.key, name: player.name }));
+        const seated = projected.stack.map(item => pixiStackController({ id: item.id, raw: item }, seats));
+        expect(seated.map(owner => [owner.id, owner.index, owner.player.name])).toEqual([
+            ['player-1', 0, 'You'], ['player-2', 1, 'Rival'], ['player-2', 1, 'Rival'], ['player-2', 1, 'Rival'],
+        ]);
+        expect(pixiStackController({ id: 'x', raw: { id: 'x' } }, seats), 'no controller, no guess').toBeNull();
+        expect(pixiStackController({ controllerId: 'player-9' }, seats), 'no such seat').toBeNull();
     });
 });

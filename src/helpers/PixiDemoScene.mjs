@@ -252,7 +252,11 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
             imageUrl: drc.imageUrl,
             name: 'Dragon’s Rage Channeler',
             type: 'TRIGGER',
-        }],
+        }, (() => {
+            // The opponent's answer on top: the stack shows whose object each one is.
+            const bolt = card('bolt');
+            return { card: bolt, controllerId: 'mathilde', detail: '3 blessures à Dragon’s Rage Channeler', id: 'stack-2', imageUrl: bolt.imageUrl, name: 'Lightning Bolt', type: 'INSTANT' };
+        })()],
         status: 'Déclarer les attaquants — 2 attaquants choisis',
         turn: { number: 5, playerName: spectator ? 'Alpha' : 'Toi' },
     };

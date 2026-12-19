@@ -113,6 +113,8 @@ export interface PixiLabels {
     prototypeHint: string;
     replayHint: string;
     stack: string;
+    /** A stack object's controller, `{name}` the seat's name (en: "Controlled by {name}"). */
+    stackControlledBy: string;
     stackEmpty: string;
     stopPassStack: string;
     stopPassTurn: string;
@@ -478,6 +480,8 @@ export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined
 /** A seat's counters (`player.counters`), shown as chips beside its zones: storm, say. */
 export function pixiSeatCounters(player: Record<string, unknown> | null | undefined): Array<{ id: string; label: string; count: number }>;
 export const PIXI_SEAT_MAX_COUNTERS: number;
+/** The seat that controls a stack object (its `controllerId`, `controllerKey` or `raw.controller`), or null: never guessed. */
+export function pixiStackController(item: Record<string, unknown> | null | undefined, players?: Array<Record<string, unknown>>): { id: string; index: number; player: Record<string, unknown> } | null;
 export function pixiSandboxCardMenu(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxItem[];
 /** Where a floating menu opens: at `anchor`, flipped above or left when the page lacks room, inside the page. */
 export function pixiFloatingMenuPlacement(

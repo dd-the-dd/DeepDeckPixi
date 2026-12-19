@@ -111,6 +111,17 @@ keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 commands in the dock, its offers, its pick, the seat's menu and the cards' menus.
 `npm run demo`, then `/?sandbox=1`, plays a sample deck.
 
+## Who controls the stack
+
+Each stack object (a spell, an ability or a trigger) shows its controller: a
+ring of the seat's colour around its card on the table, a band of that colour
+on its entry in the stack drawer with a dot and the seat's name, and "Controlled
+by …" on hover. The controller is the engine's, never guessed: the scene's stack
+item carries it as `controllerId`, `controllerKey` or `raw.controller` (the
+projection of a game session keeps the engine's `controller` as
+`controllerKey`), matched to a seat's `id` (`pixiStackController`). An object
+without one shows no mark.
+
 ## Visual preferences
 
 The settings menu (⚙, bottom right: among a live seat's buttons, in the dock
