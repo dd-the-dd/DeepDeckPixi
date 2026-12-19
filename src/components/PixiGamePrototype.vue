@@ -230,7 +230,7 @@
                 @mouseenter="showPreview(card)"
                 @mouseleave="previewCard = null"
               >
-                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
                 <b>{{ index + 1 }}</b>
               </figure>
             </div>
@@ -275,7 +275,7 @@
           @mouseenter="showPreview(card)"
           @mouseleave="previewCard = null"
         >
-          <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+          <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
           <b>{{ index + 1 }}</b>
         </figure>
       </div>
@@ -567,6 +567,7 @@
               class="pixi-stack-art"
               :src="domImageUrl(item.imageUrl || magicCardBackUrl)"
               :alt="item.name"
+              @error="retryImageOnce"
             >
             <span class="pixi-stack-text">
               <strong>{{ item.name }}</strong>
@@ -609,7 +610,7 @@
                 @mouseenter="row.entry.imageUrl && showPreview(row.entry)"
                 @mouseleave="previewCard = null"
               >
-                <img v-if="row.entry.imageUrl" class="pixi-story-thumb" :src="domImageUrl(row.entry.imageUrl)" :alt="row.entry.cardName">
+                <img v-if="row.entry.imageUrl" class="pixi-story-thumb" :src="domImageUrl(row.entry.imageUrl)" :alt="row.entry.cardName" @error="retryImageOnce">
                 <span v-else class="pixi-story-thumb pixi-story-thumb-empty" aria-hidden="true" />
                 <span class="pixi-story-text">
                   <strong>{{ row.entry.text }}</strong>
@@ -715,9 +716,10 @@
       }"
       alt=""
       aria-hidden="true"
+      @error="retryImageOnce"
     >
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
-      <img :src="domImageUrl(previewCard.imageUrl)" alt="">
+      <img :src="domImageUrl(previewCard.imageUrl)" alt="" @error="retryImageOnce">
       <p v-if="previewCard.note" class="pixi-card-preview-note">
         <span aria-hidden="true">Zz</span>{{ previewCard.note }}
       </p>
@@ -1023,7 +1025,7 @@
             >
               <span class="pixi-sbi-label">{{ row[0] === 'out' ? labels.captions.sideboardOut : labels.captions.sideboardIn }}</span>
               <figure v-for="card in row[1]" :key="card.name" class="pixi-sbi-card">
-                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+                <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
                 <figcaption>{{ row[0] === 'out' ? '−' : '+' }}{{ card.count }} {{ card.name }}</figcaption>
               </figure>
             </div>
@@ -1046,6 +1048,7 @@
         }"
         alt=""
         aria-hidden="true"
+        @error="retryImageOnce"
       >
       <span
         v-for="impact in snapImpacts"
@@ -1188,7 +1191,7 @@
             @mouseenter="emitCardHover(card)"
             @mouseleave="leaveCardHover"
           >
-            <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name">
+            <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
             <span>{{ card.name }}</span>
             <small v-if="card.linkedTo">{{ labels.linkedExile }}</small>
           </button>
@@ -1900,6 +1903,18 @@ function pixiImageUrl(url) {
 function domImageUrl(url) {
     return url ? pixiImageUrl(url) : '';
 }
+// A DOM card image that fails (a cold host cache timing out, a dropped
+// request) asks once more after a short pause instead of staying broken.
+function retryImageOnce(event) {
+    const image = event?.target;
+    if (!image || image.dataset.retried) return;
+    image.dataset.retried = '1';
+    const source = image.getAttribute('src');
+    if (!source) return;
+    window.setTimeout(() => {
+        if (!disposed && image.isConnected && image.getAttribute('src') === source) image.src = source;
+    }, imageLoadRetryDelayMs * 4);
+}
 function loadDecodedImage(url) {
     return new Promise((resolve, reject) => {
         if (disposed) {
@@ -1995,7 +2010,7 @@ function replaceSpriteTextureWhenReady(
             onError?.();
             return;
         }
-        if (!requestingApp || app !== requestingApp || sprite.destroyed) {
+        if (app !== requestingApp || sprite.destroyed) {
             return;
         }
         if (sprite.requestedImageUrl && sprite.requestedImageUrl !== url) {
@@ -2538,7 +2553,7 @@ function createCardView(model, options = {}) {
         }
     } else if (imageUrl) {
         sprite.texture = Texture.WHITE;
-        replaceSpriteTextureWhenReady(sprite, imageUrl, width, height, () => {
+        const showLoadedImage = () => {
             if (sprite.requestedImageUrl !== imageUrl) {
                 return;
             }
@@ -2549,11 +2564,24 @@ function createCardView(model, options = {}) {
                 placeholder.visible = false;
             }
             refreshImageDiagnostics();
-        }, () => {
-            if (!sprite.destroyed && sprite.requestedImageUrl === imageUrl) {
-                sprite.imageLoadState = 'failed';
-                refreshImageDiagnostics();
-            }
+        };
+        const stillWanted = () => !sprite.destroyed && sprite.requestedImageUrl === imageUrl;
+        replaceSpriteTextureWhenReady(sprite, imageUrl, width, height, showLoadedImage, () => {
+            if (!stillWanted()) return;
+            sprite.imageLoadState = 'failed';
+            refreshImageDiagnostics();
+            // Retry once on its own: a table waiting on a decision draws no new
+            // scene, so a card whose art failed during a cold start would keep
+            // its placeholder until the next action.
+            window.setTimeout(() => {
+                if (disposed || !stillWanted() || sprite.imageLoadState !== 'failed') return;
+                sprite.imageLoadState = 'loading';
+                replaceSpriteTextureWhenReady(sprite, imageUrl, width, height, showLoadedImage, () => {
+                    if (!stillWanted()) return;
+                    sprite.imageLoadState = 'failed';
+                    refreshImageDiagnostics();
+                });
+            }, imageTextureCache.retryDelayMs);
         });
     }
     if (placeholder) {

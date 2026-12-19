@@ -423,6 +423,10 @@ describe('pass 2: images, queues and clean unmounts', () => {
         expect(art().classes()).toContain('is-loaded');
         await wrapper.setProps({ imageUrl: img('ragavan') });
         expect(art().classes()).not.toContain('is-loaded');
+        // A first failure tries once more; the fallback stays up meanwhile.
+        await wrapper.find('img').trigger('error');
+        expect(wrapper.find('img').exists()).toBe(true);
+        expect(art().classes()).not.toContain('is-loaded');
         await wrapper.find('img').trigger('error');
         expect(wrapper.find('img').exists()).toBe(false);
         expect(wrapper.find('[data-test=card-fallback]').text()).toContain('Lightning Bolt');
