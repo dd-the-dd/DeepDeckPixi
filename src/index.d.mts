@@ -190,6 +190,8 @@ export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps
 };
 
 export const defaultPixiLabels: Readonly<PixiLabels>;
+/** The same text in English, for an English host: pass it as `labels`. */
+export const pixiLabelsEn: Readonly<PixiLabels>;
 export function resolvePixiLabels(overrides?: PixiLabelOverrides): PixiLabels;
 
 export interface AttackAllPlan {
