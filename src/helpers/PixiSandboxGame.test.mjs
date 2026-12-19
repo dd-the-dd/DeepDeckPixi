@@ -9,6 +9,7 @@ import {
     pixiSandboxGameZoneMenu,
     pixiSandboxGameOffers,
     pixiSandboxGameActions,
+    pixiSandboxGamePlayerMenu,
     pixiSandboxRow,
     pixiSandboxTokenChoices,
     pixiSandboxZoneOf,
@@ -411,5 +412,109 @@ describe('sandbox game', () => {
         expect(pixiSandboxGameOffers(state)[0]).toEqual({ id: `offer:${stitcher}:0`, label: 'Stitcher: Mill 60', suggested: true });
         state = play(state, { type: 'nextTurn' });
         expect(pixiSandboxGameOffers(state)).toEqual([]);
+    });
+});
+
+describe('sandbox game: progressing like a match', () => {
+    const storm = {
+        name: 'Storm',
+        cards: [
+            { name: 'Mountain', quantity: 10, typeLine: 'Basic Land — Mountain' },
+            { name: 'Volcanic Island', quantity: 4, typeLine: 'Land — Island Mountain' },
+            { name: 'Spirebluff Canal', quantity: 4, typeLine: 'Land', mana: ['{U}', '{r}', '{U}', '{X}', 3] },
+            { name: 'Ancient Tomb', quantity: 4, typeLine: 'Land', mana: ['{C}{C}'] },
+            { name: 'Ruby Medallion', quantity: 4, typeLine: 'Artifact' },
+            { name: 'Grapeshot', quantity: 4, typeLine: 'Sorcery', storm: true },
+            { name: 'Rite of Flame', quantity: 30, typeLine: 'Sorcery' },
+        ],
+    };
+    const kept = () => play(createPixiSandboxGame(storm, 3), { type: 'keep' });
+    const tutored = (state, name) => play(state, { type: 'tutor', id: findIn(state, 'library', name) });
+
+    test('what a card taps for: the host\'s options, else its basic land types', () => {
+        const state = createPixiSandboxGame(storm, 3);
+        const of = name => state.cards[Object.keys(state.cards).find(id => state.cards[id].name === name)].mana;
+        expect(of('Mountain')).toEqual(['{R}']);
+        expect(of('Volcanic Island')).toEqual(['{U}', '{R}']);
+        expect(of('Spirebluff Canal'), 'cleaned, deduplicated, only real mana').toEqual(['{U}', '{R}']);
+        expect(of('Ancient Tomb')).toEqual(['{C}{C}']);
+        expect(of('Ruby Medallion')).toEqual([]);
+    });
+
+    test('tapping a permanent that makes mana fills the pool; a new turn empties it', () => {
+        let state = kept();
+        for (const name of ['Mountain', 'Volcanic Island', 'Ancient Tomb', 'Ruby Medallion']) {
+            state = tutored(state, name);
+            state = play(state, { type: 'play', id: findIn(state, 'hand', name) });
+        }
+        const on = name => findIn(state, 'battlefield', name);
+        const menu = name => pixiSandboxGameCardMenu(state, state.cards[on(name)], 'battlefield').map(item => item.label);
+        expect(menu('Mountain')[0]).toBe('Tap for {R}');
+        expect(menu('Volcanic Island').slice(0, 3)).toEqual(['Tap for {U}', 'Tap for {R}', 'Tap']);
+        expect(menu('Ruby Medallion')[0]).toBe('Tap');
+
+        state = play(state,
+            pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: on('Mountain') }),
+            pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'mana:0', cardId: on('Volcanic Island') }),
+            { type: 'tap', id: on('Ancient Tomb') },
+            { type: 'tap', id: on('Ruby Medallion') });
+        expect(state.mana).toEqual({ R: 1, U: 1, C: 2 });
+        expect(state.log.at(-1)).toBe('Ancient Tomb: tapped for {C}{C}.');
+        expect(pixiSandboxGameScene(state).players[0].mana).toEqual([
+            { symbol: 'U', amount: 1 }, { symbol: 'R', amount: 1 }, { symbol: 'C', amount: 2 }]);
+        expect(play(state, { type: 'tapForMana', id: on('Mountain'), option: 0 }), 'a tapped land makes nothing').toBe(state);
+        // Untapping gives nothing back; tapping again makes it again.
+        state = play(state, { type: 'tap', id: on('Mountain') }, { type: 'tap', id: on('Mountain') });
+        expect(state.mana.R).toBe(2);
+
+        expect(pixiSandboxGamePlayerMenu(state).map(item => item.id)).toContain('empty-mana');
+        expect(play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'empty-mana' })).mana).toEqual({});
+        state = play(state, { type: 'nextTurn' });
+        expect(state.mana).toEqual({});
+        expect(pixiSandboxGameScene(state).players[0].mana).toEqual([]);
+        expect(pixiSandboxGamePlayerMenu(state).map(item => item.id)).not.toContain('empty-mana');
+    });
+
+    test('storm counts the spells cast this turn, never a land, from 0 each turn', () => {
+        let state = kept();
+        const stormOf = current => pixiSandboxGameScene(current).players[0].counters;
+        expect(stormOf(state)).toEqual([{ id: 'storm', label: 'Storm', count: 0 }]);
+        state = tutored(tutored(tutored(state, 'Rite of Flame'), 'Ruby Medallion'), 'Mountain');
+        state = play(state,
+            { type: 'play', id: findIn(state, 'hand', 'Mountain') },
+            { type: 'play', id: findIn(state, 'hand', 'Ruby Medallion') },
+            { type: 'play', id: findIn(state, 'hand', 'Rite of Flame') });
+        expect(stormOf(state)[0].count).toBe(2);
+        state = play(state, { type: 'nextTurn' });
+        expect(stormOf(state)[0].count).toBe(0);
+        state = tutored(state, 'Grapeshot');
+        state = play(state, { type: 'play', id: findIn(state, 'hand', 'Grapeshot') });
+        expect(stormOf(state)[0].count).toBe(1);
+        state = play(state, { type: 'restart', seed: 4 });
+        expect(stormOf(state)[0].count, 'a restart starts over').toBe(0);
+        expect(pixiSandboxGameScene(createPixiSandboxGame(deck, 1)).players[0].counters, 'no storm card, no counter').toEqual([]);
+    });
+
+    test('the primary command: Resolve while a spell waits, Pass turn otherwise; the library menu draws first', () => {
+        let state = kept();
+        const primary = current => pixiSandboxGameActions(current).find(action => action.primary);
+        expect(primary(state)).toMatchObject({ id: 'next-turn', label: 'Pass turn' });
+        const hand = state.zones.hand.length;
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'next-turn' }));
+        expect([state.turn, state.zones.hand.length]).toEqual([2, hand + 1]);
+
+        state = tutored(state, 'Grapeshot');
+        state = play(state, { type: 'play', id: findIn(state, 'hand', 'Grapeshot') });
+        expect(primary(state)).toMatchObject({ id: 'resolve', label: 'Resolve' });
+        expect(pixiSandboxGameActions(state).filter(action => action.id === 'next-turn' && !action.primary)).toHaveLength(1);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: primary(state).id }));
+        expect(state.zones.stack).toEqual([]);
+        expect(findIn(state, 'graveyard', 'Grapeshot')).toBeTruthy();
+        expect(primary(state).id).toBe('next-turn');
+
+        const bar = pixiSandboxBar(pixiSandboxGameScene(state));
+        expect(bar.zoneMenus.library.map(item => [item.id, item.label])).toEqual([['draw', 'Draw']]);
+        const empty = { ...state, zones: { ...state.zones, library: [] } };
+        expect(pixiSandboxBar(pixiSandboxGameScene(empty)).zoneMenus.library).toEqual([]);
     });
 });

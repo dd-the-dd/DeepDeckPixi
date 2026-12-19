@@ -92,6 +92,8 @@ export interface PixiLabels {
     logEmpty: string;
     localBattlefield: string;
     manaPool: string;
+    /** A sandbox library's last menu entry, which opens its viewer (en: "Show cards"). */
+    showCards: string;
     /** A percentage, `{value}` the number: French '{value} %', English '{value}%'. */
     percent: string;
     /** Accessible name of the best-of-N pips; read as "<label> : 1/2". */
@@ -460,6 +462,8 @@ export interface PixiSandboxBar {
     offers: Array<PixiSandboxItem & { suggested?: boolean }>;
     /** The local seat's own menu (a click on its portrait): each entry emits `sandbox-action`. */
     playerMenu: PixiSandboxItem[];
+    /** A zone's own menu, on a click on its chip, before the table's "Show cards" (the library's Draw); each emits `sandbox-action`. */
+    zoneMenus: { library: PixiSandboxItem[] };
     /**
      * The card a running ability waits for: a click on one of `pickable` in `zone` emits
      * `sandbox-pick` `{ cardId, to }` (`to` among `destinations` when there are some);
@@ -471,6 +475,9 @@ export interface PixiSandboxBar {
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
 export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
 export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined): PixiSandboxBar | null;
+/** A seat's counters (`player.counters`), shown as chips beside its zones: storm, say. */
+export function pixiSeatCounters(player: Record<string, unknown> | null | undefined): Array<{ id: string; label: string; count: number }>;
+export const PIXI_SEAT_MAX_COUNTERS: number;
 export function pixiSandboxCardMenu(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxItem[];
 /** Where a floating menu opens: at `anchor`, flipped above or left when the page lacks room, inside the page. */
 export function pixiFloatingMenuPlacement(
@@ -501,6 +508,10 @@ export interface PixiSandboxDeckCard {
     toughness?: string | null;
     /** What the card does, projected by the host from the engine's rule IR: its abilities, run in one click. */
     abilities?: PixiSandboxAbility[];
+    /** What tapping it adds, one option each (`["{G}"]`, `["{C}{C}"]`); a land without it taps for its basic land types. */
+    mana?: string[];
+    /** It has storm: the seat then counts the spells cast this turn. */
+    storm?: boolean;
     /** Version 1: one operation per entry, read as one-step abilities. */
     effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
 }
@@ -600,6 +611,8 @@ export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: strin
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
 export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
 export function pixiSandboxIsSpell(typeLine: string): boolean;
+/** What a deck card taps for: its `mana` options, else its basic land types' colours. */
+export function pixiSandboxManaOptions(card: Record<string, unknown> | null | undefined): string[];
 
 /**
  * The table in sandbox mode, ready to use: a one-player playtest with no engine

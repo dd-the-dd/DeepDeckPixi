@@ -14,7 +14,9 @@ import {
  * battlefield, the stack, the graveyard, exile, the command zone and the
  * sideboard, one card or a whole zone at a time (mill, exile the top, look,
  * shuffle a pile back in). It taps and untaps, counts counters, takes extra
- * turns and creates the deck's tokens.
+ * turns and creates the deck's tokens. Tapping a permanent that makes mana
+ * fills the mana pool, and a deck with storm counts the spells cast this turn;
+ * both start over each turn.
  *
  * Everything here is pure: `createPixiSandboxGame` deals, `pixiSandboxGameReduce`
  * applies an action, `pixiSandboxGameScene` draws the state as a sandbox scene
@@ -38,11 +40,10 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     keep: 'Keep {count}',
     putOnBottom: 'Put {count} on the bottom',
     mulligan: 'Mulligan',
-    nextTurn: 'Next turn',
+    nextTurn: 'Pass turn',
     extraTurn: 'Extra turn',
     draw: 'Draw',
     untapAll: 'Untap all',
-    resolveTop: 'Resolve top',
     shuffle: 'Shuffle',
     tokens: 'Tokens',
     lifeDown: 'Life −1',
@@ -53,6 +54,9 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     bottom: 'Put on the bottom',
     resolve: 'Resolve',
     tap: 'Tap',
+    tapForMana: 'Tap for {mana}',
+    emptyMana: 'Empty the mana pool',
+    storm: 'Storm',
     untap: 'Untap',
     addPlusOne: 'Add a +1/+1 counter',
     removePlusOne: 'Remove a +1/+1 counter',
@@ -96,6 +100,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logToken: 'Created a token: {name}.',
     logTokenCopy: 'Created a token copy of {name}.',
     logTutor: 'Searched the library for {name}, then shuffled.',
+    logMana: '{name}: tapped for {mana}.',
     effectDraw: 'Draw {count}',
     effectMill: 'Mill {count}',
     effectExileTop: 'Exile the top {count}',
@@ -147,6 +152,11 @@ const LIBRARY_OPERATIONS = [
 const PILE_TARGETS = ['hand', 'graveyard', 'exile', 'libraryBottom', 'libraryShuffle'];
 
 // The abilities a card offers where it stands, and the arrival that offers them in one click.
+/** What a permanent taps for: one to eight symbols of one kind of mana each. */
+const MANA_OPTION = /^(?:\{[WUBRGC]\}){1,8}$/u;
+const MANA_ORDER = ['W', 'U', 'B', 'R', 'G', 'C'];
+const MAX_MANA_OPTIONS = 6;
+const BASIC_MANA = [['Plains', '{W}'], ['Island', '{U}'], ['Swamp', '{B}'], ['Mountain', '{R}'], ['Forest', '{G}']];
 const ABILITIES_BY_ZONE = { stack: ['resolve'], battlefield: ['enters', 'activated'] };
 const OFFERED_ON = { stack: 'resolve', battlefield: 'enters' };
 const MAX_OFFERS = 4;
@@ -209,6 +219,20 @@ export function pixiSandboxRow(card) {
     return 'other';
 }
 
+/**
+ * What a card taps for: the host's `mana` options (`["{G}"]`, `["{C}{C}"]`, one per
+ * colour of a choice), else a land's basic land types, which tap for their colour.
+ */
+export function pixiSandboxManaOptions(card) {
+    const given = (Array.isArray(card?.mana) ? card.mana : [])
+        .map(option => (typeof option === 'string' ? option.trim().toUpperCase() : ''))
+        .filter(option => MANA_OPTION.test(option));
+    if (given.length) return [...new Set(given)].slice(0, MAX_MANA_OPTIONS);
+    const front = frontFace(card?.typeLine);
+    if (!/\bLand\b/u.test(front)) return [];
+    return BASIC_MANA.filter(([type]) => new RegExp(`\\b${type}\\b`, 'u').test(front)).map(([, symbol]) => symbol);
+}
+
 function stat(value) {
     return typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 8) : null;
 }
@@ -227,6 +251,8 @@ function sourceCard(card) {
         power: stat(card.power),
         toughness: stat(card.toughness),
         abilities: pixiSandboxAbilities(card),
+        mana: pixiSandboxManaOptions(card),
+        storm: card.storm === true,
     };
 }
 
@@ -272,7 +298,16 @@ function newCard(id, source, origin, token = false) {
         token,
         origin,
         abilities: source.abilities ?? [],
+        mana: source.mana ?? [],
+        storm: source.storm === true,
     };
+}
+
+/** The pool after adding `symbols` ("{U}{R}"). */
+function addMana(pool, symbols) {
+    const next = { ...pool };
+    for (const [, symbol] of String(symbols).matchAll(/\{([WUBRGC])\}/gu)) next[symbol] = (next[symbol] ?? 0) + 1;
+    return next;
 }
 
 function log(state, line) {
@@ -324,6 +359,9 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
         nextToken: 1,
         offers: [],
         pending: null,
+        mana: {},
+        spellsThisTurn: 0,
+        storm: cards.some(card => card.storm),
         log: [],
     };
     const drawn = Math.min(PIXI_SANDBOX_OPENING_HAND, library.length);
@@ -386,7 +424,8 @@ function takeTurn(state, labels, line) {
     const untapped = untapAll(resolved);
     const turn = state.turn + 1;
     const drawn = untapped.zones.library.length ? drawCards(untapped, 1) : untapped;
-    return log({ ...drawn, turn }, untapped.zones.library.length ? fill(line, { turn }) : labels.logEmpty);
+    // A new turn empties the mana pool and starts storm over.
+    return log({ ...drawn, turn, mana: {}, spellsThisTurn: 0 }, untapped.zones.library.length ? fill(line, { turn }) : labels.logEmpty);
 }
 
 function moveCard(state, id, to, labels, quiet = false) {
@@ -552,7 +591,9 @@ function reduceAction(state, action, labels) {
             life: PIXI_SANDBOX_STARTING_LIFE,
             nextToken: 1,
             offers: [],
-        pending: null,
+            pending: null,
+            mana: {},
+            spellsThisTurn: 0,
             log: [],
         };
         return log(drawCards(fresh, PIXI_SANDBOX_OPENING_HAND), labels.logRestart);
@@ -584,10 +625,22 @@ function reduceAction(state, action, labels) {
         return log({ ...state, kept: true, turn: 1 }, fill(labels.logKeep, { count: state.zones.hand.length }));
     case 'move':
         return moveCard(state, action.id, action.to, labels);
-    case 'tap':
-        return pixiSandboxZoneOf(state, action.id) === 'battlefield'
-            ? updateCard(state, action.id, card => ({ ...card, tapped: !card.tapped }))
-            : state;
+    case 'tap': {
+        if (pixiSandboxZoneOf(state, action.id) !== 'battlefield') return state;
+        const card = state.cards[action.id];
+        // Tapping a permanent that makes one kind of mana makes it.
+        if (!card.tapped && card.mana?.length === 1) return reduceAction(state, { type: 'tapForMana', id: action.id, option: 0 }, labels);
+        return updateCard(state, action.id, current => ({ ...current, tapped: !current.tapped }));
+    }
+    case 'tapForMana': {
+        const card = state.cards[action.id];
+        const symbols = card?.mana?.[action.option];
+        if (!symbols || card.tapped || pixiSandboxZoneOf(state, action.id) !== 'battlefield') return state;
+        const tapped = updateCard(state, action.id, current => ({ ...current, tapped: true }));
+        return log({ ...tapped, mana: addMana(state.mana, symbols) }, fill(labels.logMana, { name: card.name, mana: symbols }));
+    }
+    case 'emptyMana':
+        return Object.keys(state.mana).length ? { ...state, mana: {} } : state;
     case 'untapAll':
         return untapAll(state);
     case 'nextTurn':
@@ -607,10 +660,12 @@ function reduceAction(state, action, labels) {
         const card = state.cards[action.id];
         const from = pixiSandboxZoneOf(state, action.id);
         if (!card || !from || !PLAYABLE_FROM.has(from)) return state;
+        // Every card but a land is cast: one more spell for storm.
+        const cast = /\bLand\b/u.test(frontFace(card.typeLine)) ? state : { ...state, spellsThisTurn: state.spellsThisTurn + 1 };
         if (pixiSandboxIsSpell(card.typeLine)) {
-            return log(moveCard(state, action.id, 'stack', labels, true), fill(labels.logCast, { name: card.name }));
+            return log(moveCard(cast, action.id, 'stack', labels, true), fill(labels.logCast, { name: card.name }));
         }
-        return log(moveCard(state, action.id, 'battlefield', labels, true), fill(labels.logPlay, { name: card.name }));
+        return log(moveCard(cast, action.id, 'battlefield', labels, true), fill(labels.logPlay, { name: card.name }));
     }
     case 'resolve': {
         const id = action.id ?? state.zones.stack.at(-1);
@@ -706,8 +761,12 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
     else if (PLAYABLE_FROM.has(zone)) items.push({ id: 'play', label: labels.play, primary: true, shortcut: 'P' });
     if (zone === 'stack') items.push({ id: 'resolve', label: labels.resolve, primary: true });
     if (zone === 'battlefield') {
+        const mana = card.tapped ? [] : card.mana ?? [];
+        // One entry per kind of mana it makes; with one, Tap (T, a double-click) makes it.
+        if (mana.length > 1) mana.forEach((symbols, index) => items.push({ id: `mana:${index}`, label: fill(labels.tapForMana, { mana: symbols }), primary: true }));
+        const tapLabel = card.tapped ? labels.untap : mana.length === 1 ? fill(labels.tapForMana, { mana: mana[0] }) : labels.tap;
         items.push(
-            { id: 'tap', label: card.tapped ? labels.untap : labels.tap, primary: true, shortcut: 'T' },
+            { id: 'tap', label: tapLabel, primary: true, shortcut: 'T' },
             { id: 'plus-one:add', label: labels.addPlusOne },
             { id: 'plus-one:remove', label: labels.removePlusOne, disabled: card.plusOne <= 0 },
             { id: 'counter:add', label: labels.addCounter },
@@ -747,11 +806,17 @@ export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandbox
     }));
 }
 
-/** The table's action bar: the opening hand first, then the turn's actions. */
+/**
+ * The table's commands: the opening hand first, then the turn's. The primary one
+ * sits where a match's pass button does: Resolve while the stack holds a spell,
+ * Pass turn otherwise.
+ */
 export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLabels) {
+    const stacked = state.zones.stack.length > 0;
     const actions = state.kept
         ? [
-            { id: 'next-turn', label: labels.nextTurn, primary: true, shortcut: 'N' },
+            ...(stacked ? [{ id: 'resolve', label: labels.resolve, primary: true, shortcut: 'O' }] : []),
+            { id: 'next-turn', label: labels.nextTurn, primary: !stacked, shortcut: 'N' },
             { id: 'extra-turn', label: labels.extraTurn, shortcut: 'X' },
             { id: 'draw', label: labels.draw, shortcut: 'D' },
             { id: 'untap-all', label: labels.untapAll, shortcut: 'U' },
@@ -767,7 +832,6 @@ export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLab
             },
             { id: 'mulligan', label: labels.mulligan, disabled: state.mulligans >= PIXI_SANDBOX_OPENING_HAND },
         ];
-    if (state.zones.stack.length) actions.push({ id: 'resolve', label: labels.resolveTop, shortcut: 'O' });
     actions.push({ id: 'restart', label: labels.restart, shortcut: 'R' });
     return actions;
 }
@@ -793,11 +857,12 @@ export function pixiSandboxGameOffers(state, labels = defaultPixiSandboxGameLabe
     ];
 }
 
-/** The player's own menu (a click on the seat's portrait): life and the deck's tokens. */
+/** The player's own menu (a click on the seat's portrait): life, the mana pool and the deck's tokens. */
 export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGameLabels) {
     return [
         { id: 'life:-1', label: labels.lifeDown },
         { id: 'life:+1', label: labels.lifeUp },
+        ...(Object.keys(state.mana ?? {}).length ? [{ id: 'empty-mana', label: labels.emptyMana }] : []),
         ...state.tokenChoices.map((choice, index) => {
             const stats = choice.power != null && choice.toughness != null ? ` ${choice.power}/${choice.toughness}` : '';
             return { id: `token:${index}`, label: fill(labels.effectToken, { name: `${choice.name}${stats}` }) };
@@ -889,7 +954,9 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             id: 'sandbox',
             life: state.life,
             local: true,
-            mana: [],
+            mana: MANA_ORDER.filter(symbol => state.mana?.[symbol] > 0).map(symbol => ({ symbol, amount: state.mana[symbol] })),
+            // A deck with storm counts the spells cast this turn.
+            counters: state.storm ? [{ id: 'storm', label: labels.storm, count: state.spellsThisTurn ?? 0 }] : [],
             name: state.name,
             priority: false,
             targetable: false,
@@ -907,6 +974,8 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             offers: pixiSandboxGameOffers(state, labels),
             playerMenu: pixiSandboxGamePlayerMenu(state, labels),
             pick: pick ? { ...pick, matches: undefined, pickable: state.zones[pick.zone].filter(pick.matches) } : null,
+            // A click on the library: Draw first; the table adds its viewer after.
+            zoneMenus: { library: state.zones.library.length ? [{ id: 'draw', label: labels.draw, shortcut: 'D' }] : [] },
             notice: labels.notice,
         },
         stack: ids('stack').map(id => {
@@ -937,6 +1006,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             'extra-turn': () => ({ type: 'extraTurn' }),
             draw: () => ({ type: 'draw' }),
             'untap-all': () => ({ type: 'untapAll' }),
+            'empty-mana': () => ({ type: 'emptyMana' }),
             resolve: () => ({ type: 'resolve' }),
             shuffle: () => ({ type: 'shuffle' }),
             life: () => ({ type: 'life', delta: argument === '-1' ? -1 : 1 }),
@@ -991,6 +1061,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
     case 'play': return { type: 'play', id };
     case 'resolve': return { type: 'resolve', id };
     case 'tap': return { type: 'tap', id };
+    case 'mana': return { type: 'tapForMana', id, option: Number(argument) };
     case 'plus-one': return { type: 'counter', id, kind: 'plusOne', delta: argument === 'remove' ? -1 : 1 };
     case 'counter': return { type: 'counter', id, kind: 'counters', delta: argument === 'remove' ? -1 : 1 };
     case 'copy-token': return { type: 'copyToken', id };

@@ -145,6 +145,8 @@ export const defaultPixiLabels = Object.freeze({
     handOf: 'Main de',
     inHand: 'en main',
     libraryShort: 'Biblio',
+    // A sandbox library's menu: its own entries (Draw), then the viewer.
+    showCards: 'Voir les cartes',
     // A card exiled by a permanent ("until … leaves"): its tag in the zone
     // viewer, and the short name on the pile badge.
     linkedExile: 'Exil lié',

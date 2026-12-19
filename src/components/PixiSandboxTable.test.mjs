@@ -33,7 +33,7 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.vm.state.toBottom).toBe(0);
         await primary().trigger('click');
         expect(wrapper.vm.state.kept).toBe(true);
-        expect(primary().text()).toBe('Next turn');
+        expect(primary().text()).toBe('Pass turn');
 
         const card = wrapper.vm.state.zones.hand[0];
         game.vm.$emit('sandbox-card-action', { actionId: 'move:exile', cardId: card });
@@ -128,6 +128,75 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.vm.state.pending).toBeNull();
         expect(wrapper.vm.state.log.at(-1)).toBe('Tutor: the rest is done by hand.');
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('progresses like a match: Pass turn, Draw from the library, Resolve, storm and the mana pool', async () => {
+        const storm = {
+            name: 'Ruby Storm',
+            cards: [
+                { name: 'Mountain', quantity: 20, typeLine: 'Basic Land — Mountain' },
+                { name: 'Grapeshot', quantity: 20, typeLine: 'Sorcery', storm: true },
+                { name: 'Spirebluff Canal', quantity: 20, typeLine: 'Land', mana: ['{U}', '{R}'] },
+            ],
+        };
+        const wrapper = mount(PixiSandboxTable, { props: { deck: storm, seed: 2, labels: { showCards: 'Show cards' } }, attachTo: document.body });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        const primary = () => wrapper.get('.pixi-actions .pixi-control-primary');
+        const items = () => [...document.body.querySelectorAll('.pixi-floating-menu button')];
+        const stormChip = () => wrapper.get('.pixi-seat-counter[data-counter="storm"]').text();
+        await primary().trigger('click');
+        expect(stormChip()).toBe('Storm 0');
+
+        // Pass turn, where a match's pass button sits: a card drawn, the turn number up.
+        const hand = wrapper.vm.state.zones.hand.length;
+        expect(primary().text()).toBe('Pass turn');
+        await primary().trigger('click');
+        expect([wrapper.vm.state.turn, wrapper.vm.state.zones.hand.length]).toEqual([2, hand + 1]);
+
+        // The library: Draw first, then its viewer.
+        await wrapper.get('.pixi-zone-chip[data-zone="library"]').trigger('click');
+        // Draw shows its letter, D.
+        expect(items().map(button => button.textContent.trim())).toEqual(['DrawD', 'Show cards']);
+        items()[0].click();
+        await wrapper.vm.$nextTick();
+        expect(wrapper.vm.state.zones.hand).toHaveLength(hand + 2);
+        await wrapper.get('.pixi-zone-chip[data-zone="library"]').trigger('click');
+        items()[1].click();
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
+        await wrapper.get('.pixi-zone-inspector .pixi-zone-close').trigger('click');
+
+        // A spell cast: storm counts it, and the pass button resolves it.
+        const take = name => game.vm.$emit('sandbox-card-action', {
+            actionId: 'tutor', cardId: wrapper.vm.state.zones.library.find(id => wrapper.vm.state.cards[id].name === name),
+        });
+        const inHand = name => wrapper.vm.state.zones.hand.find(id => wrapper.vm.state.cards[id].name === name);
+        take('Grapeshot');
+        game.vm.$emit('sandbox-card-action', { actionId: 'play', cardId: inHand('Grapeshot') });
+        await wrapper.vm.$nextTick();
+        expect(stormChip()).toBe('Storm 1');
+        expect(primary().text()).toBe('Resolve');
+        await primary().trigger('click');
+        expect(wrapper.vm.state.zones.stack).toEqual([]);
+        expect(primary().text()).toBe('Pass turn');
+
+        // Tapping lands fills the pool shown on the seat.
+        take('Mountain');
+        take('Spirebluff Canal');
+        const mountain = inHand('Mountain');
+        const canal = inHand('Spirebluff Canal');
+        game.vm.$emit('sandbox-card-action', { actionId: 'play', cardId: mountain });
+        game.vm.$emit('sandbox-card-action', { actionId: 'play', cardId: canal });
+        game.vm.$emit('card-double-click', { card: { id: mountain }, zone: 'battlefield' });
+        game.vm.$emit('sandbox-card-action', { actionId: 'mana:0', cardId: canal });
+        await wrapper.vm.$nextTick();
+        expect(wrapper.findAll('.pixi-mana-pool img').map(icon => icon.attributes('alt'))).toEqual(['U', 'R']);
+
+        // A new turn empties the pool and starts storm over.
+        await primary().trigger('click');
+        expect(wrapper.find('.pixi-mana-pool').exists()).toBe(false);
+        expect(stormChip()).toBe('Storm 0');
         wrapper.unmount();
     });
 });
