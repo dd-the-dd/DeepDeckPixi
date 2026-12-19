@@ -83,6 +83,8 @@ export interface PixiLabels {
     clearAttackers: string;
     counters: string;
     exitToMenu: string;
+    /** A label and its value, `{label}` and `{value}` (en: "{label}: {value}"). */
+    labelValue: string;
     liveHint: string;
     /** Tag of a linked-exile card in the zone viewer (en: "Linked exile"). */
     linkedExile: string;
@@ -190,6 +192,8 @@ export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps
 };
 
 export const defaultPixiLabels: Readonly<PixiLabels>;
+/** The same text in English, for an English host: pass it as `labels`. */
+export const pixiLabelsEn: Readonly<PixiLabels>;
 export function resolvePixiLabels(overrides?: PixiLabelOverrides): PixiLabels;
 
 export interface AttackAllPlan {

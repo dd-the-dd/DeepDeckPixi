@@ -32,7 +32,8 @@ decide whether an action is legal. Hosts may inject `brandName` and
 `brandLogoUrl`, which keeps DeepDeck Local visually distinct from Deep Deck
 League without forking the renderer. `labels` replaces any visible text
 (see `defaultPixiLabels`; an empty hint hides it) so the table reads in the
-host's language, and `showDiagnostics: false` hides the renderer name and the
+host's language; an English host passes `pixiLabelsEn`, every label in English,
+whole or spread with its own overrides, and `showDiagnostics: false` hides the renderer name and the
 frame-rate counter from players. A scene may carry `subtitle` (for example the
 matchup), shown beside the brand, and `turn` / `log` for the turn track and
 the game log.

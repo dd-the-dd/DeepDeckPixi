@@ -164,7 +164,7 @@
               class="pixi-commander-damage"
               :style="commanderDamageStyle(damage)"
             >
-              {{ damage.commanderName }} : {{ damage.amount }}
+              {{ labelValue(damage.commanderName, damage.amount) }}
             </span>
           </div>
           <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
@@ -539,7 +539,7 @@
       <div class="pixi-drawer-inner">
         <div class="pixi-panel-title">
           <strong>{{ labels.stack }}</strong>
-          <span v-if="priorityHolderName">{{ labels.priorityHolder }} : {{ priorityHolderName }}</span>
+          <span v-if="priorityHolderName">{{ labelValue(labels.priorityHolder, priorityHolderName) }}</span>
         </div>
         <p v-if="!displayStackItems.length" class="pixi-stack-empty">
           {{ labels.stackEmpty }}
@@ -1577,6 +1577,13 @@ const logList = ref(null);
 // Hosts render the current decision at the bottom of the drawer.
 const decisionHost = ref(null);
 watch(decisionHost, element => emit('decision-host-ready', element ?? null), { flush: 'post' });
+// "Label : value" in the table's language (French puts a space before the colon).
+function labelValue(label, value) {
+    return String(labels.value.labelValue ?? '{label} : {value}')
+        .replace('{label}', String(label ?? ''))
+        .replace('{value}', String(value ?? ''));
+}
+
 const priorityHolderName = computed(() => {
     return (activeScene.value.players ?? []).find(player => player.priority)?.name ?? '';
 });
