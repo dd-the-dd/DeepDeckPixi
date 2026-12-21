@@ -551,6 +551,16 @@ function castOrPlayOptions(card) {
 }
 
 /**
+ * Where a player's commander is drawn. The local player's commander opens
+ * their hand fan, outlined and badged, so it never reads as a permanent on
+ * the battlefield; other seats (and a table without a hand fan) keep it at
+ * the start of the back row.
+ */
+export function pixiCommanderPlace(player, layers = {}) {
+    return player?.local && layers.handFan ? 'hand' : 'board';
+}
+
+/**
  * Cards the engine lets the local player cast or play right now from a
  * graveyard or an exile zone (flashback, escape, "you may play cards exiled
  * with…", an adventure on exile…). They stay in their zone; the hand fan

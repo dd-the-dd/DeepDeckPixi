@@ -1270,6 +1270,7 @@ import {
 } from '../helpers/PixiTableLayout.mjs';
 import {
     pixiEvaluation,
+    pixiCommanderPlace,
     pixiHandZoneCastables,
     PIXI_SEAT_COLORS,
     pixiAttackLean,
@@ -2273,7 +2274,10 @@ function createZoneBadge(container, zoneId, count) {
 // "Cim." / "Exil" on a hand copy of a card castable from that zone.
 function createHandZoneBadge(container, zone) {
     const color = PIXI_CARD_OUTLINE_COLORS[zone] ?? 0xffffff;
-    const text = zone === 'graveyard' ? labels.value.graveyardShort : labels.value.exileShort;
+    const text = {
+        commandZone: labels.value.commandShort,
+        graveyard: labels.value.graveyardShort,
+    }[zone] ?? labels.value.exileShort;
     const badge = badgeBox(container, text, { color: 0xffffff, fill: color, fontSize: 14, stroke: 0x0d0f12 });
     badge.position.set(0, -cardHeight / 2 + 14);
     badge.label = 'hand-zone-source';
@@ -2911,14 +2915,22 @@ function renderLiveScene() {
             cardLayer.addChild(view);
             return view;
         });
-        // The command zone stays on the table, at the start of the back row;
-        // library, graveyard and exile are chips on the player's seat.
+        // The local player's commander opens the hand fan, badged; other seats
+        // keep it at the start of the back row. Library, graveyard and exile
+        // are chips on the player's seat.
         const commandCards = (player.zones ?? []).find(zone => zone.id === 'commandZone')?.cards ?? [];
-        const zoneViews = commandCards.map(card => {
+        const commanderInHand = pixiCommanderPlace(player, layers.value) === 'hand';
+        const commandViews = commandCards.map(card => {
             const view = createLiveCardView(card, player, 'commandZone', indexedViews);
-            cardLayer.addChild(view);
+            if (commanderInHand) {
+                if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, 'commandZone');
+                handLayer.addChild(view);
+            } else {
+                cardLayer.addChild(view);
+            }
             return view;
         });
+        const zoneViews = commanderInHand ? [] : commandViews;
         // Four-player spectators: a hand card without a face to show is a
         // card back, not a text placeholder.
         const hiddenAsBack = card => (spectatorMulti.value && !card.faceDown && !card.imageUrl ? { ...card, faceDown: true } : card);
@@ -2931,6 +2943,7 @@ function renderLiveScene() {
             }
             return view;
         });
+        if (commanderInHand) playerHandViews.unshift(...commandViews);
         if (player.local && layers.value.handCastables) {
             // Cards the engine lets you cast or play from a graveyard or an
             // exile zone join the end of the fan as linked copies; clicking
