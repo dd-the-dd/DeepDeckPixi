@@ -63,6 +63,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     addCounter: 'Add a counter',
     removeCounter: 'Remove a counter',
     tokenCopy: 'Token copy',
+    attachTo: 'Attach to {name}',
+    unattach: 'Unattach',
     toBattlefield: 'Battlefield',
     toHand: 'Hand',
     toGraveyard: 'Graveyard',
@@ -99,6 +101,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logTokenGone: '{name} token left the battlefield.',
     logToken: 'Created a token: {name}.',
     logTokenCopy: 'Created a token copy of {name}.',
+    logAttach: '{name} attached to {target}.',
+    logUnattach: '{name} unattached.',
     logTutor: 'Searched the library for {name}, then shuffled.',
     logMana: '{name}: tapped for {mana}.',
     effectDraw: 'Draw {count}',
@@ -201,6 +205,24 @@ function shuffled(ids, rng) {
 
 const emptyZones = () => Object.fromEntries(ZONES.map(zone => [zone, []]));
 const frontFace = typeLine => String(typeLine ?? '').split('//')[0];
+
+/** An Equipment or an Aura: a permanent that can be attached to another one. */
+export function pixiSandboxAttaches(typeLine) {
+    return /\b(Equipment|Aura)\b/u.test(frontFace(typeLine));
+}
+
+/**
+ * The battlefield after `leaving` left it: what was attached to it falls off.
+ * An Aura goes to the graveyard; an Equipment stays, unattached.
+ */
+function dropAttachments(state, leaving, labels) {
+    const riders = state.zones.battlefield.filter(id => state.cards[id]?.attachedTo === leaving);
+    return riders.reduce((current, id) => {
+        const card = current.cards[id];
+        const loose = { ...current, cards: { ...current.cards, [id]: { ...card, attachedTo: null } } };
+        return /\bAura\b/u.test(frontFace(card.typeLine)) ? moveCard(loose, id, 'graveyard', labels) : loose;
+    }, state);
+}
 
 /** Instants and sorceries go to the stack when played, then to the graveyard. */
 export function pixiSandboxIsSpell(typeLine) {
@@ -436,20 +458,22 @@ function moveCard(state, id, to, labels, quiet = false) {
     // A token that leaves the battlefield stops existing.
     if (card.token && to !== 'battlefield') {
         const { [id]: _gone, ...cards } = state.cards;
-        return log({ ...state, cards, zones }, fill(labels.logTokenGone, { name: card.name }));
+        const gone = from === 'battlefield' ? dropAttachments({ ...state, cards, zones }, id, labels) : { ...state, cards, zones };
+        return log(gone, fill(labels.logTokenGone, { name: card.name }));
     }
     const leavingPlay = from === 'battlefield' && to !== 'battlefield';
     const enteringPlay = from !== 'battlefield' && to === 'battlefield';
     // A permanent remembers the turn it arrived: a creature is summoning sick until the next one.
     const cards = leavingPlay
-        ? { ...state.cards, [id]: { ...card, tapped: false, plusOne: 0, counters: 0, arrivedTurn: null } }
+        ? { ...state.cards, [id]: { ...card, tapped: false, plusOne: 0, counters: 0, arrivedTurn: null, attachedTo: null } }
         : enteringPlay ? { ...state.cards, [id]: { ...card, arrivedTurn: state.turn } } : state.cards;
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
     else zones[to] = [...zones[to], id];
+    const moved = leavingPlay ? dropAttachments({ ...state, cards, zones }, id, labels) : { ...state, cards, zones };
     // Playing and resolving say so themselves: one line per action.
-    if (quiet) return { ...state, cards, zones };
-    return log({ ...state, cards, zones }, fill(labels.logMove, { name: card.name, zone: zoneName(to, labels) }));
+    if (quiet) return moved;
+    return log(moved, fill(labels.logMove, { name: card.name, zone: zoneName(to, labels) }));
 }
 
 function updateCard(state, id, change) {
@@ -582,7 +606,7 @@ function reduceAction(state, action, labels) {
         const deck = Object.values(state.cards).filter(card => !card.token);
         const main = deck.filter(card => card.origin === 'main');
         const [library, rng] = shuffled(main.map(card => card.id).sort(), Number(action.seed) | 0);
-        const cards = Object.fromEntries(deck.map(card => [card.id, { ...card, tapped: false, plusOne: 0, counters: 0 }]));
+        const cards = Object.fromEntries(deck.map(card => [card.id, { ...card, tapped: false, plusOne: 0, counters: 0, attachedTo: null }]));
         const fresh = {
             ...state,
             rng,
@@ -729,6 +753,20 @@ function reduceAction(state, action, labels) {
             zones: { ...state.zones, library, hand: [...state.zones.hand, action.id] },
         }, fill(labels.logTutor, { name: card.name }));
     }
+    case 'attach': {
+        const card = state.cards[action.id];
+        const target = state.cards[action.target];
+        const onField = id => pixiSandboxZoneOf(state, id) === 'battlefield';
+        if (!card || !target || action.id === action.target || !onField(action.id) || !onField(action.target)) return state;
+        if (!pixiSandboxAttaches(card.typeLine) || target.attachedTo) return state;
+        return log(updateCard(state, action.id, current => ({ ...current, attachedTo: action.target })),
+            fill(labels.logAttach, { name: card.name, target: target.name }));
+    }
+    case 'unattach': {
+        const card = state.cards[action.id];
+        if (!card?.attachedTo) return state;
+        return log(updateCard(state, action.id, current => ({ ...current, attachedTo: null })), fill(labels.logUnattach, { name: card.name }));
+    }
     case 'life':
         return { ...state, life: state.life + (Number(action.delta) || 0) };
     default:
@@ -776,6 +814,14 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
             { id: 'counter:add', label: labels.addCounter },
             { id: 'counter:remove', label: labels.removeCounter, disabled: card.counters <= 0 },
         );
+        // An Equipment or an Aura: one entry per permanent it can go on (creatures first).
+        if (pixiSandboxAttaches(card.typeLine)) {
+            const hosts = state.zones.battlefield
+                .filter(id => state.cards[id] && state.cards[id] !== card && !state.cards[id].attachedTo && id !== card.attachedTo)
+                .sort((left, right) => Number(pixiSandboxRow(state.cards[left]) !== 'creature') - Number(pixiSandboxRow(state.cards[right]) !== 'creature'));
+            for (const id of hosts) items.push({ id: `attach:${id}`, label: fill(labels.attachTo, { name: state.cards[id].name }), primary: true });
+            if (card.attachedTo) items.push({ id: 'unattach', label: labels.unattach });
+        }
     }
     for (const move of DESTINATIONS) {
         if (move.to === zone) continue;
@@ -905,6 +951,7 @@ function sceneCard(state, id, zone, labels) {
     if (card.power != null) Object.assign(raw, { power: card.power, toughness: card.toughness });
     return {
         actionable: true,
+        attachedTo: zone === 'battlefield' ? card.attachedTo ?? null : null,
         counters,
         faceDown: false,
         id,
@@ -1072,6 +1119,8 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
     case 'plus-one': return { type: 'counter', id, kind: 'plusOne', delta: argument === 'remove' ? -1 : 1 };
     case 'counter': return { type: 'counter', id, kind: 'counters', delta: argument === 'remove' ? -1 : 1 };
     case 'copy-token': return { type: 'copyToken', id };
+    case 'attach': return { type: 'attach', id, target: argument };
+    case 'unattach': return { type: 'unattach', id };
     case 'ability': return { type: 'ability', id, ability: Number(argument) };
     case 'step': {
         const [, ability, step] = String(event.actionId).split(':');
