@@ -544,3 +544,60 @@ describe('sandbox game: progressing like a match', () => {
         expect(pixiSandboxBar(pixiSandboxGameScene(empty)).zoneMenus.library).toEqual([]);
     });
 });
+
+describe('sandbox attachments', () => {
+    const gear = {
+        cards: [
+            { name: 'Grizzly Bears', quantity: 1, typeLine: 'Creature — Bear', power: '2', toughness: '2' },
+            { name: 'Bonesplitter', quantity: 1, typeLine: 'Artifact — Equipment' },
+            { name: 'Rancor', quantity: 1, typeLine: 'Enchantment — Aura' },
+            { name: 'Forest', quantity: 1, typeLine: 'Basic Land — Forest' },
+        ],
+    };
+    const onField = () => {
+        let state = play(createPixiSandboxGame(gear, 1), { type: 'keep' });
+        for (const name of ['Grizzly Bears', 'Bonesplitter', 'Rancor', 'Forest']) {
+            const where = ['hand', 'library'].find(zone => findIn(state, zone, name));
+            state = play(state, { type: 'move', id: findIn(state, where, name), to: 'battlefield' });
+        }
+        return state;
+    };
+
+    test('an Equipment is attached from its menu, shown on its creature, and unattached', () => {
+        let state = onField();
+        const bears = findIn(state, 'battlefield', 'Grizzly Bears');
+        const splitter = findIn(state, 'battlefield', 'Bonesplitter');
+        const menu = pixiSandboxGameCardMenu(state, state.cards[splitter], 'battlefield');
+        expect(menu.find(item => item.id.startsWith('attach:')), 'creatures first').toEqual(expect.objectContaining({ id: `attach:${bears}`, label: 'Attach to Grizzly Bears' }));
+        expect(pixiSandboxGameCardMenu(state, state.cards[bears], 'battlefield').some(item => item.id.startsWith('attach:')), 'a creature attaches to nothing').toBe(false);
+        const action = pixiSandboxGameAction(state, { kind: 'card-action', cardId: splitter, actionId: `attach:${bears}` });
+        state = play(state, action);
+        expect(state.cards[splitter].attachedTo).toBe(bears);
+        expect(state.log.at(-1)).toBe('Bonesplitter attached to Grizzly Bears.');
+        const scene = pixiSandboxGameScene(state);
+        expect(scene.players[0].battlefield.find(card => card.id === splitter).attachedTo).toBe(bears);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', cardId: splitter, actionId: 'unattach' }));
+        expect(state.cards[splitter].attachedTo).toBeNull();
+    });
+
+    test('when the creature leaves, an Equipment stays unattached and an Aura goes to the graveyard', () => {
+        let state = onField();
+        const bears = findIn(state, 'battlefield', 'Grizzly Bears');
+        const splitter = findIn(state, 'battlefield', 'Bonesplitter');
+        const rancor = findIn(state, 'battlefield', 'Rancor');
+        state = play(state, { type: 'attach', id: splitter, target: bears }, { type: 'attach', id: rancor, target: bears }, { type: 'move', id: bears, to: 'graveyard' });
+        expect(pixiSandboxZoneOf(state, splitter)).toBe('battlefield');
+        expect(state.cards[splitter].attachedTo).toBeNull();
+        expect(pixiSandboxZoneOf(state, rancor)).toBe('graveyard');
+    });
+
+    test('an attachment cannot go on itself, on a card off the battlefield, or on another attachment', () => {
+        const state = onField();
+        const splitter = findIn(state, 'battlefield', 'Bonesplitter');
+        const rancor = findIn(state, 'battlefield', 'Rancor');
+        expect(play(state, { type: 'attach', id: splitter, target: splitter })).toBe(state);
+        const attached = play(state, { type: 'attach', id: rancor, target: findIn(state, 'battlefield', 'Forest') });
+        expect(play(attached, { type: 'attach', id: splitter, target: rancor })).toBe(attached);
+        expect(pixiSandboxGameAction(state, { kind: 'card-action', cardId: splitter, actionId: 'attach:nowhere' })).toBeNull();
+    });
+});

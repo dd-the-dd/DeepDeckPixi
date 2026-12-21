@@ -623,6 +623,7 @@ export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: strin
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
 export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
 export function pixiSandboxIsSpell(typeLine: string): boolean;
+export function pixiSandboxAttaches(typeLine: string): boolean;
 /** What a deck card taps for: its `mana` options, else its basic land types' colours. */
 export function pixiSandboxManaOptions(card: Record<string, unknown> | null | undefined): string[];
 
