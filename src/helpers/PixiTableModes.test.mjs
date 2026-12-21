@@ -4,6 +4,7 @@ import {
     pixiStackShowcase,
     pixiAttackLean,
     pixiEvaluation,
+    pixiCommanderPlace,
     pixiHandZoneCastables,
     pixiScoreboard,
     PIXI_CINEMA_STACK_LIMIT,
@@ -584,4 +585,10 @@ describe('pixiShortPlayerName', () => {
         expect(pixiShortPlayerName({ id: 'x', name: '(frozen)' })).toBe('(frozen)');
         expect(pixiShortPlayerName(null)).toBe('');
     });
+});
+
+test('the local commander opens the hand fan; other seats keep it on their back row', () => {
+    expect(pixiCommanderPlace({ local: true }, { handFan: true })).toBe('hand');
+    expect(pixiCommanderPlace({ local: false }, { handFan: true })).toBe('board');
+    expect(pixiCommanderPlace({ local: true }, { handFan: false })).toBe('board');
 });
