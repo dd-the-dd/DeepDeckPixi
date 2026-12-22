@@ -651,7 +651,10 @@ function runAbility(state, run, labels) {
     for (let index = run.from; index < ability.steps.length; index += 1) {
         const step = ability.steps[index];
         current = STEPS[step.op](current, card, step, labels);
-        if (current.pending) return { ...current, pending: { ...current.pending, ...run, from: index } };
+        // The step's own pick (op, zone, count), in the run it belongs to.
+        if (current.pending) {
+            return { ...current, pending: { ...current.pending, cardId: run.cardId, ability: run.ability, only: run.only, from: index } };
+        }
         if (run.only) return current;
     }
     if (ability.when === 'resolve' && current.zones.stack.includes(card.id)) {
