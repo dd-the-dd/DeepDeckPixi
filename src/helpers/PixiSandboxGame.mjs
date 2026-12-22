@@ -999,6 +999,21 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
 }
 
 /**
+ * Where a card may be dragged: the zones of its menu, the battlefield (which
+ * plays it, as its menu does) and, for an Equipment or an Aura in play, each
+ * permanent it can go on.
+ */
+export function pixiSandboxGameCardDrops(state, card, zone, labels = defaultPixiSandboxGameLabels) {
+    const menu = pixiSandboxGameCardMenu(state, card, zone, labels);
+    const has = id => menu.some(item => item.id === id);
+    if (has('bottom')) return [{ id: 'libraryBottom', label: labels.toLibraryBottom }];
+    return [
+        ...DESTINATIONS.filter(({ to }) => has(`move:${to}`)).map(({ label, to }) => ({ id: to, label: labels[label] })),
+        ...menu.filter(item => item.id.startsWith('attach:')).map(item => ({ id: item.id, label: item.label, target: item.id.slice('attach:'.length) })),
+    ];
+}
+
+/**
  * The menu of a whole zone (the pile's menu in the zone viewer): one generic
  * operation per source and destination, `zone:<from>:<to>`. A `counted` entry
  * takes the number the player sets ({count} in its label); the others take
@@ -1143,6 +1158,8 @@ function sceneCard(state, id, zone, labels) {
         actionable: true,
         attachedTo: zone === 'battlefield' ? card.attachedTo ?? null : null,
         counters,
+        // Where it may be dragged, and whether a touch opens its menu instead of its quick action.
+        drops: pixiSandboxGameCardDrops(state, card, zone, labels),
         faceDown: false,
         id,
         imageUrl: card.imageUrl,
@@ -1156,6 +1173,8 @@ function sceneCard(state, id, zone, labels) {
         state: { summoningSick: zone === 'battlefield' && state.kept && card.arrivedTurn === state.turn && pixiSandboxRow(card) === 'creature' },
         tapped: card.tapped,
         targetable: false,
+        // On a touch screen one tap taps a permanent; one with a choice of mana asks first.
+        tapActs: zone === 'battlefield' && (card.tapped || (card.mana?.length ?? 0) <= 1),
         token: card.token,
         typeLine: card.typeLine,
     };
@@ -1297,6 +1316,14 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
         if (zone === 'stack') return { type: 'resolve', id };
         if (zone === 'library') return { type: 'tutor', id };
         return PLAYABLE_FROM.has(zone) ? { type: 'play', id } : null;
+    }
+    // Only where the card may be dragged now.
+    if (event.kind === 'card-drop') {
+        const drop = pixiSandboxGameCardDrops(state, state.cards[id], zone).find(entry => entry.id === event.to);
+        if (!drop) return null;
+        if (drop.target) return { type: 'attach', id, target: drop.target };
+        if (zone === 'hand' && state.toBottom > 0) return { type: 'bottom', id };
+        return drop.id === 'battlefield' && PLAYABLE_FROM.has(zone) ? { type: 'play', id } : { type: 'move', id, to: drop.id };
     }
     if (event.kind !== 'card-action') return null;
     // Only what the card's menu offers where it stands now.

@@ -11,6 +11,7 @@
     @sandbox-card-action="choose({ kind: 'card-action', actionId: $event?.actionId, cardId: $event?.cardId })"
     @sandbox-zone-action="choose({ kind: 'zone-action', actionId: $event?.actionId, count: $event?.count })"
     @sandbox-pick="choose({ kind: 'pick', cardId: $event?.cardId, to: $event?.to })"
+    @sandbox-drop="choose({ kind: 'card-drop', cardId: $event?.cardId, to: $event?.to })"
     @card-double-click="choose({ kind: 'card-double-click', cardId: $event?.card?.id })"
   />
 </template>

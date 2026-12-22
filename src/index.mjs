@@ -38,6 +38,7 @@ export * from './helpers/PixiTableModes.mjs';
 export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/PixiStoryRail.mjs';
 export * from './helpers/PixiSandbox.mjs';
+export * from './helpers/PixiSandboxDrag.mjs';
 export * from './helpers/PixiSandboxGame.mjs';
 export * from './helpers/PixiSandboxAbilities.mjs';
 export { PIXI_MOVE_ZONES, zoneMoveEvents } from './helpers/broadcast/zoneMoves.mjs';

@@ -14,6 +14,7 @@
       'pixi-portrait-grid': portrait && tableLayout?.grid,
       'pixi-directed': directed,
       'pixi-sandbox': Boolean(sandboxBar),
+      'pixi-sandbox-dragging': Boolean(sandboxDrag),
     }"
     :data-mode="mode"
     :data-view-mode="viewMode"
@@ -22,7 +23,8 @@
     aria-label="Client de jeu PixiJS"
     @touchstart.passive="beginMobilePlayerSwipe"
     @touchend.passive="endMobilePlayerSwipe"
-    @keydown.esc="closeSandboxMenu(); closeKnownZone(); closeDecklist()"
+    @keydown.esc="sandboxGesture.cancel(); closeSandboxMenu(); closeKnownZone(); closeDecklist()"
+    @contextmenu="sandboxTouch && $event.preventDefault()"
   >
     <PixiMatchSound
       v-if="sound"
@@ -130,6 +132,7 @@
             @hover="emitCardHover"
             @leave="leaveCardHover"
             @pick="pickZoneListCard"
+            @press="(card, event) => pressZoneCard(card, { player, zone: chip.zone }, event)"
             @open-zone="openKnownZone(player, chip.zone)"
           />
         </div>
@@ -1202,6 +1205,8 @@
               actionable: card.actionable,
               targetable: card.targetable,
             }"
+            @pointerdown="pressZoneCard(card, inspectedZone, $event)"
+            @dragstart.prevent
             @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id, $event)"
             @focus="emitCardHover(card)"
             @blur="leaveCardHover"
@@ -1228,6 +1233,30 @@
       <p class="pixi-sandbox-notice" role="note">
         {{ sandboxBar.notice }}
       </p>
+    </div>
+
+    <!-- A dragged card: the zones it may go to, shown while it is held, and the card under the pointer. -->
+    <div v-if="sandboxDrag" ref="sandboxDropLayer" class="pixi-sandbox-drops" aria-hidden="true">
+      <span
+        v-for="drop in sandboxDrag.zones"
+        :key="drop.id"
+        class="pixi-sandbox-drop"
+        :class="{ over: sandboxDrag.over === drop.id }"
+        :data-drop="drop.id"
+      >{{ drop.label }}</span>
+      <span
+        v-for="target in sandboxDrag.targets"
+        :key="target.id"
+        class="pixi-sandbox-drop-target"
+        :class="{ over: sandboxDrag.over === target.id }"
+        :style="target.style"
+      />
+      <figure class="pixi-sandbox-ghost" :style="{ transform: `translate(${sandboxDrag.x}px, ${sandboxDrag.y}px) translate(-50%, -60%)` }">
+        <img v-if="sandboxDrag.imageUrl" :src="domImageUrl(sandboxDrag.imageUrl)" alt="" draggable="false">
+        <figcaption v-else>
+          {{ sandboxDrag.name }}
+        </figcaption>
+      </figure>
     </div>
 
     <PixiFloatingMenu
@@ -1339,12 +1368,14 @@ import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLe
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
     pixiSandboxBar,
+    pixiSandboxCardDrops,
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
     pixiSandboxShortcut,
     pixiSandboxTapper,
     pixiSeatCounters,
 } from '../helpers/PixiSandbox.mjs';
+import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDrag.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
@@ -1472,6 +1503,7 @@ const emit = defineEmits([
     'sandbox-card-action',
     'sandbox-zone-action',
     'sandbox-pick',
+    'sandbox-drop',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -1487,6 +1519,11 @@ const extensionControls = ref(null);
 const sandboxBar = computed(() => pixiSandboxBar(props.scene));
 const sandboxMenu = ref(null);
 const pickDestination = ref('hand');
+// The card being dragged on a sandbox table: where it is, and where it may go.
+const sandboxDrag = ref(null);
+const sandboxDropLayer = ref(null);
+// The last press was a finger or a pen: a long press opens a card's menu, not the browser's.
+const sandboxTouch = ref(false);
 const visualSceneLatch = new VisualSceneLatch();
 // Without a host scene the table shows a fixed sample game.
 const demoScene = pixiDemoScene();
@@ -2718,7 +2755,10 @@ function createCardView(model, options = {}) {
             previewCard.value = null;
             emit('card-leave');
         });
+        view.on('pointerdown', event => pressSandboxView(view, event));
         view.on('pointertap', event => {
+            // The end of a drag or of a long press is not a tap.
+            if (sandboxBar.value && sandboxGesture.consumed) return;
             const eventPayload = {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -2731,6 +2771,14 @@ function createCardView(model, options = {}) {
                 return;
             }
             const point = canvasPoint(event?.global);
+            // A finger taps once: a permanent's quick action, any other card's menu, at once.
+            if (sandboxBar.value && sandboxTouch.value) {
+                if (view.sceneCard.tapActs) {
+                    closeSandboxMenu();
+                    emit('card-double-click', eventPayload);
+                } else openSandboxMenu(view.sceneCard, eventPayload, point);
+                return;
+            }
             // A double-click is the host's quick action: the menu waits it out.
             taps.tap(
                 () => openSandboxMenu(view.sceneCard, eventPayload, point),
@@ -3818,7 +3866,8 @@ function handleZoneChip(player, chip, event) {
 }
 
 // A tap on a name (touch screens have no hover) shows the card, a second one hides it.
-function pickZoneListCard(card) {
+function pickZoneListCard(card, event) {
+    if (endsSandboxPress(event)) return;
     if (previewCard.value && previewCard.value.name === card?.name) leaveCardHover();
     else emitCardHover(card);
 }
@@ -3917,6 +3966,7 @@ function closeKnownZone() {
 }
 
 function handleKnownZoneCardClick(card, player, zone, event) {
+    if (endsSandboxPress(event)) return;
     if (zonePick(inspectedZone.value)) {
         if (sandboxBar.value.pick.pickable.includes(String(card.id))) emitSandboxPick(card.id);
         return;
@@ -4039,6 +4089,100 @@ function emitCardAction(entry, payload) {
         player: payload.player,
         zone: payload.zone,
     });
+}
+
+// The click that ends a drag or a long press; a keyboard's click has no pointer (detail 0).
+function endsSandboxPress(event) {
+    return Boolean(sandboxBar.value) && sandboxGesture.consumed && event?.detail !== 0;
+}
+
+// Drag, long press or tap: every press on a sandbox card goes through one gesture.
+const sandboxGesture = pixiSandboxGesture({
+    onDrag: (subject, point) => {
+        if (!sandboxDrag.value) return;
+        const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        sandboxDrag.value = {
+            ...sandboxDrag.value,
+            over: sandboxDropUnder(point),
+            x: point.x - table.left,
+            y: point.y - table.top,
+        };
+    },
+    onDrop: (subject, point) => {
+        const to = sandboxDropUnder(point);
+        if (to) emit('sandbox-drop', { cardId: String(subject.card.id), to });
+    },
+    onEnd: () => { sandboxDrag.value = null; },
+    onLongPress: subject => {
+        const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        previewCard.value = null;
+        openSandboxMenu(subject.card, subject.payload, { x: subject.point.x - table.left, y: subject.point.y - table.top });
+    },
+    onStart: (subject, point) => {
+        closeSandboxMenu();
+        previewCard.value = null;
+        const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        sandboxDrag.value = {
+            imageUrl: subject.card.imageUrl ?? '',
+            name: subject.card.name ?? '',
+            over: null,
+            targets: subject.drops.filter(drop => drop.target).map(drop => ({ id: drop.id, style: sandboxTargetStyle(drop.target) })).filter(target => target.style),
+            x: point.x - table.left,
+            y: point.y - table.top,
+            zones: subject.drops.filter(drop => !drop.target),
+        };
+    },
+});
+
+function sandboxTargetStyle(cardId) {
+    const view = livePlayerViews.flatMap(entry => entry.permanentViews ?? []).find(entry => entry.cardId === cardId);
+    if (!view || view.destroyed) return null;
+    const corner = canvasPoint(view.getBounds());
+    if (!corner) return null;
+    const { height, width } = view.getBounds();
+    return { height: `${height}px`, left: `${corner.x}px`, top: `${corner.y}px`, width: `${width}px` };
+}
+
+function sandboxDropUnder(point) {
+    const zones = [...sandboxDropLayer.value?.querySelectorAll('[data-drop]') ?? []]
+        .map(element => ({ box: element.getBoundingClientRect(), id: element.dataset.drop }));
+    const targets = [...sandboxDropLayer.value?.querySelectorAll('.pixi-sandbox-drop-target') ?? []]
+        .map((element, index) => ({ box: element.getBoundingClientRect(), id: sandboxDrag.value?.targets[index]?.id }));
+    return pixiSandboxDropAt(point, [...zones, ...targets]);
+}
+
+function pressSandboxCard(card, payload, event) {
+    if (!sandboxBar.value || (event.button ?? 0) > 0) return;
+    sandboxTouch.value = event.pointerType === 'touch' || event.pointerType === 'pen';
+    const point = { x: event.clientX, y: event.clientY };
+    const drops = pixiSandboxCardDrops(props.scene, card);
+    // A card an ability waits for is picked with a tap, not dragged past it.
+    const picking = sandboxBar.value.pick?.zone === payload.zone;
+    sandboxGesture.press(event.pointerId, point, { card, drops, payload, point }, {
+        draggable: drops.length > 0 && !picking,
+        longPress: sandboxTouch.value && !picking,
+    });
+}
+
+// A card on the canvas: the browser's own event has the page's coordinates.
+function pressSandboxView(view, event) {
+    const press = event?.nativeEvent ?? event;
+    if (!view.sceneCard || !Number.isFinite(press?.clientX)) return;
+    pressSandboxCard(view.sceneCard, sandboxCardPayload(view), press);
+}
+
+// A card of the open zone viewer.
+function pressZoneCard(card, { player, zone }, event) {
+    pressSandboxCard(card, { card: card.raw ?? card, player: player.raw ?? player, zone: zone.id }, event);
+}
+
+const moveSandboxPress = event => sandboxGesture.move(event.pointerId, { x: event.clientX, y: event.clientY });
+const cancelSandboxPress = () => sandboxGesture.cancel();
+function releaseSandboxPress(event) {
+    const point = { x: event.clientX, y: event.clientY };
+    // The drop zones leave with the drag: read what lies under the pointer first.
+    sandboxGesture.move(event.pointerId, point);
+    sandboxGesture.release(event.pointerId, point);
 }
 
 // The card under the pointer, if its view is still on the table.
@@ -4902,6 +5046,10 @@ onMounted(async () => {
     emit('controls-ready', extensionControls.value);
     window.addEventListener('resize', updateCompactViewport);
     window.addEventListener('keydown', handleWindowKeydown);
+    window.addEventListener('pointermove', moveSandboxPress);
+    window.addEventListener('pointerup', releaseSandboxPress);
+    window.addEventListener('pointercancel', cancelSandboxPress);
+    window.addEventListener('blur', cancelSandboxPress);
     updateCompactViewport();
     if (import.meta.env.MODE === 'test') {
         return;
@@ -4931,6 +5079,11 @@ onBeforeUnmount(() => {
     emit('decision-host-ready', null);
     window.removeEventListener('resize', updateCompactViewport);
     window.removeEventListener('keydown', handleWindowKeydown);
+    window.removeEventListener('pointermove', moveSandboxPress);
+    window.removeEventListener('pointerup', releaseSandboxPress);
+    window.removeEventListener('pointercancel', cancelSandboxPress);
+    window.removeEventListener('blur', cancelSandboxPress);
+    sandboxGesture.cancel();
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;
     disposed = true;
@@ -5994,6 +6147,58 @@ button {
     border-color: #e0b85c;
     box-shadow: inset 0 0 0 1px rgb(224 184 92 / 45%);
     color: #f6dfa6;
+}
+
+/* Dragging a card: the battlefield in the middle, the hand along the bottom,
+   the other zones in a column on the left, each big enough for a thumb. */
+/* A phone on its side is shorter than a match table's minimum: the hand must stay on screen. */
+.pixi-sandbox.pixi-game-prototype { min-height: 0; }
+.pixi-sandbox { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pixi-sandbox .pixi-zone-inspector-grid > button { touch-action: pan-y; }
+.pixi-sandbox-drops {
+    position: absolute;
+    z-index: 60;
+    inset: 0;
+    display: grid;
+    grid-template: repeat(6, minmax(0, 1fr)) / minmax(110px, 18%) minmax(0, 1fr);
+    gap: 6px;
+    padding: 8px;
+    background: rgb(8 10 13 / 35%);
+    pointer-events: none;
+}
+.pixi-sandbox-drop {
+    grid-column: 1;
+    display: grid;
+    place-content: center;
+    border: 2px dashed rgb(244 241 234 / 45%);
+    border-radius: 10px;
+    background: rgb(16 19 24 / 82%);
+    color: #f4f1ea;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+}
+.pixi-sandbox-drop[data-drop="battlefield"] { grid-area: 1 / 2 / 5 / 3; background: rgb(16 19 24 / 30%); }
+.pixi-sandbox-drop[data-drop="hand"] { grid-area: 5 / 2 / 7 / 3; background: rgb(16 19 24 / 55%); }
+.pixi-sandbox-drop.over { border-color: #e0b85c; border-style: solid; background: rgb(224 184 92 / 34%); }
+.pixi-sandbox-drop-target { position: absolute; border: 2px solid #59b3ff; border-radius: 6px; }
+.pixi-sandbox-drop-target.over { border-color: #e0b85c; background: rgb(224 184 92 / 34%); }
+.pixi-sandbox-ghost { position: absolute; top: 0; left: 0; width: clamp(64px, 15cqh, 120px); margin: 0; opacity: .9; }
+.pixi-sandbox-ghost img { display: block; width: 100%; border-radius: 5%; box-shadow: 0 8px 20px rgb(0 0 0 / 60%); }
+.pixi-sandbox-ghost figcaption { padding: 8px; border-radius: 6px; background: #12161b; color: #f4f1ea; font-size: 12px; }
+
+/* A phone on its side: the notice leaves the middle to the turn, and what a thumb taps is bigger. */
+@container (max-height: 520px) {
+    .pixi-sandbox-bar { top: 4px; left: 8px; transform: none; }
+    .pixi-sandbox-notice { padding: 2px 8px; font-size: 10px; }
+    .pixi-sandbox .pixi-actions-secondary { gap: 5px; }
+    .pixi-sandbox .pixi-actions-secondary button { min-height: 34px; padding: 4px 10px; font-size: 12px; }
+    .pixi-sandbox .pixi-control-primary { min-width: 9rem; min-height: 40px; }
+    .pixi-sandbox .pixi-zone-chips { gap: 4px; }
+    .pixi-sandbox .pixi-zone-chips .pixi-zone-chip { min-height: 24px; padding: 0 6px; }
+    .pixi-sandbox .pixi-plate { padding-block: 0; }
+    .pixi-sandbox .pixi-prompt { top: 16px; }
+    .pixi-sandbox .pixi-actions { bottom: 8px; gap: 6px; max-width: 42cqw; }
 }
 
 /* A narrow sandbox table (a phone): the notice on one line, and the seat
