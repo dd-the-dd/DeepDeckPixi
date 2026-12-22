@@ -133,6 +133,7 @@ export const defaultPixiLabels = Object.freeze({
         sorcery: 'Rituel',
     }),
     close: 'Fermer · Échap',
+    revealedShort: 'Rév.',
     commandShort: 'Cmdt',
     sandboxActions: 'Actions du bac à sable',
     sideboardShort: 'Rés.',
@@ -243,6 +244,7 @@ export const defaultPixiLabels = Object.freeze({
         standard: 'Standard',
     }),
     zoneNames: Object.freeze({
+        revealed: 'Cartes révélées',
         commandZone: 'Zone de commandement',
         exile: 'Exil',
         graveyard: 'Cimetière',

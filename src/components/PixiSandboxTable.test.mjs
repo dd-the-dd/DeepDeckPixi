@@ -80,6 +80,52 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
+    test('a reveal opens the revealed cards to pick from; a manual step waits in the dock with Done and its hints', async () => {
+        const rumble = { when: 'resolve', steps: [
+            { op: 'reveal', count: 4 }, { op: 'choose', count: 1, filter: 'creature', may: true, to: 'hand' }, { op: 'rest', to: 'graveyard' },
+            { op: 'manual', text: 'Gain 2 life.', hints: [{ op: 'life', amount: 2 }] },
+        ] };
+        const revealDeck = { name: 'Reveal', cards: [{ name: 'Rumble', quantity: 4, typeLine: 'Sorcery', abilities: [rumble], oracleText: 'Reveal the top four cards.' }, ...deck.cards] };
+        const wrapper = mount(PixiSandboxTable, { props: { deck: revealDeck, seed: 5 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        const state = () => wrapper.vm.state;
+        const named = name => Object.keys(state().cards).filter(id => state().cards[id].name === name);
+        const spell = named('Rumble')[0];
+        const guide = named('Goblin Guide').find(id => state().zones.library.includes(id));
+        game.vm.$emit('sandbox-card-action', { actionId: 'move:hand', cardId: spell });
+        game.vm.$emit('sandbox-card-action', { actionId: 'move:libraryTop', cardId: guide });
+        game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId: spell });
+        await wrapper.vm.$nextTick();
+        await wrapper.vm.$nextTick();
+        expect(state().zones.revealed).toHaveLength(4);
+        expect(wrapper.get('.pixi-zone-inspector .pixi-zone-pick p').text()).toBe('Rumble: choose 1 for Hand');
+        const pickable = wrapper.get('.pixi-zone-inspector-grid').findAll('button.pickable');
+        expect(pickable.length).toBeGreaterThan(0);
+        expect(pickable.every(button => button.text().includes('Goblin Guide'))).toBe(true);
+        const guides = () => state().zones.hand.filter(id => state().cards[id].name === 'Goblin Guide').length;
+        const before = guides();
+        await pickable[0].trigger('click');
+        await wrapper.vm.$nextTick();
+        expect(guides()).toBe(before + 1);
+        expect(state().zones.revealed).toEqual([]);
+        expect(wrapper.find('.pixi-zone-inspector').exists(), 'the viewer closes with the pick').toBe(false);
+
+        // The manual step: the spell stays on the stack, the dock shows the clause, the rules text, a hint and Done.
+        expect(state().zones.stack).toEqual([spell]);
+        const prompt = wrapper.get('.pixi-actions .pixi-sandbox-prompt');
+        expect(prompt.get('.pixi-sandbox-text').text()).toBe('Gain 2 life.');
+        expect(prompt.get('.pixi-sandbox-detail').text()).toBe('Reveal the top four cards.');
+        await prompt.get('button.suggested').trigger('click');
+        expect(state().life).toBe(22);
+        await wrapper.vm.$nextTick();
+        await wrapper.get('.pixi-actions .pixi-sandbox-prompt .pixi-sandbox-stop').trigger('click');
+        expect(state().pending).toBeNull();
+        expect(state().zones.stack).toEqual([]);
+        expect(state().zones.graveyard).toContain(spell);
+        wrapper.unmount();
+    });
+
     test('a fetchland runs its steps, opens the library to pick a fitting land, then shuffles', async () => {
         const fetch = { when: 'activated', steps: [
             { op: 'tap' }, { op: 'loseLife', count: 1 }, { op: 'sacrifice' },

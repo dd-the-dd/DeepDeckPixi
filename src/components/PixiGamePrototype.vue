@@ -790,6 +790,23 @@
         <div v-if="sandboxBar && ((sandboxBar.pick && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
           <template v-if="sandboxBar.pick">
             <p>{{ sandboxBar.pick.title }}</p>
+            <!-- A manual step: what to do by hand, the card's rules text, and its hints in one click each. -->
+            <p v-if="sandboxBar.pick.text" class="pixi-sandbox-text">
+              {{ sandboxBar.pick.text }}
+            </p>
+            <p v-if="sandboxBar.pick.detail" class="pixi-sandbox-detail">
+              {{ sandboxBar.pick.detail }}
+            </p>
+            <button
+              v-for="hint in sandboxBar.pick.hints"
+              :key="hint.id"
+              type="button"
+              class="suggested"
+              :disabled="hint.disabled"
+              @click="emitSandboxAction(hint, $event)"
+            >
+              {{ hint.label }}
+            </button>
             <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
               <button
                 v-for="destination in sandboxBar.pick.destinations"
@@ -802,7 +819,7 @@
                 {{ destination.label }}
               </button>
             </div>
-            <button type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
+            <button v-if="sandboxBar.pick.stop" type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
               {{ sandboxBar.pick.stop }}
             </button>
           </template>
@@ -1131,7 +1148,7 @@
               {{ destination.label }}
             </button>
           </div>
-          <button type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
+          <button v-if="sandboxBar.pick.stop" type="button" class="pixi-sandbox-stop" @click="emit('sandbox-action', { id: 'pick-stop' })">
             {{ sandboxBar.pick.stop }}
           </button>
         </div>
@@ -3728,9 +3745,10 @@ function handCount(player) {
 function zoneChips(player) {
     const zones = player?.zones ?? [];
     const order = seatCompact(player) && !spectatorMulti.value
-        ? ['graveyard', 'exile', 'commandZone', 'sideboard']
-        : ['library', 'graveyard', 'exile', 'commandZone', 'sideboard'];
+        ? ['graveyard', 'exile', 'commandZone', 'sideboard', 'revealed']
+        : ['library', 'graveyard', 'exile', 'commandZone', 'sideboard', 'revealed'];
     const shortLabels = {
+        revealed: labels.value.revealedShort,
         sideboard: labels.value.sideboardShort,
         commandZone: labels.value.commandShort,
         exile: labels.value.exileShort,
@@ -3742,7 +3760,7 @@ function zoneChips(player) {
         if (!zone && id !== 'library') return [];
         const cards = zone?.cards ?? [];
         const count = Number(zone?.count ?? cards.length);
-        if ((id === 'commandZone' || id === 'sideboard') && !count) return [];
+        if (['commandZone', 'sideboard', 'revealed'].includes(id) && !count) return [];
         const known = cards.some(card => !card.faceDown && (card.knownToViewer || card.actionable || card.targetable));
         return [{
             actionable: cards.some(card => card.actionable || card.targetable),
@@ -3859,7 +3877,7 @@ function permanentCount(player) {
     return Number(player?.battlefield?.length ?? 0);
 }
 async function openKnownZone(player, zone) {
-    if (!player || !zone || !['graveyard', 'exile', 'library', 'commandZone', 'sideboard'].includes(zone.id)) {
+    if (!player || !zone || !['graveyard', 'exile', 'library', 'commandZone', 'sideboard', 'revealed'].includes(zone.id)) {
         return;
     }
     inspectedZoneKey.value = pixiToggledZoneKey(
@@ -3876,16 +3894,18 @@ async function openKnownZone(player, zone) {
     zoneInspectorElement.value?.focus();
 }
 
-// A search opens the library, picking mode; the viewer closes once the pick is made.
+// A search opens the library, a choice among revealed cards opens them, picking mode;
+// the viewer closes once the pick is made.
+const PICK_VIEWER_ZONES = ['library', 'revealed'];
 watch(() => sandboxBar.value?.pick?.zone ?? null, (zone, previous) => {
     const me = allPlayers.value.find(player => player.local);
     if (!me) return;
-    if (zone === 'library') {
-        inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, 'library');
+    if (PICK_VIEWER_ZONES.includes(zone)) {
+        inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, zone);
         zoneFilter.value = 'all';
         pickDestination.value = 'hand';
         nextTick(() => zoneInspectorElement.value?.focus());
-    } else if (previous === 'library') {
+    } else if (PICK_VIEWER_ZONES.includes(previous)) {
         closeKnownZone();
     }
 });
@@ -5945,6 +5965,9 @@ button {
 }
 
 .pixi-sandbox-prompt p { flex-basis: 100%; margin: 0; font-weight: 700; text-align: right; }
+.pixi-sandbox-prompt p.pixi-sandbox-text { font-weight: 400; }
+.pixi-sandbox-prompt p.pixi-sandbox-detail { max-height: 8em; overflow-y: auto; font-weight: 400; font-size: 12px; opacity: 0.8; white-space: pre-line; }
+.pixi-sandbox-prompt button:disabled { opacity: 0.5; cursor: default; }
 /* In the viewer: under its header, on the left, so Stop is never under the veil. */
 .pixi-zone-inspector > .pixi-zone-pick { justify-content: flex-start; margin: 0 0 1cqh; }
 .pixi-zone-inspector > .pixi-zone-pick p { flex-basis: auto; text-align: left; }
