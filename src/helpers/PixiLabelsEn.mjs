@@ -41,6 +41,7 @@ export const pixiLabelsEn = Object.freeze({
     cinemaMode: 'Cinema mode',
     clearAttackers: 'Clear attackers',
     close: 'Close · Esc',
+    revealedShort: 'Rev',
     commandShort: 'Cmd',
     sandboxActions: 'Sandbox actions',
     sideboardShort: 'SB',
@@ -231,6 +232,7 @@ export const pixiLabelsEn = Object.freeze({
         standard: 'Standard',
     },
     zoneNames: {
+        revealed: 'Revealed',
         commandZone: 'Command zone',
         exile: 'Exile',
         graveyard: 'Graveyard',

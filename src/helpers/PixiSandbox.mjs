@@ -35,17 +35,25 @@ function barItem(entry) {
 }
 
 /**
- * The card a parked ability waits for: pick one of `pickable` in `zone`
- * (`library` or `hand`), optionally choosing a destination, or stop.
+ * What a parked ability waits for: pick one of `pickable` in `zone`
+ * (`library`, `hand` or `revealed`), optionally choosing a destination, or
+ * answer without a card (`stop`: Stop, Done, Choose none; empty when the
+ * ability gives no such way out). A manual step has no zone: its `text`, the
+ * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`).
  */
 function sandboxPick(pick) {
-    if (!pick || !['library', 'hand'].includes(pick.zone)) return null;
+    if (!pick || typeof pick !== 'object') return null;
+    const zone = ['library', 'hand', 'revealed'].includes(pick.zone) ? pick.zone : null;
+    if (!zone && pick.zone != null) return null;
     return {
         destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
-        pickable: (Array.isArray(pick.pickable) ? pick.pickable : []).map(String),
-        stop: text(pick.stop) || 'Stop',
+        detail: text(pick.detail, 1000),
+        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, 6),
+        pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
+        stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',
+        text: text(pick.text, 300),
         title: text(pick.title, 120),
-        zone: pick.zone,
+        zone,
     };
 }
 

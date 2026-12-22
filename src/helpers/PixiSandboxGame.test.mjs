@@ -16,6 +16,7 @@ import {
     resolvePixiSandboxGameLabels,
 } from './PixiSandboxGame.mjs';
 import { pixiSandboxBar } from './PixiSandbox.mjs';
+import { pixiSandboxAbilities, pixiSandboxAbilityLabel, pixiSandboxSearchMatches } from './PixiSandboxAbilities.mjs';
 import { pixiSummoningSick } from './PixiTableModes.mjs';
 
 const deck = {
@@ -176,7 +177,7 @@ describe('sandbox game', () => {
         expect(scene.players).toHaveLength(1);
         expect(scene.players[0]).toEqual(expect.objectContaining({ local: true, life: 20, name: 'Orcs', handCount: 7 }));
         expect(scene.players[0].zones.map(zone => [zone.id, zone.count])).toEqual([
-            ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2],
+            ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2], ['revealed', 0],
         ]);
         expect(pixiSandboxBar(scene).actions.map(action => action.id), 'game commands only: the dock').toEqual(['keep', 'mulligan', 'restart']);
         expect(scene.players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
@@ -391,14 +392,19 @@ describe('sandbox game', () => {
         expect(state.pending).toBeNull();
         expect(state.zones.hand).toHaveLength(handBefore - 2 + 3);
 
-        // An unknown destination is the player's; a manual step stops the run, said in the log.
+        // An unknown destination is the player's; a manual step pauses the run until Done, then it goes on.
         const tutor = named('Tutor')[0];
         state = play(state, { type: 'move', id: tutor, to: 'stack' }, { type: 'ability', id: tutor, ability: 0 });
         expect(pixiSandboxGameScene(state).sandbox.pick.destinations.map(entry => entry.id)).toEqual(['hand', 'battlefield', 'libraryTop', 'graveyard']);
         const wanted = named('Mountain').find(id => state.zones.library.includes(id));
         state = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: wanted, to: 'libraryTop' }));
         expect(state.zones.library[0], 'shuffled first, then on top').toBe(wanted);
-        expect(state.log.at(-1)).toBe('Tutor: the rest is done by hand.');
+        expect(state.pending).toEqual(expect.objectContaining({ op: 'manual', cardId: tutor }));
+        expect(state.zones.stack, 'the spell stays on the stack while the player works').toEqual([tutor]);
+        expect(pixiSandboxGameScene(state).sandbox.pick).toEqual(expect.objectContaining({ zone: null, title: 'Tutor: by hand', stop: 'Done', pickable: [] }));
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+        expect(state.zones.hand.at(-1), 'Done: the draw after it runs').toBe(wanted);
+        expect(state.zones.graveyard.at(-1), 'then the spell resolves').toBe(tutor);
 
         // Stop leaves the rest to the player.
         state = play(state, { type: 'move', id: delta, to: 'battlefield' }, { type: 'ability', id: delta, ability: 0, step: 3 });
@@ -599,5 +605,216 @@ describe('sandbox attachments', () => {
         const attached = play(state, { type: 'attach', id: rancor, target: findIn(state, 'battlefield', 'Forest') });
         expect(play(attached, { type: 'attach', id: splitter, target: rancor })).toBe(attached);
         expect(pixiSandboxGameAction(state, { kind: 'card-action', cardId: splitter, actionId: 'attach:nowhere' })).toBeNull();
+    });
+});
+
+describe('sandbox game: reveal, choose, the rest, tokens by stats, entry costs and manual steps', () => {
+    const spawn = {
+        op: 'token', count: 1, who: 'self', token: 'Eldrazi Spawn', power: 0, toughness: 1,
+        colors: [], types: ['Creature'], subtypes: ['Eldrazi', 'Spawn'], text: 'Sacrifice this token: Add {C}.',
+    };
+    const rumble = { when: 'resolve', steps: [
+        { op: 'reveal', count: 4, who: 'self' },
+        { op: 'choose', count: 1, filter: 'permanent', may: true, to: 'hand' },
+        { op: 'rest', to: 'graveyard' },
+        spawn,
+    ] };
+    const mox = { when: 'entering', steps: [{ op: 'entryDiscard', filter: { types: ['Land'] } }] };
+    const growth = { when: 'resolve', steps: [
+        { op: 'draw', count: 1 },
+        { op: 'manual', text: 'Put two +1/+1 counters on target creature.', hints: [
+            { op: 'life', amount: 3 },
+            { op: 'token', count: 2, token: 'Soldier', power: '1', toughness: '1', types: ['Creature'], subtypes: ['Soldier'], colors: ['white'] },
+            { op: 'teleport' },
+        ] },
+        { op: 'mill', count: 2 },
+    ] };
+    const deck = {
+        name: 'Rumble',
+        cards: [
+            { name: 'Malevolent Rumble', quantity: 4, typeLine: 'Sorcery', abilities: [rumble] },
+            { name: 'Mox Diamond', quantity: 3, typeLine: 'Artifact', abilities: [mox], mana: ['{W}', '{U}'] },
+            { name: 'Growth Spell', quantity: 2, typeLine: 'Sorcery', abilities: [growth], oracleText: 'Draw a card. Put two +1/+1 counters on target creature. Mill two cards.' },
+            { name: 'Forest', quantity: 20, typeLine: 'Basic Land — Forest' },
+            { name: 'Lightning Bolt', quantity: 20, typeLine: 'Instant' },
+        ],
+    };
+    const named = (state, name) => Object.values(state.cards).filter(card => card.name === name).map(card => card.id);
+    const inZone = (state, zone, name) => named(state, name).filter(id => state.zones[zone].includes(id));
+    const toHand = (state, name) => {
+        const id = named(state, name).find(card => !state.zones.hand.includes(card));
+        return [play(state, { type: 'move', id, to: 'hand' }), id];
+    };
+    // Puts these cards on top of the library, the first one on top.
+    const stack = (state, ids) => [...ids].reverse().reduce((current, id) => play(current, { type: 'move', id, to: 'libraryTop' }), state);
+
+    test('Malevolent Rumble: reveals four face up, picks a permanent among them, mills the rest, makes a 0/1 Spawn', () => {
+        let state = play(createPixiSandboxGame(deck, 7), { type: 'keep' });
+        let rumbleId;
+        [state, rumbleId] = toHand(state, 'Malevolent Rumble');
+        const bolts = inZone(state, 'library', 'Lightning Bolt').slice(0, 2);
+        const forests = inZone(state, 'library', 'Forest').slice(0, 2);
+        const top = [bolts[0], forests[0], bolts[1], forests[1]];
+        state = stack(state, top);
+        expect(pixiSandboxGameCardMenu(state, state.cards[rumbleId], 'hand')[0].label)
+            .toBe('Play: Reveal the top 4, You may choose 1, The rest, Create Eldrazi Spawn 0/1');
+
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-action', cardId: rumbleId, actionId: 'ability:0' }));
+        expect(state.zones.revealed, 'face up in their own zone, in order').toEqual(top);
+        expect(state.zones.stack, 'the spell waits on the stack').toEqual([rumbleId]);
+        const scene = pixiSandboxGameScene(state);
+        expect(scene.players[0].zones.find(zone => zone.id === 'revealed').cards.map(card => card.faceDown)).toEqual([false, false, false, false]);
+        const pick = pixiSandboxBar(scene).pick;
+        expect(pick).toEqual(expect.objectContaining({ zone: 'revealed', title: 'Malevolent Rumble: choose 1 for Hand', stop: 'Choose none' }));
+        expect(pick.pickable).toEqual(forests);
+        expect(pixiSandboxGameAction(state, { kind: 'pick', cardId: bolts[0] }), 'an instant is no permanent').toBeNull();
+
+        state = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: forests[1] }));
+        expect(state.pending).toBeNull();
+        expect(state.zones.hand).toContain(forests[1]);
+        expect(state.zones.revealed).toEqual([]);
+        expect(state.zones.graveyard).toEqual([bolts[0], forests[0], bolts[1], rumbleId]);
+        const [token] = state.zones.battlefield.map(id => state.cards[id]);
+        expect(token).toEqual(expect.objectContaining({
+            name: 'Eldrazi Spawn', power: '0', toughness: '1', token: true, typeLine: 'Token Creature — Eldrazi Spawn', oracleText: 'Sacrifice this token: Add {C}.',
+        }));
+        expect(pixiSandboxRow(token)).toBe('creature');
+        expect(state.log.slice(-5)).toEqual([
+            'Revealed the top 4: Lightning Bolt, Forest, Lightning Bolt, Forest.',
+            'Chose Forest: to Hand.',
+            '3 from Revealed to Graveyard: Lightning Bolt, Forest, Lightning Bolt.',
+            'Created a token: Eldrazi Spawn 0/1.',
+            'Malevolent Rumble resolved.',
+        ]);
+    });
+
+    test('a "may" choice can take none, the rest still moves and the token still comes; a choice with nothing that fits goes on', () => {
+        let state = play(createPixiSandboxGame(deck, 7), { type: 'keep' });
+        let rumbleId;
+        [state, rumbleId] = toHand(state, 'Malevolent Rumble');
+        const top = [...inZone(state, 'library', 'Forest').slice(0, 1), ...inZone(state, 'library', 'Lightning Bolt').slice(0, 3)];
+        state = stack(state, top);
+        state = play(state, { type: 'ability', id: rumbleId, ability: 0 });
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+        expect(state.zones.graveyard).toEqual([...top, rumbleId]);
+        expect(state.zones.battlefield.map(id => state.cards[id].name)).toEqual(['Eldrazi Spawn']);
+
+        [state, rumbleId] = toHand(state, 'Malevolent Rumble');
+        const bolts = inZone(state, 'library', 'Lightning Bolt').slice(0, 4);
+        state = stack(state, bolts);
+        state = play(state, { type: 'ability', id: rumbleId, ability: 0 });
+        expect(state.pending, 'no permanent among them: no pick').toBeNull();
+        expect(state.log).toContain('Malevolent Rumble: chose nothing.');
+        expect(state.zones.graveyard.slice(-5)).toEqual([...bolts, rumbleId]);
+    });
+
+    test('a choice the card does not let you decline has no way out but a card', () => {
+        const must = { ...deck, cards: [{ name: 'Impulse', quantity: 4, typeLine: 'Instant', abilities: [{ when: 'resolve', steps: [
+            { op: 'reveal', count: 2 }, { op: 'choose', count: 1, filter: null, to: 'hand' }, { op: 'rest', to: 'libraryBottom' },
+        ] }] }, ...deck.cards.slice(3)] };
+        let state = play(createPixiSandboxGame(must, 3), { type: 'keep' });
+        let impulse;
+        [state, impulse] = toHand(state, 'Impulse');
+        const top = state.zones.library.slice(0, 2);
+        state = play(state, { type: 'ability', id: impulse, ability: 0 });
+        expect(pixiSandboxBar(pixiSandboxGameScene(state)).pick.stop).toBe('');
+        expect(play(state, { type: 'stopPick' })).toBe(state);
+        state = play(state, { type: 'pick', id: top[1] });
+        expect(state.zones.hand).toContain(top[1]);
+        expect(state.zones.library.at(-1), 'the other one to the bottom').toBe(top[0]);
+    });
+
+    test('Mox Diamond: discard a land as it enters, or it goes to the graveyard', () => {
+        let state = play(createPixiSandboxGame(deck, 11), { type: 'keep' });
+        const handLands = () => inZone(state, 'hand', 'Forest');
+        for (const id of state.zones.hand.filter(card => state.cards[card].name !== 'Forest')) state = play(state, { type: 'move', id, to: 'libraryBottom' });
+        while (handLands().length < 1) state = play(state, { type: 'move', id: inZone(state, 'library', 'Forest')[0], to: 'hand' });
+        const [first, second, third] = named(state, 'Mox Diamond');
+        for (const id of [first, second, third]) state = play(state, { type: 'move', id, to: 'hand' });
+        const land = handLands()[0];
+        for (const id of handLands().slice(1)) state = play(state, { type: 'move', id, to: 'libraryBottom' });
+
+        state = play(state, pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: first }));
+        expect(state.zones.hand, 'it waits in the hand while the player answers').toContain(first);
+        const pick = pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+        expect(pick).toEqual(expect.objectContaining({
+            zone: 'hand', title: 'Mox Diamond: discard a fitting card, or it goes to the graveyard', stop: 'Graveyard instead', pickable: [land],
+        }));
+        expect(pixiSandboxGameAction(state, { kind: 'pick', cardId: second }), 'another Mox is no land').toBeNull();
+        state = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: land }));
+        expect([state.pending, pixiSandboxZoneOf(state, first), pixiSandboxZoneOf(state, land)]).toEqual([null, 'battlefield', 'graveyard']);
+        expect(state.log.at(-1)).toBe('Mox Diamond: discarded Forest, it enters.');
+
+        // No land left in hand: straight to the graveyard.
+        state = play(state, { type: 'play', id: second });
+        expect([state.pending, pixiSandboxZoneOf(state, second)]).toEqual([null, 'graveyard']);
+
+        // Declined: to the graveyard too.
+        state = play(state, { type: 'move', id: inZone(state, 'library', 'Forest')[0], to: 'hand' });
+        state = play(state, { type: 'play', id: third });
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+        expect([state.pending, pixiSandboxZoneOf(state, third)]).toEqual([null, 'graveyard']);
+        expect(state.log.at(-1)).toBe('Mox Diamond: not paid, put into the graveyard.');
+    });
+
+    test('a manual step pauses with its text, the rules text and one-click hints, then Done runs the rest', () => {
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
+        let growthId;
+        [state, growthId] = toHand(state, 'Growth Spell');
+        const hand = state.zones.hand.length;
+        state = play(state, { type: 'ability', id: growthId, ability: 0 });
+        expect(state.zones.hand).toHaveLength(hand);
+        expect(state.zones.stack).toEqual([growthId]);
+        let pick = pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+        expect(pick).toEqual(expect.objectContaining({
+            zone: null,
+            title: 'Growth Spell: by hand',
+            text: 'Put two +1/+1 counters on target creature.',
+            detail: 'Draw a card. Put two +1/+1 counters on target creature. Mill two cards.',
+            stop: 'Done',
+        }));
+        expect(pick.hints.map(hint => [hint.id, hint.label, hint.disabled])).toEqual([
+            ['hint:0', 'Gain 3 life', false], ['hint:1', 'Create 2 Soldier 1/1', false],
+        ]);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'hint:0' }));
+        expect(state.life).toBe(23);
+        expect(play(state, { type: 'hint', index: 0 }), 'once').toBe(state);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'hint:1' }));
+        expect(state.zones.battlefield.map(id => state.cards[id].typeLine)).toEqual(['Token Creature — Soldier', 'Token Creature — Soldier']);
+        pick = pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+        expect(pick.hints.every(hint => hint.disabled)).toBe(true);
+        const milled = state.zones.library.slice(0, 2);
+        state = play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+        expect(state.pending).toBeNull();
+        expect(state.zones.graveyard).toEqual([...milled, growthId]);
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'hint:0' }), 'no manual step: no hint').toBeNull();
+    });
+
+    test('the steps a host sends are cleaned: filters, destinations, token stats, hints, manual texts merged', () => {
+        const [ability] = pixiSandboxAbilities({ abilities: [{ when: 'resolve', steps: [
+            { op: 'reveal', count: 99, who: 'opponent' },
+            { op: 'reveal', count: 3 },
+            { op: 'choose', count: 2, filter: 'land', to: 'nowhere' },
+            { op: 'choose', filter: { types: ['Creature'], permanent: true }, may: true, to: 'battlefield' },
+            { op: 'rest', to: 'nowhere' },
+            { op: 'manual', text: 'Shuffle.', hints: [{ op: 'move', to: 'exile' }, { op: 'life', amount: 0 }, { op: 'counter', count: 2 }] },
+            { op: 'rest', to: 'libraryBottom' },
+            { op: 'token', token: ' Spawn ', power: 0, toughness: 1, colors: ['', 'green'], text: 7 },
+        ] }] });
+        expect(ability.steps).toEqual([
+            { op: 'manual' },
+            { op: 'reveal', count: 3 },
+            { op: 'choose', count: 2, filter: { types: ['Land'], subtypes: [], basic: false }, may: false, to: 'hand' },
+            { op: 'choose', count: 1, filter: { types: ['Creature'], subtypes: [], basic: false, permanent: true }, may: true, to: 'battlefield' },
+            { op: 'manual', text: 'Shuffle.', hints: [{ op: 'move', to: 'exile' }, { op: 'counter', counter: '+1/+1', count: 2 }] },
+            { op: 'rest', to: 'libraryBottom' },
+            { op: 'token', count: 1, token: 'Spawn', power: '0', toughness: '1', colors: ['green'] },
+        ]);
+        expect(pixiSandboxAbilities({ abilities: [{ when: 'entering', steps: [{ op: 'entryDiscard', filter: 'land' }] }] }))
+            .toEqual([{ when: 'entering', steps: [{ op: 'entryDiscard', filter: { types: ['Land'], subtypes: [], basic: false } }] }]);
+        expect(pixiSandboxAbilityLabel(ability, resolvePixiSandboxGameLabels())).toContain('Reveal the top 3');
+        expect(pixiSandboxSearchMatches({ permanent: true }, 'Artifact Creature — Golem')).toBe(true);
+        expect(pixiSandboxSearchMatches({ permanent: true }, 'Instant')).toBe(false);
+        expect(pixiSandboxSearchMatches({ permanent: true }, 'Sorcery // Land')).toBe(false);
     });
 });
