@@ -207,11 +207,17 @@ function board({ side, x0, x1, y0, y1, tiltDeg, perspective, creatureHeight, lan
     };
 }
 
+/** A table this short (a phone on its side) gives a player alone the whole height. */
+export const PIXI_SOLO_MAX_HEIGHT = 520;
+
 /**
  * Pixel geometry of the whole table for a viewport. One opponent gives the
  * two-player table; two or more give one column per opponent across the
  * top, each with a compact seat and a smaller tilted board. The local
  * player's board, hand and seat do not move between the two.
+ *
+ * No opponent on a phone on its side (a playtest): the local board takes the
+ * opponent's half too, with a bigger hand and bigger cards.
  *
  * `drawerWidth` is the width the open "Pile · journal" drawer covers on the
  * right; boards stop before it.
@@ -220,24 +226,29 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
     const vw = width / 100;
     const vh = height / 100;
     const multi = opponentCount >= 2;
+    const solo = opponentCount === 0 && height <= PIXI_SOLO_MAX_HEIGHT;
+    const creatureWidth = (solo ? 22 : multi ? 13.5 : 14.5) * vh;
+    const landWidth = (solo ? 17 : multi ? 9 : 9.5) * vh;
+    const localY0 = (solo ? 12 : 51) * vh;
+    const handWidth = (solo ? 22 : 13) * vh;
     const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
     const localX0 = 14 * vw;
     const localX1 = Math.max(localX0 + 20 * vw, Math.min(84 * vw, rightLimit));
     const local = {
         avatar: { radius: 4.75 * vh, x: 1.6 * vw + 4.75 * vh, y: height - 2.2 * vh - 4.75 * vh },
         board: board({
-            creatureHeight: tall((multi ? 13.5 : 14.5) * vh),
+            creatureHeight: tall(creatureWidth),
             gap: 1.1 * vh,
-            landHeight: tall((multi ? 9 : 9.5) * vh),
+            landHeight: tall(landWidth),
             perspective: height * 1.78,
             side: 'local',
             tiltDeg: 8,
             x0: localX0,
             x1: localX1,
-            y0: 51 * vh,
-            y1: 51 * vh + tall((multi ? 13.5 : 14.5) * vh) + 1.1 * vh + tall((multi ? 9 : 9.5) * vh),
+            y0: localY0,
+            y1: localY0 + tall(creatureWidth) + 1.1 * vh + tall(landWidth),
         }),
-        hand: { cardWidth: 13 * vh, centerX: width / 2, spacing: 8.6 * vh, bottom: height },
+        hand: { cardWidth: handWidth, centerX: width / 2, spacing: handWidth * (8.6 / 13), bottom: height },
     };
     let opponents;
     if (!multi) {
@@ -291,9 +302,9 @@ export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth 
             ? opponents.slice(1).map(opponent => opponent.column.x0 - vw / 2)
             : [],
         local,
-        middleY: 48.5 * vh,
+        middleY: (solo ? 5 : 48.5) * vh,
         opponents,
-        prompt: { x: width / 2, y: 48 * vh },
+        prompt: { x: width / 2, y: (solo ? 5 : 48) * vh },
     };
 }
 

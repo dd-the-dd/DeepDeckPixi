@@ -166,6 +166,15 @@ describe('table layout', () => {
     });
 
     test('four players: three compact seats in three columns, yours unchanged in place', () => {
+        // A player alone on a phone on its side: the board starts at the top, the cards grow, nothing overlaps the hand.
+        const phone = { height: 340, width: 844 };
+        const solo = pixiTableLayout({ ...phone, opponentCount: 0 }).local;
+        const duel = pixiTableLayout(phone).local;
+        expect(solo.board.y0).toBeLessThan(phone.height * 0.2);
+        expect(solo.board.y1).toBeLessThan(phone.height * 0.78);
+        expect(solo.board.creatureHeight).toBeGreaterThan(duel.board.creatureHeight * 1.4);
+        expect(solo.hand.cardWidth).toBeGreaterThan(duel.hand.cardWidth * 1.4);
+        expect(pixiTableLayout({ height: 1000, opponentCount: 0, width: 1600 }).local).toEqual(pixiTableLayout({ height: 1000, width: 1600 }).local);
         const two = pixiTableLayout({ height: 1000, width: 1600 });
         const four = pixiTableLayout({ height: 1000, opponentCount: 3, width: 1600 });
         expect(four.opponents).toHaveLength(3);

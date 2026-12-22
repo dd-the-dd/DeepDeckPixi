@@ -101,6 +101,21 @@ export function pixiSandboxCardMenu(scene, card) {
 }
 
 /**
+ * Where a card of a sandbox table may be dragged: its own `drops`, `{ id, label, target }`.
+ * `target` is another permanent (an Equipment's creature); without one, `id` is a zone.
+ */
+export function pixiSandboxCardDrops(scene, card) {
+    if (!pixiSandboxBar(scene)) return [];
+    const drops = card?.drops ?? card?.raw?.drops;
+    return (Array.isArray(drops) ? drops : [])
+        .map(entry => {
+            const drop = item(entry);
+            return drop && { id: drop.id, label: drop.label, target: text(entry.target, 80) || null };
+        })
+        .filter(Boolean);
+}
+
+/**
  * Where a floating menu opens: at `anchor`, or above it / to its left when
  * the page lacks room below / to the right, always inside the page with an
  * 8px margin (a menu taller than the page scrolls from its top).

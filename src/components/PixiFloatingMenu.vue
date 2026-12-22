@@ -98,6 +98,18 @@ defineExpose({ element });
     font: 14px/1.3 system-ui, "Segoe UI", sans-serif;
 }
 
+/* A phone on its side: two columns, so the menu fits without scrolling. */
+@media (max-height: 480px) {
+    .pixi-floating-menu {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(130px, 1fr));
+        max-width: min(420px, calc(100vw - 16px));
+        font-size: 13px;
+    }
+
+    .pixi-floating-menu strong { grid-column: 1 / -1; }
+}
+
 .pixi-floating-menu strong {
     padding: 2px 4px 4px;
     overflow: hidden;

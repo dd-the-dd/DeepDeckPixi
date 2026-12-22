@@ -105,7 +105,10 @@ h(PixiSandboxTable, {
 ```
 
 Each card opens a menu of what it can do where it stands; a double-click
-plays it (taps it on the battlefield). The command and menu letters work from the
+plays it (taps it on the battlefield). A card can also be dragged: while it is
+held, the zones it may go to appear, and an Equipment or an Aura can be dropped
+on a permanent. On a touch screen one tap taps a permanent (or opens the menu of
+any other card) and a long press opens the menu. The command and menu letters work from the
 keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its

@@ -27,7 +27,8 @@
           @mouseleave="emit('leave')"
           @focus="emit('hover', entry.card)"
           @blur="emit('leave')"
-          @click="emit('pick', entry.card)"
+          @pointerdown="emit('press', entry.card, $event)"
+          @click="emit('pick', entry.card, $event)"
         >
           <span>{{ entry.name }}</span>
           <b v-if="entry.count > 1">×{{ entry.count }}</b>
@@ -56,7 +57,7 @@ const props = defineProps({
     // The name of the card whose preview shows, to mark it.
     previewName: { default: '', type: String },
 });
-const emit = defineEmits(['hover', 'leave', 'pick', 'open-zone']);
+const emit = defineEmits(['hover', 'leave', 'pick', 'press', 'open-zone']);
 
 const list = computed(() => pixiZoneListEntries(props.zone));
 const title = computed(() => {
@@ -124,6 +125,13 @@ const title = computed(() => {
     font: inherit;
     text-align: left;
     cursor: pointer;
+    /* A finger scrolls the list up and down, and drags a card out of it sideways. */
+    touch-action: pan-y;
+}
+
+@media (pointer: coarse) {
+    .pixi-zone-list-names button { align-items: center; min-height: 28px; }
+    .pixi-zone-list-open { min-width: 28px; min-height: 28px; }
 }
 
 .pixi-zone-list-names button span {

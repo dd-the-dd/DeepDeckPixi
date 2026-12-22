@@ -509,6 +509,35 @@ export function pixiFloatingMenuPlacement(
     viewport: { width: number; height: number },
     margin?: number,
 ): { left: number; top: number };
+/** Where a sandbox card may be dragged: a zone (`target` null) or another permanent (`target`, its card id). */
+export interface PixiSandboxDrop { id: string; label: string; target: string | null }
+/** A sandbox card's `drops`; the table emits `sandbox-drop` `{ cardId, to }` with the drop's id. */
+export function pixiSandboxCardDrops(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxDrop[];
+/** A table this short gives a player alone the whole height. */
+export const PIXI_SOLO_MAX_HEIGHT: number;
+export const PIXI_SANDBOX_DRAG_DISTANCE: number;
+export const PIXI_SANDBOX_LONG_PRESS_MS: number;
+type PixiSandboxPoint = { x: number; y: number };
+/** Tells a tap, a long press and a drag apart, one pointer at a time. */
+export function pixiSandboxGesture<T = unknown>(options?: {
+    delay?: number;
+    distance?: number;
+    onDrag?: (subject: T, point: PixiSandboxPoint) => void;
+    onDrop?: (subject: T, point: PixiSandboxPoint) => void;
+    onEnd?: () => void;
+    onLongPress?: (subject: T, point: PixiSandboxPoint) => void;
+    onStart?: (subject: T, point: PixiSandboxPoint) => void;
+    timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
+}): {
+    readonly consumed: boolean;
+    readonly dragging: boolean;
+    cancel(): void;
+    move(pointerId: number, point: PixiSandboxPoint): void;
+    press(pointerId: number, point: PixiSandboxPoint, subject: T, options?: { draggable?: boolean; longPress?: boolean }): void;
+    release(pointerId: number, point: PixiSandboxPoint): void;
+};
+/** The id of the smallest box under `point`, or null. */
+export function pixiSandboxDropAt(point: PixiSandboxPoint, boxes: Array<{ id: string; box: { left: number; right: number; top: number; bottom: number } }>): string | null;
 /** Two taps closer than this are a double-click. */
 export const PIXI_SANDBOX_DOUBLE_TAP_MS: number;
 /** Tells a single tap (run once the double-tap window is over) from a double tap. */
@@ -659,6 +688,8 @@ export type PixiSandboxGameEvent =
     | { kind: 'action'; actionId: string }
     | { kind: 'card-action'; actionId: string; cardId: string }
     | { kind: 'card-double-click'; cardId: string }
+    /** A dragged card: `to` is one of its `drops`. */
+    | { kind: 'card-drop'; cardId: string; to: string }
     | { kind: 'zone-action'; actionId: string; count?: number };
 
 export const PIXI_SANDBOX_OPENING_HAND: number;
@@ -678,6 +709,8 @@ export function pixiSandboxGamePlayerMenu(state: PixiSandboxGameState, labels?: 
 export function pixiSandboxGameCardMenu(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
 /** A zone's operations (`zone:<from>:<to>`); a `counted` one takes the player's number. */
 export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: string, labels?: PixiSandboxGameLabels): Array<PixiSandboxItem & { counted?: boolean }>;
+/** Where a card may be dragged from its zone, read from its menu. */
+export function pixiSandboxGameCardDrops(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): Array<{ id: string; label: string; target?: string }>;
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
 export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
 export function pixiSandboxIsSpell(typeLine: string): boolean;
