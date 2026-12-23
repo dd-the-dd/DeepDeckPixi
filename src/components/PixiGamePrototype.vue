@@ -6037,7 +6037,19 @@ button {
     align-items: flex-end;
     gap: 1.2cqh;
     max-width: 34cqw;
+    /* The space between its controls belongs to the cards under it (the end of a full hand). */
+    pointer-events: none;
 }
+
+/* What it shows takes the clicks: its buttons, and the boxes with a background of their own. */
+.pixi-actions.pixi-spectator-controls,
+.pixi-actions > button,
+.pixi-actions-secondary button,
+.pixi-extension-controls,
+.pixi-settings,
+.pixi-settings-menu,
+.pixi-sandbox-prompt,
+.pixi-decision-host > :deep(*) { pointer-events: auto; }
 
 .pixi-extension-controls:empty { display: none; }
 
@@ -6316,7 +6328,9 @@ button {
 /* The hand takes the bottom middle there: the seat stays in the margin left of the battlefield,
    its portrait and name in the corner, its chips on their own lines above, then its lists. */
 @container (min-width: 701px) and (max-height: 520px) {
-    .pixi-sandbox .pixi-player-hud-local { flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
+    /* The layout places the seat's top inline: without it the box is as tall as what it holds,
+       so its lists (above the box) never cover its chips. */
+    .pixi-sandbox .pixi-player-hud-local { top: auto !important; flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
     .pixi-sandbox .pixi-player-hud-local .pixi-player-identity { display: contents; }
     .pixi-sandbox .pixi-player-hud-local .pixi-plate { flex: 1 1 0; width: auto; min-width: 0; }
     .pixi-sandbox .pixi-player-hud-local .pixi-mana-pool { flex: 0 0 100%; flex-wrap: wrap; }
