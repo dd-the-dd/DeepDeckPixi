@@ -60,6 +60,9 @@ test('keys the two damage windows of a first-strike combat apart', () => {
                 options: [{ id: 'pass:me:0', kind: 'passPriority', label: 'Pass priority', playerId: 'me' }],
                 playerId: 'me',
             },
+            revision: 1,
+            schemaVersion: 'mtg-game-session/v1',
+            sessionId: 'game-session:1',
             state: {
                 activePlayer: 0,
                 events: kinds.map((kind, sequence) => ({ kind, sequence, turnNumber: 3 })),
