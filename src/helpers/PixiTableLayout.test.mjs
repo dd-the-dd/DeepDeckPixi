@@ -6,6 +6,7 @@ import {
     pixiBoardQuad,
     pixiBoardRows,
     pixiCardTypeCategory,
+    pixiCardTypes,
     pixiDashedQuadratic,
     pixiHandFanB,
     pixiHandHoverLift,
@@ -20,6 +21,7 @@ import {
     pixiPlayerAvatarUrl,
     pixiScryfallImageVariant,
     pixiTableLayout,
+    pixiZoneCardShown,
     pixiZoneFilters,
     pixiBoardEdgePoint,
     pixiQuadrantAttackPath,
@@ -275,8 +277,24 @@ describe('seat details', () => {
         expect(pixiCardTypeCategory('Land — Urza’s Saga')).toBe('land');
         expect(pixiCardTypeCategory('Instant')).toBe('instant');
         expect(pixiCardTypeCategory('')).toBe('other');
-        expect(pixiZoneFilters([{ typeLine: 'Instant' }, { typeLine: 'Land' }])).toEqual(['all', 'land', 'instant']);
+        expect(pixiZoneFilters([{ typeLine: 'Instant' }, { typeLine: 'Land' }, { raw: { typeLine: 'Instant' } }]))
+            .toEqual([{ count: 1, type: 'land' }, { count: 2, type: 'instant' }]);
         expect(pixiZoneFilters([{ typeLine: 'Instant' }])).toEqual([]);
+    });
+
+    test('a card counts under each of its types, and shows under any checked one and the searched name', () => {
+        expect(pixiCardTypes('Artifact Creature — Construct')).toEqual(['creature', 'artifact']);
+        expect(pixiCardTypes('Legendary Creature — Human Islander'), 'a subtype is no type').toEqual(['creature']);
+        expect(pixiCardTypes('')).toEqual(['other']);
+        const thopter = { name: 'Ornithopter', typeLine: 'Artifact Creature — Thopter' };
+        expect(pixiZoneFilters([thopter, { typeLine: 'Land' }])).toEqual([
+            { count: 1, type: 'land' }, { count: 1, type: 'creature' }, { count: 1, type: 'artifact' },
+        ]);
+        expect(pixiZoneCardShown(thopter)).toBe(true);
+        expect(pixiZoneCardShown(thopter, { types: ['land', 'artifact'] })).toBe(true);
+        expect(pixiZoneCardShown(thopter, { types: ['land', 'instant'] })).toBe(false);
+        expect(pixiZoneCardShown({ name: 'Lim-Dûl’s Vault', typeLine: 'Instant' }, { search: ' dul' }), 'accents and case do not matter').toBe(true);
+        expect(pixiZoneCardShown(thopter, { search: 'vault' })).toBe(false);
     });
 
     test('takes a portrait from the host or the commander art', () => {

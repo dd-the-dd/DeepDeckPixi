@@ -1,7 +1,7 @@
 /**
- * Zone lists: a visual preference that unrolls a player's public piles under
- * their seat as a compact list of card names, like a graveyard spread out on
- * a real table. One helper for every zone and every player, in a sandbox and
+ * Zone lists: a player's public piles unrolled by their seat as a compact list
+ * of card names, like a graveyard spread out on a real table. The local
+ * player's are unrolled without a click; the others' when the viewer asks. One helper for every zone and every player, in a sandbox and
  * in a match alike: a list only ever names what the scene shows the viewer.
  * The viewer's choices live in the visual preferences (PixiVisualPreferences.mjs).
  */
@@ -11,25 +11,27 @@ export const PIXI_ZONE_LIST_ZONES = Object.freeze(['graveyard', 'exile', 'sidebo
 
 /**
  * The zone-list settings from the visual preferences: the piles that unroll,
- * whether opponents' piles do too, and whether lists start open.
+ * whether opponents' piles do too, and whether lists are unrolled at all
+ * (`pinned`).
  */
 export function pixiZoneListSettings(preferences) {
     const flag = (key, fallback) => (typeof preferences?.[key] === 'boolean' ? preferences[key] : fallback);
     return {
         zones: PIXI_ZONE_LIST_ZONES.filter(zone => flag(`zoneList${zone[0].toUpperCase()}${zone.slice(1)}`, true)),
-        opponents: flag('zoneListOpponents', true),
-        pinned: flag('zoneListPinned', false),
+        opponents: flag('zoneListOpponents', false),
+        pinned: flag('zoneListPinned', true),
     };
 }
 
 /**
- * Whether a player's zone unrolls as a list. A sideboard is listed only for
- * its owner (the local player): it is hidden from the opponent.
+ * Whether a player's zone is unrolled as a list. A sideboard is listed only for
+ * its owner (the local player), and only in a sandbox, where its cards can be
+ * played with: it is hidden from the opponent.
  */
-export function pixiZoneListed(settings, player, zoneId) {
-    if (!player || !settings?.zones?.includes(zoneId)) return false;
-    if (zoneId === 'sideboard') return Boolean(player.local);
-    return Boolean(player.local) || settings.opponents !== false;
+export function pixiZoneListed(settings, player, zoneId, { sandbox = false } = {}) {
+    if (!player || settings?.pinned === false || !settings?.zones?.includes(zoneId)) return false;
+    if (zoneId === 'sideboard') return sandbox && Boolean(player.local);
+    return Boolean(player.local) || settings.opponents === true;
 }
 
 function visible(card) {
@@ -37,9 +39,12 @@ function visible(card) {
     return Boolean(name) && (!card.faceDown || Boolean(card.knownToViewer));
 }
 
+const usable = card => Boolean(card?.actionable || card?.targetable);
+
 /**
  * The list of a zone: its known cards newest first, the copies of a name
- * grouped (`count`), and how many cards it holds that the viewer may not see
+ * grouped (`count`; `card` is the copy a click acts on: the newest one that can
+ * be acted on, else the newest), and how many cards it holds that the viewer may not see
  * (face down, or counted by the engine without being shown). A face-down card
  * is never named.
  */
@@ -54,6 +59,7 @@ export function pixiZoneListEntries(zone) {
         const entry = byName.get(name);
         if (entry) {
             entry.count += 1;
+            if (!usable(entry.card) && usable(card)) entry.card = card;
             continue;
         }
         const created = { id: String(card.id ?? name), name, count: 1, card };

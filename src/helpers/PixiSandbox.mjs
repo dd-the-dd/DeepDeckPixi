@@ -75,8 +75,6 @@ export function pixiSandboxBar(scene) {
         offers: list(sandbox.offers, 5),
         pick: sandboxPick(sandbox.pick),
         playerMenu: list(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
-        // A zone's own menu (a click on its chip), before the table's "Show cards": the library's Draw.
-        zoneMenus: { library: list(sandbox.zoneMenus?.library, PIXI_SANDBOX_MAX_MENU_ITEMS) },
     };
 }
 

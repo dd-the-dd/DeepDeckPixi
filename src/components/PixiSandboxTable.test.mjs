@@ -177,6 +177,40 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
+    test('my graveyard is unrolled without a click, and a click on a name opens its card menu', async () => {
+        localStorage.clear();
+        const cards = [...deck.cards, { name: 'Pyroblast', quantity: 2, zone: 'sideboard', typeLine: 'Instant' }];
+        const wrapper = mount(PixiSandboxTable, { props: { deck: { ...deck, cards }, seed: 5 }, attachTo: document.body });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        await wrapper.vm.$nextTick();
+        const lists = () => wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone'));
+        expect(lists(), 'an empty pile takes no room').toEqual(['sideboard']);
+        const bolts = wrapper.vm.state.zones.library.filter(id => wrapper.vm.state.cards[id].name === 'Lightning Bolt').slice(0, 2);
+        for (const cardId of bolts) game.vm.$emit('sandbox-card-action', { actionId: 'move:graveyard', cardId });
+        await wrapper.vm.$nextTick();
+        expect(lists()).toEqual(['graveyard', 'sideboard']);
+
+        // The two copies are one line; the menu acts on one of them.
+        const line = wrapper.get('.pixi-zone-list[data-zone="graveyard"] .pixi-zone-list-names button');
+        expect(line.text()).toBe('Lightning Bolt×2');
+        await line.trigger('click');
+        const items = () => [...document.body.querySelectorAll('.pixi-floating-menu button')];
+        expect(items().map(button => button.textContent.trim()))
+            .toEqual(expect.arrayContaining(['PlayP', 'BattlefieldB', 'HandH', 'ExileE', 'Library top', 'Library bottom']));
+        expect(wrapper.find('.pixi-zone-inspector').exists(), 'no viewer in between').toBe(false);
+        items().find(button => button.textContent.includes('Hand')).click();
+        await wrapper.vm.$nextTick();
+        expect(wrapper.vm.state.zones.graveyard).toEqual([bolts[0]]);
+        expect(wrapper.vm.state.zones.hand).toContain(bolts[1]);
+
+        // The chip opens the viewer and leaves the list alone.
+        await wrapper.get('.pixi-zone-chip[data-zone="graveyard"]').trigger('click');
+        expect(wrapper.get('.pixi-zone-inspector').text()).toContain('Lightning Bolt');
+        expect(lists()).toEqual(['graveyard', 'sideboard']);
+        wrapper.unmount();
+    });
+
     test('progresses like a match: Pass turn, Draw from the library, Resolve, storm and the mana pool', async () => {
         const storm = {
             name: 'Ruby Storm',
@@ -186,10 +220,9 @@ describe('PixiSandboxTable', () => {
                 { name: 'Spirebluff Canal', quantity: 20, typeLine: 'Land', mana: ['{U}', '{R}'] },
             ],
         };
-        const wrapper = mount(PixiSandboxTable, { props: { deck: storm, seed: 2, labels: { showCards: 'Show cards' } }, attachTo: document.body });
+        const wrapper = mount(PixiSandboxTable, { props: { deck: storm, seed: 2 }, attachTo: document.body });
         const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
         const primary = () => wrapper.get('.pixi-actions .pixi-control-primary');
-        const items = () => [...document.body.querySelectorAll('.pixi-floating-menu button')];
         const stormChip = () => wrapper.get('.pixi-seat-counter[data-counter="storm"]').text();
         await primary().trigger('click');
         expect(stormChip()).toBe('Storm 0');
@@ -200,17 +233,28 @@ describe('PixiSandboxTable', () => {
         await primary().trigger('click');
         expect([wrapper.vm.state.turn, wrapper.vm.state.zones.hand.length]).toEqual([2, hand + 1]);
 
-        // The library: Draw first, then its viewer.
+        // A click on the library opens its one panel: how many, what to do with them, then the cards.
         await wrapper.get('.pixi-zone-chip[data-zone="library"]').trigger('click');
-        // Draw shows its letter, D.
-        expect(items().map(button => button.textContent.trim())).toEqual(['DrawD', 'Show cards']);
-        items()[0].click();
+        expect(document.body.querySelector('.pixi-floating-menu'), 'no menu in between').toBeNull();
+        const operations = () => wrapper.findAll('.pixi-zone-inspector .pixi-zone-ops > button');
+        expect(operations()[0].text()).toBe('Draw 1');
+        await wrapper.findAll('.pixi-zone-ops-count button')[1].trigger('click');
+        expect(operations().map(button => button.text()))
+            .toEqual(['Draw 2', 'Mill 2', 'Exile the top 2', 'Look at the top 2', 'Put the top 2 on the bottom', 'Shuffle']);
+        await operations()[0].trigger('click');
+        expect(wrapper.vm.state.zones.hand).toHaveLength(hand + 3);
+        expect(wrapper.find('.pixi-zone-inspector').exists(), 'the panel stays for the next one').toBe(true);
+
+        // Its cards come sorted; looking at the top shows those first, numbered, whatever was checked.
+        expect(wrapper.findAll('.pixi-zone-top')).toHaveLength(0);
+        await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        const shown = () => wrapper.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
+        expect(new Set(shown())).toEqual(new Set(['Mountain', 'Spirebluff Canal']));
+        await operations()[3].trigger('click');
         await wrapper.vm.$nextTick();
-        expect(wrapper.vm.state.zones.hand).toHaveLength(hand + 2);
-        await wrapper.get('.pixi-zone-chip[data-zone="library"]').trigger('click');
-        items()[1].click();
-        await wrapper.vm.$nextTick();
-        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
+        expect(wrapper.findAll('.pixi-zone-top').map(badge => badge.text())).toEqual(['1', '2']);
+        expect(shown().slice(0, 2)).toEqual(wrapper.vm.state.zones.library.slice(0, 2).map(id => wrapper.vm.state.cards[id].name));
+        expect(shown(), 'every card again').toHaveLength(wrapper.vm.state.zones.library.length);
         await wrapper.get('.pixi-zone-inspector .pixi-zone-close').trigger('click');
 
         // A spell cast: storm counts it, and the pass button resolves it.

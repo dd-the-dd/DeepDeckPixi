@@ -29,7 +29,9 @@ export const PixiGame: DefineComponent<{
      * Host defaults for the visual preferences ({@link PIXI_VISUAL_PREFERENCES});
      * the viewer's own choice in the settings' "Visual preferences" wins.
      * Emits `sandbox-zone-action` ({ actionId, count, playerId, zoneId }) for a
-     * sandbox zone's `menu`.
+     * sandbox zone's `menu`. A zone's `cards` read newest first; `order: 'top-first'`
+     * reads them as given, from the top; `order: 'sorted'` reads them as given too,
+     * the first `knownTop` numbered from the top and the others in no known order.
      */
     visualPreferences?: Partial<PixiVisualPreferenceValues> | null;
 }>;
@@ -94,8 +96,6 @@ export interface PixiLabels {
     logEmpty: string;
     localBattlefield: string;
     manaPool: string;
-    /** A sandbox library's last menu entry, which opens its viewer (en: "Show cards"). */
-    showCards: string;
     /** A percentage, `{value}` the number: French '{value} %', English '{value}%'. */
     percent: string;
     /** Accessible name of the best-of-N pips; read as "<label> : 1/2". */
@@ -470,8 +470,6 @@ export interface PixiSandboxBar {
     offers: Array<PixiSandboxItem & { suggested?: boolean }>;
     /** The local seat's own menu (a click on its portrait): each entry emits `sandbox-action`. */
     playerMenu: PixiSandboxItem[];
-    /** A zone's own menu, on a click on its chip, before the table's "Show cards" (the library's Draw); each emits `sandbox-action`. */
-    zoneMenus: { library: PixiSandboxItem[] };
     /**
      * What a running ability waits for: a click on one of `pickable` in `zone` emits
      * `sandbox-pick` `{ cardId, to }` (`to` among `destinations` when there are some);
@@ -678,6 +676,8 @@ export interface PixiSandboxDeck {
 export type PixiSandboxGameLabels = typeof defaultPixiSandboxGameLabels;
 export type PixiSandboxGameState = Record<string, unknown> & {
     name: string;
+    /** The cards whose place in the library the player learned; a shuffle forgets them. */
+    seen: string[];
     zones: Record<'library' | 'hand' | 'battlefield' | 'stack' | 'graveyard' | 'exile' | 'command' | 'sideboard' | 'revealed', string[]>;
     kept: boolean;
     turn: number;

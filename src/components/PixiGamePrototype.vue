@@ -120,7 +120,7 @@
             class="pixi-orb-float"
           >{{ orbHits[player.id].delta > 0 ? '+' : '−' }}{{ Math.abs(orbHits[player.id].delta) }}</em></span>
         </button>
-        <!-- Zone lists: the public piles unrolled as names (table option). -->
+        <!-- Zone lists: the public piles unrolled as names; a click on one is a click on its card. -->
         <div v-if="openZoneLists(player).length" class="pixi-zone-lists">
           <PixiZoneList
             v-for="chip in openZoneLists(player)"
@@ -129,9 +129,10 @@
             :zone="chip.zone"
             :labels="labels"
             :preview-name="previewCard?.name ?? ''"
+            :highlight="!sandboxBar"
             @hover="emitCardHover"
             @leave="leaveCardHover"
-            @pick="pickZoneListCard"
+            @pick="(card, event) => pickZoneListCard(card, { player, zone: chip.zone }, event)"
             @press="(card, event) => pressZoneCard(card, { player, zone: chip.zone }, event)"
             @open-zone="openKnownZone(player, chip.zone)"
           />
@@ -188,10 +189,10 @@
               :key="chip.id"
               :type="zoneChipOpenable(chip) ? 'button' : undefined"
               class="pixi-zone-chip"
-              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) || zoneListOpen(player, chip.id) }"
+              :class="{ z: zoneChipOpenable(chip), actionable: chip.actionable, open: isZoneOpen(player, chip.id) }"
               :data-zone="chip.id"
-              :aria-expanded="zoneListed(player, chip.id) ? String(zoneListOpen(player, chip.id)) : undefined"
-              @click="zoneChipOpenable(chip) && handleZoneChip(player, chip, $event)"
+              :aria-haspopup="zoneChipOpenable(chip) ? 'dialog' : undefined"
+              @click="zoneChipOpenable(chip) && openKnownZone(player, chip.zone)"
             >
               {{ chip.label }} <b>{{ chip.count }}</b>
             </component>
@@ -1161,16 +1162,24 @@
           role="group"
           :aria-label="labels.zoneOperations"
         >
-          <label v-if="inspectedZone.zone.menu.some(item => item.counted)" class="pixi-zone-ops-count">
-            {{ labels.zoneCount }}
-            <input
-              v-model.number="zoneOperationCount"
-              type="number"
-              min="1"
-              :max="Math.max(1, inspectedZone.zone.count ?? inspectedZone.zone.cards.length)"
-              inputmode="numeric"
-            >
-          </label>
+          <div v-if="inspectedZone.zone.menu.some(item => item.counted)" class="pixi-zone-ops-count">
+            <button type="button" :aria-label="labels.zoneCountLess" :disabled="zoneOperationCount <= 1" @click="stepZoneCount(-1)">
+              −
+            </button>
+            <label>
+              {{ labels.zoneCount }}
+              <input
+                v-model.number="zoneOperationCount"
+                type="number"
+                min="1"
+                :max="inspectedZoneSize"
+                inputmode="numeric"
+              >
+            </label>
+            <button type="button" :aria-label="labels.zoneCountMore" :disabled="zoneOperationCount >= inspectedZoneSize" @click="stepZoneCount(1)">
+              +
+            </button>
+          </div>
           <button
             v-for="item in inspectedZone.zone.menu"
             :key="item.id"
@@ -1181,33 +1190,49 @@
             {{ zoneOperationLabel(item) }}
           </button>
         </div>
-        <div v-if="zoneFilters.length" class="pixi-zone-filters">
-          <button
-            v-for="filter in zoneFilters"
-            :key="filter"
-            type="button"
-            :class="{ on: zoneFilter === filter }"
-            :aria-pressed="zoneFilter === filter ? 'true' : 'false'"
-            @click="zoneFilter = filter"
+        <div v-if="zoneFilters.length || zoneSearchable" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
+          <template v-if="zoneFilters.length">
+            <button
+              type="button"
+              :class="{ on: !zoneTypes.length }"
+              :aria-pressed="zoneTypes.length ? 'false' : 'true'"
+              @click="zoneCheckedTypes = []"
+            >
+              {{ labels.zoneAll }} <b>{{ inspectedZone.zone.cards.length }}</b>
+            </button>
+            <label
+              v-for="filter in zoneFilters"
+              :key="filter.type"
+              :class="{ on: zoneTypes.includes(filter.type) }"
+              :data-type="filter.type"
+            >
+              <input type="checkbox" :checked="zoneTypes.includes(filter.type)" @change="toggleZoneType(filter.type)">
+              {{ labels.cardTypes[filter.type] }} <b>{{ filter.count }}</b>
+            </label>
+          </template>
+          <input
+            v-if="zoneSearchable"
+            v-model="zoneSearch"
+            type="search"
+            :placeholder="labels.zoneSearch"
+            :aria-label="labels.zoneSearch"
           >
-            {{ filter === 'all' ? labels.zoneAll : labels.cardTypes[filter] }}
-          </button>
         </div>
-        <div class="pixi-zone-inspector-grid">
+        <div ref="zoneGrid" class="pixi-zone-inspector-grid">
           <button
-            v-for="card in zoneCardsNewestFirst"
+            v-for="{ card, top } in zoneCardsShown"
             :key="card.id"
             type="button"
             :class="{
               linked: card.linkedTo,
-              out: !zoneCardMatches(card) || (zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id))),
+              out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
               pickable: zonePick(inspectedZone) && sandboxBar.pick.pickable.includes(String(card.id)),
               actionable: card.actionable,
               targetable: card.targetable,
             }"
             @pointerdown="pressZoneCard(card, inspectedZone, $event)"
             @dragstart.prevent
-            @click="handleKnownZoneCardClick(card, inspectedZone.player, inspectedZone.zone.id, $event)"
+            @click="handleKnownZoneCardClick(card, inspectedZone, $event)"
             @focus="emitCardHover(card)"
             @blur="leaveCardHover"
             @mouseenter="emitCardHover(card)"
@@ -1216,13 +1241,14 @@
             <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
             <span>{{ card.name }}</span>
             <small v-if="card.linkedTo">{{ labels.linkedExile }}</small>
+            <b v-if="top" class="pixi-zone-top" :title="labels.zoneFromTop.replace('{n}', top)">{{ top }}</b>
           </button>
-          <p v-if="!zoneCardsNewestFirst.length" class="pixi-zone-empty">
+          <p v-if="!zoneCardsShown.length" class="pixi-zone-empty">
             {{ labels.zoneEmpty }}
           </p>
         </div>
         <p class="pixi-zone-hint">
-          {{ inspectedZone.zone.order === 'top-first' ? labels.zoneHintTop : labels.zoneHint }}
+          {{ zoneHint(inspectedZone.zone) }}
         </p>
       </div>
     </div>
@@ -1296,7 +1322,6 @@ import {
     pixiBoardProjection,
     pixiBoardQuad,
     pixiBoardRows,
-    pixiCardTypeCategory,
     pixiDashedQuadratic,
     pixiHandFanB,
     pixiHandHoverLift,
@@ -1312,6 +1337,7 @@ import {
     pixiPortraitTable,
     pixiQuadrantAttackPath,
     pixiTableLayout,
+    pixiZoneCardShown,
     pixiZoneFilters,
 } from '../helpers/PixiTableLayout.mjs';
 import {
@@ -1480,7 +1506,7 @@ const props = defineProps({
         type: Object,
     },
     // The host's defaults for the visual preferences (PIXI_VISUAL_PREFERENCES),
-    // e.g. `{ zoneListPinned: true }`. The viewer's own choice in the settings
+    // e.g. `{ zoneListOpponents: true }`. The viewer's own choice in the settings
     // menu's "Visual preferences", saved on the device, wins.
     visualPreferences: {
         default: null,
@@ -1546,13 +1572,14 @@ const compactViewport = ref(typeof window !== 'undefined' && window.innerWidth <
 const focusedOpponentId = ref('');
 const inspectedZoneKey = ref(null);
 const zoneInspectorElement = ref(null);
-const zoneFilter = ref('all');
+const zoneGrid = ref(null);
+// The viewer's filters: the types checked (none: every card) and a name.
+const zoneCheckedTypes = ref([]);
+const zoneSearch = ref('');
 const zoneOperationCount = ref(1);
 const savedVisualPreferences = ref(loadPixiVisualPreferences());
 const visualPreferences = computed(() => resolvePixiVisualPreferences(savedVisualPreferences.value, props.visualPreferences));
 const zoneListSettings = computed(() => pixiZoneListSettings(visualPreferences.value));
-// The lists the player opened or closed by hand, by `playerId:zoneId`.
-const zoneListToggles = ref({});
 const swipeStartX = ref(null);
 const drawerOpen = ref(typeof window === 'undefined' || window.innerWidth >= 1280);
 const settingsOpen = ref(false);
@@ -1766,12 +1793,35 @@ const inspectedZone = computed(() => {
     });
     return player && zone ? { player, zone } : null;
 });
+const inspectedZoneSize = computed(() => Math.max(1, Number(inspectedZone.value?.zone.count ?? inspectedZone.value?.zone.cards?.length ?? 0)));
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
-// Zones list their oldest card first; the viewer shows the newest first.
-// A pile reads newest first; a zone that says `order: 'top-first'` (a library) from its top.
-const zoneCardsNewestFirst = computed(() => {
-    const cards = inspectedZone.value?.zone.cards ?? [];
-    return inspectedZone.value?.zone.order === 'top-first' ? [...cards] : [...cards].reverse();
+// A checked type whose last card left the zone no longer filters it.
+const zoneTypes = computed(() => zoneCheckedTypes.value.filter(type => zoneFilters.value.some(filter => filter.type === type)));
+// A handful of cards is read at a glance: a name field is for more.
+const ZONE_SEARCH_FROM = 8;
+const zoneSearchable = computed(() => (inspectedZone.value?.zone.cards ?? []).length >= ZONE_SEARCH_FROM);
+/**
+ * The cards of the open viewer, filtered. A pile lists its oldest card first and
+ * reads newest first; a zone with an `order` reads as it is given: `top-first`
+ * from its top, `sorted` (a sandbox library) with its `knownTop` first cards
+ * numbered from the top. The cards an ability asks for come first in the latter.
+ */
+const zoneCardsShown = computed(() => {
+    const zone = inspectedZone.value?.zone;
+    if (!zone) return [];
+    const sorted = zone.order === 'sorted';
+    const cards = (zone.order ? zone.cards : [...zone.cards].reverse())
+        .map((card, index) => ({ card, top: sorted && index < (zone.knownTop ?? 0) ? index + 1 : 0 }))
+        .filter(({ card }) => pixiZoneCardShown(card, { search: zoneSearchable.value ? zoneSearch.value : '', types: zoneTypes.value }));
+    if (!sorted || !zonePick(inspectedZone.value)) return cards;
+    const wanted = new Set(sandboxBar.value.pick.pickable);
+    return [...cards.filter(({ card }) => wanted.has(String(card.id))), ...cards.filter(({ card }) => !wanted.has(String(card.id)))];
+});
+// The top of the library was just looked at: those cards show, whatever the filters.
+watch(() => [inspectedZoneKey.value, inspectedZone.value?.zone.knownTop ?? 0], ([key, known], [previousKey, previous]) => {
+    if (key !== previousKey || known <= previous) return;
+    resetZoneFilters();
+    if (zoneGrid.value) zoneGrid.value.scrollTop = 0;
 });
 const displayStackItems = computed(() => groupStackItems((activeScene.value.stack ?? [])
     .map(item => (item?.name ? { ...item, name: pixiStackItemName(item.name) } : item))));
@@ -3825,49 +3875,29 @@ function zoneChips(player) {
 // broadcast keeps opening the shared viewer.
 function zoneListed(player, zoneId) {
     if (viewMode.value !== 'player' && visualPreferences.value.spectatorPresentation !== 'standard') return false;
-    return pixiZoneListed(zoneListSettings.value, player, zoneId);
+    return pixiZoneListed(zoneListSettings.value, player, zoneId, { sandbox: Boolean(sandboxBar.value) });
 }
 
-function zoneListOpen(player, zoneId) {
-    if (!zoneListed(player, zoneId)) return false;
-    return zoneListToggles.value[`${player.id}:${zoneId}`] ?? zoneListSettings.value.pinned;
-}
-
+// An empty pile takes no room.
 function openZoneLists(player) {
     if (!layers.value.plates) return [];
-    return zoneChips(player).filter(chip => zoneListOpen(player, chip.id));
+    return zoneChips(player).filter(chip => chip.count > 0 && zoneListed(player, chip.id));
 }
 
 function seatCounters(player) {
     return pixiSeatCounters(player);
 }
 
-// A listed pile's chip unrolls its list; any other chip opens the zone viewer.
-// A sandbox's own pile with a menu (the library: Draw) opens it, the viewer last.
-function handleZoneChip(player, chip, event) {
-    const menu = player.local ? sandboxBar.value?.zoneMenus?.[chip.id] ?? [] : [];
-    if (menu.length) {
-        const button = event?.currentTarget?.getBoundingClientRect?.();
-        sandboxMenu.value = {
-            anchor: button ? { x: button.left, y: button.bottom } : { x: 0, y: 0 },
-            items: [...menu, { id: 'show-cards', label: labels.value.showCards, disabled: false, primary: false, shortcut: '' }],
-            kind: 'zone',
-            payload: { player, zone: chip.zone },
-            title: chip.label,
-        };
-        return;
-    }
-    if (!zoneListed(player, chip.id)) {
-        openKnownZone(player, chip.zone);
-        return;
-    }
-    const key = `${player.id}:${chip.id}`;
-    zoneListToggles.value = { ...zoneListToggles.value, [key]: !zoneListOpen(player, chip.id) };
-}
-
-// A tap on a name (touch screens have no hover) shows the card, a second one hides it.
-function pickZoneListCard(card, event) {
+// A click on a name of a list is a click on its card, as in the viewer: its menu,
+// the pick an ability waits for, or the host's action. A card with nothing to do
+// shows itself instead (touch screens have no hover), and hides on a second tap.
+function pickZoneListCard(card, inspected, event) {
     if (endsSandboxPress(event)) return;
+    if (zonePick(inspected) || card.actionable || card.targetable || pixiSandboxCardMenu(props.scene, card).length) {
+        leaveCardHover();
+        handleKnownZoneCardClick(card, inspected, event);
+        return;
+    }
     if (previewCard.value && previewCard.value.name === card?.name) leaveCardHover();
     else emitCardHover(card);
 }
@@ -3875,12 +3905,15 @@ function pickZoneListCard(card, event) {
 // A visual preference changed in the settings menu, kept on this device.
 function setVisualPreference({ key, value }) {
     savedVisualPreferences.value = { ...savePixiVisualPreference(key, value), [key]: value };
-    // Pinning (or unpinning) the lists drops the lists opened or closed by hand.
-    if (key === 'zoneListPinned') zoneListToggles.value = {};
 }
 
 function zoneOperationLabel(item) {
     return String(item.label ?? '').replace('{count}', String(zoneOperationCount.value || 1));
+}
+
+function stepZoneCount(delta) {
+    const count = Math.floor(Number(zoneOperationCount.value) || 1) + delta;
+    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, count));
 }
 
 // A sandbox zone operation (`zone.menu`): the host applies it to its game.
@@ -3908,14 +3941,25 @@ function isZoneOpen(player, zoneId) {
     return inspectedZoneKey.value?.playerId === String(player.id) && inspectedZoneKey.value?.zoneId === zoneId;
 }
 
+function zoneHint(zone) {
+    if (zone.order === 'sorted') return labels.value.zoneHintSorted;
+    return zone.order === 'top-first' ? labels.value.zoneHintTop : labels.value.zoneHint;
+}
+
 function zoneTitle({ player, zone }) {
     const name = labels.value.zoneNames[zone.id] ?? zone.id;
     return player.local ? name : `${name} ${labels.value.zoneOf} ${player.name}`;
 }
 
-function zoneCardMatches(card) {
-    return zoneFilter.value === 'all' ||
-        pixiCardTypeCategory(card?.typeLine ?? card?.raw?.typeLine) === zoneFilter.value;
+function toggleZoneType(type) {
+    zoneCheckedTypes.value = zoneTypes.value.includes(type)
+        ? zoneTypes.value.filter(entry => entry !== type)
+        : [...zoneTypes.value, type];
+}
+
+function resetZoneFilters() {
+    zoneCheckedTypes.value = [];
+    zoneSearch.value = '';
 }
 
 function playerAccent(player, playerIndex) {
@@ -3934,7 +3978,7 @@ async function openKnownZone(player, zone) {
         player.id,
         zone.id,
     );
-    zoneFilter.value = 'all';
+    resetZoneFilters();
     if (!inspectedZoneKey.value) {
         leaveCardHover();
         return;
@@ -3951,7 +3995,7 @@ watch(() => sandboxBar.value?.pick?.zone ?? null, (zone, previous) => {
     if (!me) return;
     if (PICK_VIEWER_ZONES.includes(zone)) {
         inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, zone);
-        zoneFilter.value = 'all';
+        resetZoneFilters();
         pickDestination.value = 'hand';
         nextTick(() => zoneInspectorElement.value?.focus());
     } else if (PICK_VIEWER_ZONES.includes(previous)) {
@@ -3965,16 +4009,16 @@ function closeKnownZone() {
     leaveCardHover();
 }
 
-function handleKnownZoneCardClick(card, player, zone, event) {
+function handleKnownZoneCardClick(card, inspected, event) {
     if (endsSandboxPress(event)) return;
-    if (zonePick(inspectedZone.value)) {
+    if (zonePick(inspected)) {
         if (sandboxBar.value.pick.pickable.includes(String(card.id))) emitSandboxPick(card.id);
         return;
     }
     const payload = {
         card: card.raw ?? card,
-        player: player.raw ?? player,
-        zone,
+        player: inspected.player.raw ?? inspected.player,
+        zone: inspected.zone.id,
     };
     emit('card-click', payload);
     openSandboxMenu(card, payload, tablePoint(event));
@@ -4032,12 +4076,7 @@ function openSandboxItems(title, items, anchor) {
 
 function chooseSandboxMenuEntry(entry) {
     const menu = sandboxMenu.value;
-    if (menu?.kind === 'zone' && entry.id === 'show-cards') {
-        closeSandboxMenu();
-        openKnownZone(menu.payload.player, menu.payload.zone);
-        return;
-    }
-    if (menu?.kind === 'bar' || menu?.kind === 'zone') {
+    if (menu?.kind === 'bar') {
         if (entry.disabled) return;
         closeSandboxMenu();
         emit('sandbox-action', { id: entry.id });
@@ -5528,7 +5567,7 @@ button {
 .pixi-zone-chip.open { border-color: var(--gold-soft); color: var(--ink); outline: none; }
 .pixi-zone-chip.actionable { border-color: #59b3ff; box-shadow: 0 0 .8cqh rgb(89 179 255 / 45%); }
 
-/* Zone lists (table option): above my seat, below an opponent's. */
+/* Zone lists: above my seat, below an opponent's. */
 .pixi-zone-lists {
     position: absolute;
     left: 0;
@@ -5541,7 +5580,17 @@ button {
     pointer-events: auto;
 }
 
-.pixi-player-hud-local .pixi-zone-lists { bottom: calc(100% + .8cqh); }
+/* Mine are always there: one column in the margin left of the battlefield (which
+   starts at 14cqw), beside the phase track when the table has one. */
+.pixi-player-hud-local .pixi-zone-lists {
+    bottom: calc(100% + .8cqh);
+    left: 6.4cqh;
+    flex-flow: column nowrap;
+    align-items: stretch;
+    width: calc(12cqw - 6.4cqh);
+    max-height: 48cqh;
+}
+.pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { left: 0; width: 12cqw; max-height: 62cqh; }
 .pixi-player-hud-opponent .pixi-zone-lists { top: calc(100% + .8cqh); align-items: flex-start; }
 
 /* The zone viewer's operations on the whole pile (sandbox). */
@@ -5563,8 +5612,9 @@ button {
     cursor: pointer;
 }
 
-.pixi-zone-ops input { width: 5em; cursor: text; }
-.pixi-zone-ops-count { display: inline-flex; align-items: center; gap: .6cqh; }
+.pixi-zone-ops input { width: 4em; cursor: text; }
+.pixi-zone-ops-count,
+.pixi-zone-ops-count label { display: inline-flex; align-items: center; gap: .6cqh; }
 .pixi-zone-ops button:disabled { opacity: .45; cursor: default; }
 
 
@@ -6229,9 +6279,28 @@ button {
     /* One seat and no opponent: the seat moves up under the notice, clear of the hand. */
     /* (The layout places the seat inline: these win over it here only.) */
     .pixi-sandbox .pixi-player-hud-local { top: 40px !important; bottom: auto !important; }
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { top: calc(100% + 6px); bottom: auto; align-items: flex-start; max-width: calc(100cqw - 24px); }
+    /* Its lists go under it, side by side, in the half of the table no opponent uses. */
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists {
+        top: calc(100% + 6px);
+        bottom: auto;
+        flex-flow: row nowrap;
+        align-items: flex-start;
+        width: calc(100cqw - 24px);
+        max-width: none;
+        max-height: 24cqh;
+    }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-list { flex: 1 1 0; min-width: 0; max-height: 24cqh; }
+    /* A match this narrow has no margin for them: its piles open from the seat. */
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-lists { display: none; }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { display: flex; flex-wrap: wrap; }
     .pixi-sandbox .pixi-counter-inspector { top: calc(40px + 12cqh); }
+}
+
+/* A small phone on its side: narrow and short, the battlefield starts right under the
+   seat, so the lists stay a column in its left margin. */
+@container (max-width: 700px) and (max-height: 520px) {
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { flex-flow: column nowrap; width: 12cqw; max-height: 55cqh; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-list { flex: 0 1 auto; }
 }
 
 .pixi-zone-inspector {
@@ -6274,7 +6343,12 @@ button {
     gap: .6cqh;
 }
 
-.pixi-zone-filters button {
+.pixi-zone-filters button,
+.pixi-zone-filters label,
+.pixi-zone-filters input[type="search"] {
+    display: inline-flex;
+    align-items: center;
+    gap: .5cqh;
     padding: .35cqh 1cqh;
     border: 1px solid var(--line);
     border-radius: 1.4cqh;
@@ -6284,7 +6358,20 @@ button {
     font-size: max(11px, 1.4cqh);
 }
 
-.pixi-zone-filters button.on { border-color: var(--gold-soft); color: var(--ink); }
+.pixi-zone-filters .on { border-color: var(--gold-soft); color: var(--ink); }
+.pixi-zone-filters label:focus-within { border-color: var(--gold); }
+.pixi-zone-filters input[type="checkbox"] { margin: 0; accent-color: #c9a24a; cursor: pointer; }
+.pixi-zone-filters input[type="search"] { flex: 1 1 9em; min-width: 7em; max-width: 18em; color: var(--ink); font-family: inherit; cursor: text; }
+.pixi-zone-filters b { color: var(--gold-soft); }
+
+/* What a finger taps in the viewer. */
+@media (pointer: coarse) {
+    .pixi-zone-ops button,
+    .pixi-zone-ops input,
+    .pixi-zone-filters button,
+    .pixi-zone-filters label,
+    .pixi-zone-filters input[type="search"] { min-height: 34px; padding-inline: 12px; }
+}
 
 .pixi-zone-inspector-grid {
     display: grid;
@@ -6323,8 +6410,32 @@ button {
 .pixi-zone-inspector-grid > button.linked img { box-shadow: 0 0 0 2px #0e7490; }
 .pixi-zone-inspector-grid span { overflow: hidden; font-size: max(10px, 1.3cqh); text-overflow: ellipsis; white-space: nowrap; }
 .pixi-zone-inspector-grid small { color: #5fc9dc; font-size: max(10px, 1.2cqh); font-weight: 800; }
+.pixi-zone-top {
+    position: absolute;
+    top: .4cqh;
+    left: .4cqh;
+    min-width: 1.6em;
+    padding: .1em .3em;
+    border-radius: 1em;
+    background: #c9a24a;
+    color: #241a06;
+    font-size: max(11px, 1.4cqh);
+    text-align: center;
+}
 .pixi-zone-empty { grid-column: 1 / -1; padding: 3cqh 0; color: var(--muted); text-align: center; }
 .pixi-zone-hint { margin: 0; color: #6e6a62; font-size: max(10px, 1.3cqh); }
+
+/* A phone on its side: the viewer takes the whole table, its controls one line
+   each (they scroll sideways), and the cards the rest. */
+@container (max-height: 520px) {
+    .pixi-zone-inspector { gap: 5px; width: 97cqw; max-height: 97cqh; box-sizing: border-box; padding: 6px 10px; }
+    .pixi-zone-ops,
+    .pixi-zone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
+    .pixi-zone-ops > *,
+    .pixi-zone-filters > * { flex: none; white-space: nowrap; }
+    .pixi-zone-inspector-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
+    .pixi-zone-hint { display: none; }
+}
 
 /* Typed counters, readable with a keyboard or a touch. */
 .pixi-counter-inspector {
