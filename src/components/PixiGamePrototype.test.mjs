@@ -736,7 +736,7 @@ describe('direction B seats and zones', () => {
             'https://svgs.scryfall.io/card-symbols/C.svg',
         ]);
         expect(mine.get('[data-zone="library"]').text()).toBe('Biblio 38');
-        expect(mine.get('[data-zone="graveyard"]').classes()).toContain('actionable');
+        expect(mine.get('.pixi-zone-chip[data-zone="graveyard"]').classes()).toContain('actionable');
         wrapper.unmount();
     });
 
