@@ -109,6 +109,8 @@ const title = computed(() => {
 
 .pixi-zone-list-names {
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 22%) transparent;
     min-height: 0;
     max-height: max(120px, 22cqh);
     margin: .4cqh 0 0;
@@ -157,7 +159,8 @@ const title = computed(() => {
 @container (max-height: 520px) {
     .pixi-zone-list { padding: 2px 4px; font-size: 10px; }
     .pixi-zone-list-head { gap: 3px; }
-    .pixi-zone-list-names { margin-top: 1px; }
+    /* A scrollbar would hide the counts of a list this narrow: it scrolls without one. */
+    .pixi-zone-list-names { margin-top: 1px; scrollbar-width: none; }
 }
 
 .pixi-zone-list-hidden {

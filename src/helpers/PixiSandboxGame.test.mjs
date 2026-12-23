@@ -368,7 +368,7 @@ describe('sandbox game', () => {
                 { name: 'Tutor', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'search', filter: null, to: null }, { op: 'manual' }, { op: 'draw', count: 1 }] }] },
                 { name: 'Stitcher', quantity: 8, typeLine: 'Creature — Zombie', abilities: [
                     { when: 'enters', steps: [{ op: 'mill', count: 99, who: 'self' }] },
-                    { when: 'enters', steps: [{ op: 'mill', count: 2, who: 'opponent' }, { op: 'shuffle' }] },
+                    { when: 'enters', steps: [{ op: 'mill', count: 2, who: 'opponent' }, { op: 'daydream' }] },
                 ] },
             ],
         };

@@ -5193,7 +5193,20 @@ defineExpose({ getCardBounds });
     background: radial-gradient(ellipse 70% 60% at 50% 55%, #24303a 0%, #161d24 55%, #0b0e12 100%);
     font: 14px/1.3 system-ui, "Segoe UI", sans-serif;
     user-select: none;
+    /* Dark scrollbars everywhere on the table (the colour is inherited). */
+    scrollbar-color: rgb(255 255 255 / 22%) transparent;
 }
+
+/* Thin ones where cards and lines scroll. */
+.pixi-drawer-inner,
+.pixi-game-log ol,
+.pixi-decklist,
+.pixi-settings-menu,
+.pixi-counter-list,
+.pixi-sandbox-detail,
+.pixi-zone-filters,
+.pixi-zone-sort,
+.pixi-zone-inspector-grid { scrollbar-width: thin; }
 
 .pixi-game-prototype::before {
     content: "";
@@ -6298,6 +6311,17 @@ button {
     .pixi-sandbox .pixi-plate { padding-block: 0; }
     .pixi-sandbox .pixi-prompt { top: 16px; }
     .pixi-sandbox .pixi-actions { bottom: 8px; gap: 6px; max-width: 42cqw; }
+}
+
+/* The hand takes the bottom middle there: the seat stays in the margin left of the battlefield,
+   its portrait and name in the corner, its chips on their own lines above, then its lists. */
+@container (min-width: 701px) and (max-height: 520px) {
+    .pixi-sandbox .pixi-player-hud-local { flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-player-identity { display: contents; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-plate { flex: 1 1 0; width: auto; min-width: 0; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-mana-pool { flex: 0 0 100%; flex-wrap: wrap; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { flex: 0 0 100%; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 42cqh; }
 }
 
 /* A narrow sandbox table (a phone): the notice on one line, and the seat
