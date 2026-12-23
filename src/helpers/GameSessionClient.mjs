@@ -1387,6 +1387,21 @@ function resolutionDungeonChoice(state, decision, cardCatalog) {
     };
 }
 
+/**
+ * Whether players hold priority between the first-strike damage and the
+ * regular damage of one combat. The Engine names both damage steps
+ * `combatDamage` and logs `attackResolved` after the last damage.
+ */
+function betweenCombatDamageSteps(state, decisionKind) {
+    if (state.step !== 'combatDamage' || decisionKind !== 'priority') {
+        return false;
+    }
+    const last = (state.events ?? []).findLast(event => {
+        return event?.kind === 'attackResolved' || event?.kind === 'combatPhaseStarted';
+    });
+    return last?.kind === 'combatPhaseStarted';
+}
+
 function phaseFromEngineStep(step, decisionKind) {
     if (decisionKind === 'mulligan' || decisionKind === 'mulliganBottom') {
         return 'mulligan';
@@ -1606,7 +1621,9 @@ export function projectGameSessionView(view, options = {}) {
             type: item.abilityKind ?? 'spell',
         };
     });
-    const phase = phaseFromEngineStep(state.step, decision?.kind);
+    const phase = betweenCombatDamageSteps(state, decision?.kind)
+        ? 'firstStrikeDamage'
+        : phaseFromEngineStep(state.step, decision?.kind);
     const resolutionChoice = resolutionCardChoice(state, decision, cardCatalog);
     const resolutionTargetChoice = resolutionBoardTargetChoice(state, decision);
     const dungeonChoice = resolutionDungeonChoice(state, decision, cardCatalog);

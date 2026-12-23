@@ -40,6 +40,7 @@ describe('phase track', () => {
         ['attack', 'combat'],
         ['blockers', 'combat'],
         ['damageOrder', 'combat'],
+        ['firstStrikeDamage', 'combat'],
         ['combat', 'combat'],
         ['secondMain', 'main2'],
         ['main2', 'main2'],

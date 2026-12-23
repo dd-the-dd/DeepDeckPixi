@@ -1711,7 +1711,7 @@ const attackAllShown = computed(() => {
 });
 watch([attackAll, displayPhase, () => localPlayer.value?.active, () => props.scene?.controls?.canAttackAll], ([plan, phase, active]) => {
     if (!attackAllArmed.value) return;
-    if (!active || ['blockers', 'combat', 'secondMain', 'end'].includes(phase)) {
+    if (!active || ['blockers', 'firstStrikeDamage', 'combat', 'secondMain', 'end'].includes(phase)) {
         attackAllArmed.value = false;
         return;
     }

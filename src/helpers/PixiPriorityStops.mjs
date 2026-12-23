@@ -49,6 +49,10 @@ export function pixiShouldAutoPass(scene, { enabled = true, stops = [] } = {}) {
     if (!phase || stops.includes(phase)) {
         return false;
     }
+    // A stop on combat damage holds in both damage steps of a first-strike combat.
+    if (phase === 'firstStrikeDamage' && stops.includes('combat')) {
+        return false;
+    }
     if (PIXI_AUTO_PASS_PHASES.includes(phase)) {
         return true;
     }
