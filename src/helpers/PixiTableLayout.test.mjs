@@ -226,6 +226,34 @@ describe('hands', () => {
         expect(Math.abs(fan[0].rotation)).toBeLessThan(7 * 6 * Math.PI / 180);
     });
 
+    test('a phone on its side: every card of a full hand keeps an area to tap clear of the dock\'s buttons', () => {
+        const [width, height] = [844, 390];
+        const { hand } = pixiTableLayout({ height, opponentCount: 0, width }).local;
+        const fan = pixiHandFanB({ ...hand, count: 7, maxWidth: width * 0.5 });
+        // The dock there (.pixi-sandbox .pixi-actions): 8px from the bottom, the primary button (40px high),
+        // 6px, then the row of commands (34px). Between them the clicks go through to the hand.
+        const right = width - 0.02 * width;
+        const buttons = [
+            { x0: right - 0.42 * width, x1: right, y0: height - 8 - 40 - 6 - 34, y1: height - 8 - 40 - 6 },
+            { x0: right - 170, x1: right, y0: height - 8 - 40, y1: height - 8 },
+        ];
+        const covers = (slot, x, y) => {
+            const [dx, dy] = [x - slot.x, y - slot.y];
+            const along = dx * Math.cos(slot.rotation) + dy * Math.sin(slot.rotation);
+            const across = dy * Math.cos(slot.rotation) - dx * Math.sin(slot.rotation);
+            return Math.abs(along) <= hand.cardWidth / 2 && Math.abs(across) <= slot.cardHeight / 2;
+        };
+        const free = fan.map(() => 0);
+        for (let x = 0; x < width; x += 2) {
+            for (let y = 0; y < height; y += 2) {
+                const top = fan.findLastIndex(slot => covers(slot, x, y));
+                if (top >= 0 && !buttons.some(box => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1)) free[top] += 4;
+            }
+        }
+        // A finger needs some 24 by 40 pixels.
+        for (const area of free) expect(area).toBeGreaterThan(24 * 40);
+    });
+
     test('lifts a hovered card by most of its width and zooms it', () => {
         expect(pixiHandHoverLift(130)).toEqual({ lift: 90, scale: 1.3 });
     });

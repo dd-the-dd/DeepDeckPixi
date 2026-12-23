@@ -473,12 +473,17 @@ export interface PixiSandboxBar {
     /**
      * What a running ability waits for: a click on one of `pickable` in `zone` emits
      * `sandbox-pick` `{ cardId, to }` (`to` among `destinations` when there are some);
+     * with `each`, every card shows a button per destination, one tap each (scry, surveil).
+     * `step` names the ability's step: two in a row in one zone are two picks.
      * `stop` (Stop, Done, Choose none; empty: no such button) emits `sandbox-action`
      * `{ id: 'pick-stop' }`. A manual step has no zone: its `text`, the card's rules text
-     * (`detail`) and `hints`, each a `sandbox-action` in one click.
+     * (`detail`) and `hints`, each a `sandbox-action` in one click; a "you may" step has no
+     * zone either: its one hint says yes, `stop` says no.
      */
     pick: {
-        zone: 'library' | 'hand' | 'revealed' | null;
+        zone: 'library' | 'hand' | 'revealed' | 'graveyard' | 'exile' | 'sideboard' | 'battlefield' | null;
+        step: string;
+        each: boolean;
         title: string;
         stop: string;
         destinations: PixiSandboxItem[];
@@ -568,8 +573,20 @@ export interface PixiSandboxDeckCard {
     effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
 }
 
-/** What a card must be: every type (or Basic), one of the subtypes, a permanent card; a word is one category (`any`, `permanent`, `land`, `creature`…). */
-export type PixiSandboxCardFilter = { types?: string[]; subtypes?: string[]; basic?: boolean; permanent?: boolean } | string | null;
+/**
+ * What a card must be: every type (or Basic), one of the subtypes, a permanent card, none of
+ * `notTypes` and `notSubtypes`, and one of the `any` filters ("a creature or land card"); a word
+ * is one category (`any`, `permanent`, `land`, `creature`…).
+ */
+export type PixiSandboxCardFilter = {
+    types?: string[];
+    subtypes?: string[];
+    basic?: boolean;
+    permanent?: boolean;
+    notTypes?: string[];
+    notSubtypes?: string[];
+    any?: PixiSandboxCardFilter[];
+} | string | null;
 
 /** A one-click suggestion of a manual step, on the ability's own card or the player. */
 export interface PixiSandboxHint {
@@ -596,14 +613,23 @@ export interface PixiSandboxHint {
  *
  * - `reveal`: the top `count` cards, face up in the revealed zone.
  * - `choose`: `count` revealed cards that fit `filter` go `to` a zone; with `may`, none is a choice.
- * - `rest`: every card still revealed goes `to` a zone.
+ *   With `filters`, one card per filter, as many as the player wants ("a card of each type").
+ * - `pick`: the same among the cards of `from` (the hand, the graveyard or the revealed cards).
+ *   Cards put in a library one by one read from the top down: the first one picked is the highest.
+ * - `rest`: every card still revealed (that fits `filter`) goes `to` a zone, as it lies, or in the
+ *   player's `order`, or a random one.
+ * - `sort`: scry and surveil: the top `count` cards, each kept on top or sent `to` its other place.
+ * - `shuffle`: the library.
  * - `token`: `count` tokens named `token`, with their stats when the card gives them.
  * - `entryDiscard` (an `entering` ability): discard a card that fits `filter`, or the permanent goes to the graveyard.
  * - `manual`: the clause's `text`, and `hints` done in one click.
+ *
+ * With `may`, a step that picks no card asks yes or no first; `skip` is how many of the next steps
+ * go with it ("if you do") and are left out when the player declines.
  */
 export interface PixiSandboxStep {
     op: 'tap' | 'sacrifice' | 'loseLife' | 'discard' | 'draw' | 'mill' | 'exileTop' | 'look' | 'reveal' | 'choose' | 'rest'
-        | 'token' | 'search' | 'entryDiscard' | 'manual';
+        | 'pick' | 'sort' | 'shuffle' | 'token' | 'search' | 'entryDiscard' | 'manual';
     count?: number;
     who?: 'self' | 'target' | 'each' | 'opponent';
     /** The token's name, for `token`; its stats when the card defines it. */
@@ -619,8 +645,15 @@ export interface PixiSandboxStep {
     filter?: PixiSandboxCardFilter;
     /** Where a searched, chosen or remaining card goes (null on a search: the player says). */
     to?: 'hand' | 'battlefield' | 'libraryTop' | 'libraryBottom' | 'graveyard' | 'exile' | null;
-    /** A choice the player may decline. */
+    /** `choose`: one card for each of these. */
+    filters?: PixiSandboxCardFilter[];
+    /** `pick`: the zone the cards come from. */
+    from?: 'hand' | 'graveyard' | 'revealed';
+    /** `rest`: the player's order, or a random one. */
+    order?: 'player' | 'random';
+    /** A step the player may decline. */
     may?: boolean;
+    skip?: number;
     tapped?: boolean;
     shuffle?: boolean;
     hints?: PixiSandboxHint[];
@@ -633,12 +666,17 @@ export const PIXI_SANDBOX_STEP_OPS: readonly PixiSandboxStep['op'][];
 export const PIXI_SANDBOX_SEARCH_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_CHOOSE_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_REST_DESTINATIONS: readonly string[];
+export const PIXI_SANDBOX_CHOICE_OPS: readonly string[];
+export const PIXI_SANDBOX_PICK_ZONES: readonly string[];
+export const PIXI_SANDBOX_SORT_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_HINT_OPS: readonly PixiSandboxHint['op'][];
 export function pixiSandboxTokenName(step: Pick<PixiSandboxStep, 'token' | 'power' | 'toughness'>): string;
 export const PIXI_SANDBOX_MAX_STEP_COUNT: number;
 export function pixiSandboxAbilities(card: Record<string, unknown> | null | undefined): PixiSandboxAbility[];
 export function pixiSandboxStepLabel(step: PixiSandboxStep, labels: Record<string, string>): string;
 export function pixiSandboxAbilityLabel(ability: PixiSandboxAbility, labels: Record<string, string>): string;
+/** Whether these cards can each take a filter of their own ("a card of each type"). */
+export function pixiSandboxFillsFilters(filters: Array<Exclude<PixiSandboxCardFilter, string>>, typeLines: string[]): boolean;
 export function pixiSandboxSearchMatches(filter: Exclude<PixiSandboxCardFilter, string>, typeLine: string | null | undefined): boolean;
 
 /** Cards moving between zones off the battlefield (draw, mill, discard…), read from two scenes. */

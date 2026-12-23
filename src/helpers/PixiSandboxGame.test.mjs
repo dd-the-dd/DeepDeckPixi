@@ -16,7 +16,7 @@ import {
     resolvePixiSandboxGameLabels,
 } from './PixiSandboxGame.mjs';
 import { pixiSandboxBar } from './PixiSandbox.mjs';
-import { pixiSandboxAbilities, pixiSandboxAbilityLabel, pixiSandboxSearchMatches } from './PixiSandboxAbilities.mjs';
+import { pixiSandboxAbilities, pixiSandboxAbilityLabel, pixiSandboxFillsFilters, pixiSandboxSearchMatches } from './PixiSandboxAbilities.mjs';
 import { pixiSummoningSick } from './PixiTableModes.mjs';
 
 const deck = {
@@ -368,7 +368,7 @@ describe('sandbox game', () => {
                 { name: 'Tutor', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'search', filter: null, to: null }, { op: 'manual' }, { op: 'draw', count: 1 }] }] },
                 { name: 'Stitcher', quantity: 8, typeLine: 'Creature — Zombie', abilities: [
                     { when: 'enters', steps: [{ op: 'mill', count: 99, who: 'self' }] },
-                    { when: 'enters', steps: [{ op: 'mill', count: 2, who: 'opponent' }, { op: 'shuffle' }] },
+                    { when: 'enters', steps: [{ op: 'mill', count: 2, who: 'opponent' }, { op: 'daydream' }] },
                 ] },
             ],
         };
@@ -843,5 +843,205 @@ describe('sandbox game: reveal, choose, the rest, tokens by stats, entry costs a
         expect(pixiSandboxSearchMatches({ permanent: true }, 'Artifact Creature — Golem')).toBe(true);
         expect(pixiSandboxSearchMatches({ permanent: true }, 'Instant')).toBe(false);
         expect(pixiSandboxSearchMatches({ permanent: true }, 'Sorcery // Land')).toBe(false);
+    });
+});
+
+describe('sandbox game: cards picked in order, scry and surveil, yes or no', () => {
+    const type = value => ({ types: [value] });
+    const spell = (name, steps, typeLine = 'Sorcery') => ({ name, quantity: 1, typeLine, abilities: [{ when: 'resolve', steps }] });
+    const deck = {
+        name: 'Steps',
+        cards: [
+            spell('Brainstorm', [{ op: 'draw', count: 3 }, { op: 'pick', from: 'hand', count: 2, to: 'libraryTop' }], 'Instant'),
+            spell('Ponder', [
+                { op: 'reveal', count: 3 }, { op: 'rest', to: 'libraryTop', order: 'player' }, { op: 'shuffle', may: true }, { op: 'draw', count: 1 },
+            ]),
+            spell('Preordain', [{ op: 'sort', count: 2, to: 'libraryBottom' }, { op: 'draw', count: 1 }]),
+            { name: 'Undercity Sewers', quantity: 1, typeLine: 'Land — Island Swamp', abilities: [{ when: 'enters', steps: [{ op: 'sort', count: 1, to: 'graveyard' }] }] },
+            {
+                name: 'Atraxa, Grand Unifier',
+                quantity: 1,
+                typeLine: 'Legendary Creature — Phyrexian Angel',
+                abilities: [{ when: 'enters', steps: [
+                    { op: 'reveal', count: 10 },
+                    { op: 'choose', may: true, to: 'hand', filters: ['Artifact', 'Creature', 'Enchantment', 'Instant', 'Land', 'Planeswalker', 'Sorcery'].map(type) },
+                    { op: 'rest', to: 'libraryBottom', order: 'random' },
+                ] }],
+            },
+            spell('Once Upon a Time', [
+                { op: 'reveal', count: 5 },
+                { op: 'choose', count: 1, may: true, to: 'hand', filter: { any: [type('Creature'), type('Land')] } },
+                { op: 'rest', to: 'libraryBottom', order: 'random' },
+            ], 'Instant'),
+            spell('Impulse', [{ op: 'reveal', count: 4 }, { op: 'choose', count: 1, to: 'hand' }, { op: 'rest', to: 'libraryBottom', order: 'player' }], 'Instant'),
+            spell('Mulch', [{ op: 'reveal', count: 4 }, { op: 'rest', to: 'hand', filter: 'land' }, { op: 'rest', to: 'graveyard' }]),
+            spell('Balemurk', [{ op: 'mill', count: 2 }, { op: 'pick', from: 'graveyard', count: 1, may: true, to: 'hand', filter: { any: [{ types: ['Creature'], notSubtypes: ['Avatar'] }, 'planeswalker'] } }]),
+            spell('Bargain', [{ op: 'pick', from: 'hand', count: 1, may: true, skip: 1, to: 'graveyard' }, { op: 'draw', count: 2 }, { op: 'loseLife', count: 1 }]),
+            { name: 'Golem', quantity: 4, typeLine: 'Artifact Creature — Golem' },
+            { name: 'Relic', quantity: 4, typeLine: 'Artifact' },
+            { name: 'Bear', quantity: 4, typeLine: 'Creature — Bear' },
+            { name: 'Horror', quantity: 4, typeLine: 'Enchantment Creature — Avatar Horror' },
+            { name: 'Forest', quantity: 20, typeLine: 'Basic Land — Forest' },
+            { name: 'Bolt', quantity: 20, typeLine: 'Instant' },
+        ],
+    };
+    const named = (state, name) => Object.values(state.cards).filter(card => card.name === name).map(card => card.id);
+    const pickOf = state => pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+    const stop = state => play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-stop' }));
+    const yes = state => play(state, pixiSandboxGameAction(state, { kind: 'action', actionId: 'pick-yes' }));
+    const choose = (state, id, to) => play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: id, to }));
+    /** The card cast (or played) with these names on top of the library: the state, its id and the top cards. */
+    function cast(name, top) {
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
+        const [id] = named(state, name);
+        const taken = new Set([id]);
+        const ids = top.map(entry => {
+            const found = named(state, entry).find(card => !taken.has(card));
+            taken.add(found);
+            return found;
+        });
+        state = [...ids].reverse().reduce((current, card) => play(current, { type: 'move', id: card, to: 'libraryTop' }), play(state, { type: 'move', id, to: 'hand' }));
+        return [play(state, { type: 'ability', id, ability: 0 }), id, ids];
+    }
+    const manualless = state => Object.values(state.cards).every(card => card.abilities.every(ability => ability.steps.every(step => step.op !== 'manual')));
+
+    test('Brainstorm: draws three, then two cards of the hand go on top, the first one picked highest', () => {
+        let [state, id] = cast('Brainstorm', ['Bolt', 'Forest', 'Bear', 'Relic']);
+        expect(manualless(state), 'every step of these cards is one the table runs').toBe(true);
+        const [bolt, forest] = [named(state, 'Bolt'), named(state, 'Forest')].map(ids => ids.find(card => state.zones.hand.includes(card)));
+        const size = state.zones.hand.length;
+        expect(pickOf(state)).toEqual(expect.objectContaining({
+            zone: 'hand', title: 'Brainstorm: choose 2 from Hand for Library top', stop: '', text: 'The first one you pick is the highest in the library.',
+        }));
+        const scene = pixiSandboxGameScene(state);
+        expect(scene.players[0].hand.every(card => card.targetable), 'the cards to pick from glow').toBe(true);
+        state = choose(state, bolt);
+        expect(pickOf(state).text).toBe('So far, from the top: 1. Bolt.');
+        state = choose(state, forest);
+        expect(state.zones.library.slice(0, 2)).toEqual([bolt, forest]);
+        expect(state.zones.hand).toHaveLength(size - 2);
+        expect([state.pending, pixiSandboxZoneOf(state, id)]).toEqual([null, 'graveyard']);
+        const library = pixiSandboxGameScene(state).players[0].zones.find(zone => zone.id === 'library');
+        expect(library.knownTop, 'the player knows the two on top').toBeGreaterThanOrEqual(2);
+    });
+
+    test('Ponder: the three go back in the picked order, the shuffle is a yes or no, then it draws', () => {
+        let [state, id, [a, b, c]] = cast('Ponder', ['Bolt', 'Forest', 'Bear']);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ zone: 'revealed', stop: 'Keep this order', pickable: [a, b, c] }));
+        state = choose(choose(state, c), a);
+        expect(state.zones.library.slice(0, 3), 'the last one left goes by itself').toEqual([c, a, b]);
+        expect(state.log).toContain('Ponder: Library top, from the top down: Bear, Bolt, Forest.');
+        expect(pickOf(state)).toEqual(expect.objectContaining({ zone: null, title: 'Ponder: Shuffle?', stop: 'No' }));
+        expect(pickOf(state).hints.map(hint => hint.id)).toEqual(['pick-yes']);
+        const no = stop(state);
+        expect(no.zones.hand).toContain(c);
+        expect(no.log).not.toContain('Shuffled the library.');
+        expect([no.pending, pixiSandboxZoneOf(no, id)]).toEqual([null, 'graveyard']);
+        const shuffled = yes(state);
+        expect(shuffled.log).toContain('Shuffled the library.');
+        expect([shuffled.pending, pixiSandboxZoneOf(shuffled, id), shuffled.zones.hand.length]).toEqual([null, 'graveyard', no.zones.hand.length]);
+        expect(pixiSandboxGameAction(shuffled, { kind: 'action', actionId: 'pick-yes' }), 'nothing asked any more').toBeNull();
+        const [kept, , order] = cast('Ponder', ['Bolt', 'Forest', 'Bear']);
+        expect(stop(kept).zones.library.slice(0, 3), 'one click keeps them as they lie').toEqual(order);
+        // One card placed, the others left as they lie, below it.
+        expect(stop(choose(kept, order[2])).zones.library.slice(0, 3)).toEqual([order[2], order[0], order[1]]);
+    });
+
+    test('scry and surveil: one tap per card, those kept stay in the order they are kept', () => {
+        let [state, id, [a, b, c]] = cast('Preordain', ['Bolt', 'Forest', 'Bear']);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ each: true, zone: 'revealed', pickable: [a, b], stop: 'Keep the rest on top' }));
+        expect(pickOf(state).destinations.map(entry => entry.id)).toEqual(['libraryTop', 'libraryBottom']);
+        expect(play(state, { type: 'pick', id: a, to: 'exile' }), 'only the two places of a scry').toBe(state);
+        const bottomed = choose(choose(state, a, 'libraryBottom'), b, 'libraryTop');
+        expect([bottomed.zones.library.at(-1), bottomed.zones.hand.includes(b), bottomed.zones.library[0]]).toEqual([a, true, c]);
+        expect(pixiSandboxZoneOf(bottomed, id)).toBe('graveyard');
+        expect(choose(choose(state, b, 'libraryTop'), a, 'libraryTop').zones.hand, 'swapped: the first one kept is the highest').toContain(b);
+        expect(stop(state).zones.hand, 'both kept as they lie').toContain(a);
+
+        let land, top;
+        [state, land, top] = cast('Undercity Sewers', ['Bolt']);
+        expect(pixiSandboxZoneOf(state, land)).toBe('battlefield');
+        expect(pickOf(state)).toEqual(expect.objectContaining({ each: true, pickable: top, stop: '' }));
+        const binned = choose(state, top[0], 'graveyard');
+        expect([binned.pending, binned.zones.graveyard, binned.zones.revealed]).toEqual([null, top, []]);
+        expect(choose(state, top[0], 'libraryTop').zones.library[0]).toBe(top[0]);
+    });
+
+    test('Atraxa: one card of each type among the ten, in one go, and the rest to the bottom at random', () => {
+        let [state, , top] = cast('Atraxa, Grand Unifier', ['Golem', 'Bear', 'Relic', 'Forest', 'Forest', 'Bolt', 'Bolt', 'Bolt', 'Bolt', 'Bolt']);
+        const [golem, bear, relic, forest, otherForest, bolt] = top;
+        expect(pickOf(state)).toEqual(expect.objectContaining({ zone: 'revealed', stop: 'Choose none', pickable: top }));
+        expect(pickOf(state).text).toBe('One card of each, as many as you want: Artifact, Creature, Enchantment, Instant, Land, Planeswalker, Sorcery.');
+        state = choose(state, golem);
+        expect(pickOf(state).pickable, 'an artifact creature leaves room for an artifact or a creature').toEqual(expect.arrayContaining([bear, relic]));
+        state = choose(state, bear);
+        expect(pickOf(state).pickable, 'the Golem is the artifact now').not.toContain(relic);
+        state = choose(state, forest);
+        expect(pickOf(state).pickable).not.toContain(otherForest);
+        expect(pickOf(state).stop).toBe('That is all');
+        const early = stop(state);
+        expect([early.pending, early.zones.revealed]).toEqual([null, []]);
+        state = choose(state, bolt);
+        expect(state.pending, 'nothing else fits: it goes on').toBeNull();
+        expect([golem, bear, forest, bolt].every(card => state.zones.hand.includes(card))).toBe(true);
+        expect([...state.zones.library.slice(-6)].sort()).toEqual([relic, otherForest, ...top.slice(6)].sort());
+        expect(state.zones.revealed).toEqual([]);
+    });
+
+    test('Once Upon a Time and Overlord of the Balemurk: "a … or … card" is one filter, revealed cards or the graveyard', () => {
+        let [state, id, top] = cast('Once Upon a Time', ['Bolt', 'Forest', 'Bear', 'Relic', 'Bolt']);
+        expect(pickOf(state).pickable).toEqual([top[1], top[2]]);
+        state = choose(state, top[2]);
+        expect([state.pending, pixiSandboxZoneOf(state, id), state.zones.hand.includes(top[2])]).toEqual([null, 'graveyard', true]);
+        expect([...state.zones.library.slice(-4)].sort()).toEqual([top[0], top[1], top[3], top[4]].sort());
+
+        [state, id, top] = cast('Balemurk', ['Horror', 'Bear']);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ zone: 'graveyard', pickable: [top[1]], title: 'Balemurk: choose 1 from Graveyard for Hand' }));
+        expect(choose(state, top[1]).zones.hand).toContain(top[1]);
+        expect(stop(state).zones.graveyard).toEqual([...top, id]);
+    });
+
+    test('the bottom in the player\'s order or any order; a filtered rest; "if you do" skipped when declined', () => {
+        let [state, , [a, b, c, d]] = cast('Impulse', ['Bolt', 'Forest', 'Bear', 'Relic']);
+        state = choose(state, b);
+        expect(pickOf(state).stop).toBe('Any order');
+        expect(choose(choose(state, d), a).zones.library.slice(-3), 'the last one is at the very bottom').toEqual([d, a, c]);
+        expect(stop(state).zones.library.slice(-3)).toEqual([a, c, d]);
+
+        let id, top;
+        [state, id, top] = cast('Mulch', ['Bolt', 'Forest', 'Bear', 'Forest']);
+        expect([state.pending, state.zones.graveyard]).toEqual([null, [top[0], top[2], id]]);
+        expect([top[1], top[3]].every(card => state.zones.hand.includes(card))).toBe(true);
+
+        [state, id] = cast('Bargain', []);
+        const hand = state.zones.hand.length;
+        const declined = stop(state);
+        expect([declined.zones.hand.length, declined.life], 'no discard, no draw; the rest runs').toEqual([hand, 19]);
+        const done = choose(state, state.zones.hand[0]);
+        expect([done.zones.hand.length, done.life]).toEqual([hand + 1, 19]);
+    });
+
+    test('new steps are cleaned like the others, named in the menu, and one card takes one filter', () => {
+        const [ability] = pixiSandboxAbilities({ abilities: [{ when: 'resolve', steps: [
+            { op: 'pick', from: 'moon', count: 1, to: 'hand' },
+            { op: 'pick', from: 'hand', count: 2, to: 'libraryTop', filter: { notTypes: ['Land'], any: ['creature', { types: [] }] } },
+            { op: 'sort', count: 2, to: 'hand' },
+            { op: 'sort', count: 2, to: 'graveyard' },
+            { op: 'rest', to: 'libraryBottom', order: 'sideways' },
+            { op: 'shuffle', may: true, skip: 99 },
+        ] }] });
+        expect(ability.steps).toEqual([
+            { op: 'manual' },
+            { op: 'pick', count: 2, from: 'hand', to: 'libraryTop', may: false, filter: { types: [], subtypes: [], basic: false, notTypes: ['Land'] } },
+            { op: 'manual' },
+            { op: 'sort', count: 2, to: 'graveyard' },
+            { op: 'rest', to: 'libraryBottom' },
+            { op: 'shuffle', may: true, skip: 12 },
+        ]);
+        expect(pixiSandboxAbilityLabel(ability, resolvePixiSandboxGameLabels())).toBe('2 to Library top, Surveil 2, The rest, You may: Shuffle, …');
+        const filters = [type('Artifact'), type('Creature')];
+        expect(pixiSandboxFillsFilters(filters, ['Artifact Creature — Golem', 'Artifact'])).toBe(true);
+        expect(pixiSandboxFillsFilters(filters, ['Creature — Bear', 'Creature — Bear'])).toBe(false);
+        expect(pixiSandboxFillsFilters(filters, ['Instant'])).toBe(false);
     });
 });

@@ -1970,3 +1970,39 @@ describe('card moves', () => {
         }
     });
 });
+
+describe('what the table\'s corners cover (stylesheet)', () => {
+    const style = prototypeSource.slice(prototypeSource.lastIndexOf('<style')).replace(/\/\*[\s\S]*?\*\//gu, '');
+    // Flat rules outside any @container or @media: selector list and declarations.
+    const rules = [...style.matchAll(/(?:^|\n)(\.pixi-[^{}@]+)\{([^{}]*)\}/gu)].map(([, selectors, body]) => ({ selectors: selectors.trim().split(/,\s*/u), body }));
+    const clickable = rules.filter(rule => /pointer-events: auto/u.test(rule.body)).flatMap(rule => rule.selectors).filter(selector => !selector.includes(':deep'));
+
+    test.each([
+        ['a sandbox', { controls: {}, players: [{ id: 'me', local: true, name: 'Me', life: 20, battlefield: [], hand: [], zones: [] }], stack: [], sandbox: {
+            actions: [{ id: 'next-turn', label: 'Pass turn', primary: true }, { id: 'draw', label: 'Draw' }],
+            offers: [{ id: 'offer:a:0', label: 'Bear: Draw 1' }, { id: 'dismiss', label: 'Dismiss' }],
+        } }],
+        ['a match', liveScene({ showPassTurn: true, canPassTurn: true, showPassStack: true })],
+    ])('the dock of %s lets clicks through, but for its buttons', async (_, scene) => {
+        const dock = rules.find(rule => rule.selectors.includes('.pixi-actions') && /position: absolute/u.test(rule.body));
+        expect(dock.body).toMatch(/pointer-events: none/u);
+        const wrapper = mount(PixiGamePrototype, { props: { scene, mode: 'play' } });
+        await wrapper.vm.$nextTick();
+        const buttons = wrapper.findAll('.pixi-actions button');
+        expect(buttons.length).toBeGreaterThan(1);
+        for (const button of buttons) {
+            expect(clickable.some(selector => button.element.closest(selector)), button.text()).toBe(true);
+        }
+        // The rows that only lay buttons out stay open.
+        const row = wrapper.get('.pixi-actions-secondary').element;
+        expect(clickable.some(selector => row.closest(selector))).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('a phone on its side: the seat is as tall as its content, so the lists above it never cover its chips', () => {
+        const short = style.slice(style.indexOf('@container (min-width: 701px) and (max-height: 520px)'));
+        expect(short.match(/\.pixi-sandbox \.pixi-player-hud-local \{([^}]*)\}/u)[1], 'over the top the layout gives inline').toContain('top: auto !important');
+        const lists = rules.find(rule => rule.selectors.includes('.pixi-player-hud-local .pixi-zone-lists'));
+        expect(lists.body).toContain('bottom: calc(100% + .8cqh)');
+    });
+});

@@ -126,6 +126,70 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
+    test('Ponder, a surveil and Brainstorm run on the table alone: tap the order, yes or no, a button per card, the hand', async () => {
+        const sorcery = (name, steps) => ({ name, quantity: 1, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps }] });
+        const wrapper = mount(PixiSandboxTable, { props: { seed: 5, deck: { cards: [
+            sorcery('Ponder', [{ op: 'reveal', count: 3 }, { op: 'rest', to: 'libraryTop', order: 'player' }, { op: 'shuffle', may: true }, { op: 'draw', count: 1 }]),
+            sorcery('Surveil', [{ op: 'sort', count: 2, to: 'graveyard' }]),
+            sorcery('Brainstorm', [{ op: 'draw', count: 3 }, { op: 'pick', from: 'hand', count: 2, to: 'libraryTop' }]),
+            ...deck.cards,
+        ] } } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        const state = () => wrapper.vm.state;
+        const settle = async () => { await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick(); };
+        const run = async name => {
+            const id = Object.keys(state().cards).find(card => state().cards[card].name === name);
+            game.vm.$emit('sandbox-card-action', { actionId: 'move:hand', cardId: id });
+            game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId: id });
+            await settle();
+            return id;
+        };
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+
+        const ponder = await run('Ponder');
+        const three = [...state().zones.revealed];
+        const cards = () => wrapper.findAll('.pixi-zone-inspector-grid > button');
+        expect(cards(), 'the top card first').toHaveLength(3);
+        expect(wrapper.get('.pixi-zone-pick .pixi-sandbox-text').text()).toBe('The first one you pick is the highest in the library.');
+        await cards()[2].trigger('click');
+        await settle();
+        await cards()[0].trigger('click');
+        await settle();
+        expect(state().zones.library.slice(0, 3)).toEqual([three[2], three[0], three[1]]);
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
+        const prompt = () => wrapper.get('.pixi-actions .pixi-sandbox-prompt');
+        expect(prompt().get('.suggested').text()).toBe('Yes: Shuffle');
+        await prompt().get('.pixi-sandbox-stop').trigger('click');
+        expect(state().zones.hand).toContain(three[2]);
+        expect(state().zones.graveyard).toEqual([ponder]);
+
+        await run('Surveil');
+        const [first, second] = state().zones.revealed;
+        const figures = () => wrapper.findAll('.pixi-zone-sort figure');
+        expect(figures()).toHaveLength(2);
+        expect(wrapper.find('.pixi-zone-inspector-grid').exists(), 'the buttons replace the grid').toBe(false);
+        await figures()[0].get('button[data-to="graveyard"]').trigger('click');
+        await settle();
+        await figures()[0].get('button[data-to="libraryTop"]').trigger('click');
+        await settle();
+        expect(state().zones.graveyard).toContain(first);
+        expect(state().zones.library[0]).toBe(second);
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
+
+        // The hand is on the canvas: the dock says what to pick and what lies on top so far.
+        await run('Brainstorm');
+        expect(prompt().get('p').text()).toBe('Brainstorm: choose 2 from Hand for Library top');
+        const [one, two] = state().zones.hand;
+        game.vm.$emit('sandbox-pick', { cardId: one });
+        await settle();
+        expect(prompt().get('.pixi-sandbox-text').text()).toContain('1. ');
+        game.vm.$emit('sandbox-pick', { cardId: two });
+        await settle();
+        expect(state().zones.library.slice(0, 2)).toEqual([one, two]);
+        expect(state().pending).toBeNull();
+        wrapper.unmount();
+    });
+
     test('a fetchland runs its steps, opens the library to pick a fitting land, then shuffles', async () => {
         const fetch = { when: 'activated', steps: [
             { op: 'tap' }, { op: 'loseLife', count: 1 }, { op: 'sacrifice' },
