@@ -78,8 +78,10 @@ the run until the player says Done.
 
 The steps that order cards are few, and shared by every card:
 
-- `pick`: N cards of a zone (the hand, the graveyard, the revealed cards), one tap
-  each, go to a destination. `choose` is the same among revealed cards; with
+- `pick`: N cards of any zone but the library (hand, graveyard, battlefield, exile,
+  sideboard, revealed cards), one tap each, go to a destination: discard, reanimate,
+  sacrifice, imprint, a wish. With `act`, permanents are tapped, untapped or given
+  counters where they are. `choose` is the same among revealed cards; with
   `filters` it takes one card of each ("a card of each type").
 - `rest`: what is still revealed goes away, in the order the player picks
   (`order: 'player'`, one click to leave it as it lies), at random or as it lies.
@@ -87,12 +89,29 @@ The steps that order cards are few, and shared by every card:
 - `shuffle`, and `may` on any step: yes or no first ("you may shuffle"); `skip`
   leaves out the steps that go with it when the answer is no.
 
+The others need no choice, or one click:
+
+- `moveAll` (discard the hand, return all creature cards) and `revealUntil` (then
+  `rest` or `choose` moves what was revealed).
+- `gainLife`, `loseLife` and `draw`: a number, or `per: 'manaValue'` (power,
+  toughness) of the cards the ability just picked.
+- `addMana`: fixed mana, or a colour chosen once per mana; it goes to the pool.
+- `counter`, `untap`, `move` (the card itself) and `loyalty`.
+- `exileTop` with `play`: those cards are marked in exile and offered as "Play … from
+  exile" this turn, or until the end of the next one.
+- `later`: steps offered at the next upkeep.
+
 One rule for the order: cards put in a library one by one read from the top
 down, so the first one picked is the highest; the prompt lists them as they go.
 
 Triggers are not rules: a
 spell put on the stack, or a permanent with an "enters" ability, only gets it
-offered in one click, never run; a new turn clears the offers.
+offered in one click, never run; a new turn clears the offers. The same goes for
+the upkeep, the draw step, a spell cast, a permanent that enters (landfall), and
+the card's own death or departure; a trigger that happened twice says "×2".
+
+A spell without any projected step is offered "By hand": its rules text, and one
+card drawn or milled or one life more or less per click.
 
 Tapping a permanent that makes mana fills the seat's mana pool, shown as in a
 match: a card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one

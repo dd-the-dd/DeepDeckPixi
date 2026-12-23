@@ -1045,3 +1045,213 @@ describe('sandbox game: cards picked in order, scry and surveil, yes or no', () 
         expect(pixiSandboxFillsFilters(filters, ['Instant'])).toBe(false);
     });
 });
+
+describe('sandbox game: other zones, amounts, mana, exiled cards to play, triggers', () => {
+    const spell = (name, steps, typeLine = 'Sorcery') => ({ name, quantity: 1, typeLine, abilities: [{ when: 'resolve', steps }] });
+    const permanent = (name, typeLine, ...abilities) => ({ name, quantity: 1, typeLine, abilities });
+    const deck = {
+        name: 'Primitives',
+        cards: [
+            spell('Reanimate', [{ op: 'pick', from: 'graveyard', count: 1, filter: 'creature', to: 'battlefield' }, { op: 'loseLife', per: 'manaValue' }]),
+            spell('Crop Rotation', [{ op: 'pick', from: 'battlefield', count: 1, filter: 'land', to: 'graveyard' }, { op: 'draw', count: 1 }], 'Instant'),
+            spell('Life from the Loam', [{ op: 'pick', from: 'graveyard', count: 3, filter: 'land', may: true, to: 'hand' }]),
+            spell('Burning Wish', [{ op: 'pick', from: 'sideboard', count: 1, filter: 'sorcery', may: true, to: 'hand' }, { op: 'move', to: 'exile' }]),
+            spell('Treasure Hunt', [{ op: 'revealUntil', filter: { notTypes: ['Land'] } }, { op: 'rest', to: 'hand' }]),
+            spell('Frantic Search', [{ op: 'pick', from: 'battlefield', count: 2, filter: 'land', act: 'untap', may: true }]),
+            spell('Manamorphose', [{ op: 'addMana', count: 2 }, { op: 'draw', count: 1 }], 'Instant'),
+            spell('Dark Ritual', [{ op: 'addMana', mana: '{B}{B}{B}' }], 'Instant'),
+            spell('Wheel', [{ op: 'moveAll', from: 'hand', to: 'graveyard' }, { op: 'draw', count: 7 }, { op: 'gainLife', count: 2 }]),
+            spell('Reckless Impulse', [{ op: 'exileTop', count: 2, play: 'nextTurn' }]),
+            permanent('Chrome Mox', 'Artifact', { when: 'enters', steps: [{ op: 'pick', from: 'hand', count: 1, may: true, filter: { notTypes: ['Artifact', 'Land'] }, to: 'exile' }] }),
+            permanent('Bauble', 'Artifact', { when: 'activated', steps: [
+                { op: 'tap' }, { op: 'sacrifice' }, { op: 'look', count: 1, who: 'target' }, { op: 'later', when: 'upkeep', steps: [{ op: 'draw', count: 1 }] },
+            ] }),
+            permanent('Tamiyo', 'Legendary Planeswalker — Tamiyo', { when: 'activated', steps: [{ op: 'loyalty', amount: -3 }, { op: 'draw', count: 1 }] }),
+            permanent('Watcher', 'Creature — Wizard',
+                { when: 'upkeep', steps: [{ op: 'mill', count: 1 }] },
+                { when: 'cast', filter: { any: ['instant', 'sorcery'] }, steps: [{ op: 'counter', counter: '+1/+1', count: 1 }] },
+                { when: 'arrives', filter: 'land', steps: [{ op: 'gainLife', count: 1 }] },
+                { when: 'dies', steps: [{ op: 'draw', count: 1 }] }),
+            { name: 'Old Spell', quantity: 1, typeLine: 'Instant', oracleText: 'Counter target spell.' },
+            { name: 'Giant', quantity: 2, typeLine: 'Creature — Giant', manaValue: 7 },
+            { name: 'Forest', quantity: 20, typeLine: 'Basic Land — Forest' },
+            { name: 'Bolt', quantity: 20, typeLine: 'Instant' },
+            { name: 'Bribe', quantity: 1, typeLine: 'Sorcery', zone: 'sideboard' },
+            { name: 'Trap', quantity: 1, typeLine: 'Instant', zone: 'sideboard' },
+        ].map(card => (card.name === 'Tamiyo' ? { ...card, loyalty: '4' } : card)),
+    };
+    const zoneOf = pixiSandboxZoneOf;
+    const names = (state, zone) => state.zones[zone].map(id => state.cards[id].name);
+    const put = (state, name, zone) => {
+        const id = Object.values(state.cards).find(card => card.name === name && zoneOf(state, card.id) !== zone).id;
+        const zones = Object.fromEntries(Object.entries(state.zones).map(([key, ids]) => [key, ids.filter(entry => entry !== id)]));
+        return [{ ...state, zones: { ...zones, [zone]: zone === 'library' ? [id, ...zones.library] : [...zones[zone], id] } }, id];
+    };
+    const setUp = (...cards) => cards.reduce(([state, ids], [name, zone]) => {
+        const [next, id] = put(state, name, zone);
+        return [next, [...ids, id]];
+    }, [play(createPixiSandboxGame(deck, 5), { type: 'keep' }), []]);
+    const cast = (state, id) => play(state, { type: 'ability', id, ability: 0 });
+    const act = (state, event) => {
+        const action = pixiSandboxGameAction(state, event);
+        expect(action, JSON.stringify(event)).not.toBeNull();
+        return play(state, action);
+    };
+    const choose = (state, id) => act(state, { kind: 'pick', cardId: id });
+    const click = (state, actionId) => act(state, { kind: 'action', actionId });
+    const pickOf = state => pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+    const offered = state => pixiSandboxGameOffers(state).filter(entry => entry.suggested).map(entry => entry.label);
+
+    test('Reanimate: a creature card of the graveyard enters, and its mana value is the life lost', () => {
+        let [state, [spellId, giant, bolt]] = setUp(['Reanimate', 'hand'], ['Giant', 'graveyard'], ['Bolt', 'graveyard']);
+        state = cast(state, spellId);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ zone: 'graveyard', pickable: [giant] }));
+        state = choose(state, giant);
+        expect([zoneOf(state, giant), state.life, state.pending, zoneOf(state, spellId)]).toEqual(['battlefield', 13, null, 'graveyard']);
+        expect(zoneOf(state, bolt)).toBe('graveyard');
+    });
+
+    test('Crop Rotation sacrifices a land picked on the battlefield; Frantic Search untaps two, once each', () => {
+        let [state, [spellId, land, giant]] = setUp(['Crop Rotation', 'hand'], ['Forest', 'battlefield'], ['Giant', 'battlefield']);
+        state = cast(state, spellId);
+        expect(pixiSandboxGameScene(state).players[0].battlefield.filter(card => card.targetable).map(card => card.id), 'lands glow where they lie').toEqual([land]);
+        expect(pixiSandboxGameAction(state, { kind: 'pick', cardId: giant })).toBeNull();
+        state = choose(state, land);
+        expect([zoneOf(state, land), state.pending]).toEqual(['graveyard', null]);
+
+        let first, second;
+        [state, [spellId, first, second]] = setUp(['Frantic Search', 'hand'], ['Forest', 'battlefield'], ['Forest', 'battlefield']);
+        state = play(state, { type: 'tapForMana', id: first, option: 0 }, { type: 'tapForMana', id: second, option: 0 });
+        state = cast(state, spellId);
+        expect(pickOf(state).title).toBe('Frantic Search: Untap 2');
+        state = choose(state, first);
+        expect(pickOf(state).pickable, 'not the same land twice').toEqual([second]);
+        state = choose(state, second);
+        expect([state.cards[first].tapped, state.cards[second].tapped, state.pending]).toEqual([false, false, null]);
+    });
+
+    test('Life from the Loam, Burning Wish and Chrome Mox pick from the graveyard, the sideboard and the hand', () => {
+        let [state, [spellId, a, b]] = setUp(['Life from the Loam', 'hand'], ['Forest', 'graveyard'], ['Forest', 'graveyard']);
+        state = choose(choose(cast(state, spellId), a), b);
+        expect([zoneOf(state, a), zoneOf(state, b), state.pending]).toEqual(['hand', 'hand', null]);
+
+        [state, [spellId]] = setUp(['Burning Wish', 'hand']);
+        state = cast(state, spellId);
+        expect(pickOf(state).pickable.map(id => state.cards[id].name)).toEqual(['Bribe']);
+        state = choose(state, pickOf(state).pickable[0]);
+        expect([names(state, 'hand').includes('Bribe'), zoneOf(state, spellId)], 'it exiles itself').toEqual([true, 'exile']);
+
+        let mox, bolt;
+        [state, [mox, bolt]] = setUp(['Chrome Mox', 'hand'], ['Bolt', 'hand']);
+        state = choose(cast(state, mox), bolt);
+        expect([zoneOf(state, mox), zoneOf(state, bolt)]).toEqual(['battlefield', 'exile']);
+    });
+
+    test('Treasure Hunt reveals lands until a nonland card, all to the hand', () => {
+        let [state, [spellId, bolt, second, first]] = setUp(['Treasure Hunt', 'hand'], ['Bolt', 'library'], ['Forest', 'library'], ['Forest', 'library']);
+        const size = state.zones.library.length;
+        state = cast(state, spellId);
+        expect([first, second, bolt].every(id => state.zones.hand.includes(id))).toBe(true);
+        expect([state.zones.library.length, state.zones.revealed, state.pending]).toEqual([size - 3, [], null]);
+    });
+
+    test('mana goes to the pool, one colour chosen at a time; the hand is discarded; life is gained', () => {
+        let [state, [ritual, morph]] = setUp(['Dark Ritual', 'hand'], ['Manamorphose', 'hand']);
+        state = cast(state, ritual);
+        expect(state.mana).toEqual({ B: 3 });
+        state = cast(state, morph);
+        const { hints, stop, title } = pickOf(state);
+        expect([title, stop, hints.map(hint => hint.label)]).toEqual(['Manamorphose: add mana, 2 to choose', '', ['{W}', '{U}', '{B}', '{R}', '{G}']]);
+        state = click(click(state, 'pick-mana:1'), 'pick-mana:3');
+        expect([state.mana, state.pending, zoneOf(state, morph)]).toEqual([{ B: 3, U: 1, R: 1 }, null, 'graveyard']);
+
+        let wheel;
+        [state, [wheel]] = setUp(['Wheel', 'hand']);
+        const hand = state.zones.hand.filter(id => id !== wheel);
+        state = cast(state, wheel);
+        expect([state.zones.hand.length, state.life, hand.every(id => zoneOf(state, id) === 'graveyard')]).toEqual([7, 22, true]);
+    });
+
+    test('Reckless Impulse: the exiled cards are marked and offered to play, until the end of the next turn', () => {
+        let [state, [spellId, second, first]] = setUp(['Reckless Impulse', 'hand'], ['Bolt', 'library'], ['Forest', 'library']);
+        state = cast(state, spellId);
+        expect(offered(state)).toEqual(['Play Forest from exile', 'Play Bolt from exile']);
+        const exile = () => pixiSandboxGameScene(state).players[0].zones.find(zone => zone.id === 'exile').cards;
+        expect(exile().every(card => card.playable)).toBe(true);
+        state = click(state, `play-exiled:${first}`);
+        expect([zoneOf(state, first), offered(state)]).toEqual(['battlefield', ['Play Bolt from exile']]);
+        state = play(state, { type: 'nextTurn' });
+        expect(offered(state), 'again on the next turn').toEqual(['Play Bolt from exile']);
+        state = play(state, { type: 'nextTurn' });
+        expect([offered(state), exile().some(card => card.playable)]).toEqual([[], false]);
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: `play-exiled:${second}` })).toBeNull();
+    });
+
+    test('a delayed draw is offered at the next upkeep, once, though its card is gone', () => {
+        let [state, [bauble]] = setUp(['Bauble', 'battlefield']);
+        state = cast(state, bauble);
+        expect([zoneOf(state, bauble), offered(state)]).toEqual(['graveyard', []]);
+        state = play(state, { type: 'nextTurn' });
+        expect(offered(state)).toEqual(['Bauble: Draw 1']);
+        const size = state.zones.hand.length;
+        state = click(state, `offer:${bauble}:0:3`);
+        expect([state.zones.hand.length, offered(state)]).toEqual([size + 1, []]);
+        expect(offered(play(state, { type: 'nextTurn' }))).toEqual([]);
+    });
+
+    test('upkeep, a spell cast, a land that enters and a death offer their triggers, never run them', () => {
+        let [state, [watcher, bolt, one, two]] = setUp(['Watcher', 'battlefield'], ['Bolt', 'hand'], ['Forest', 'hand'], ['Forest', 'hand']);
+        state = play(state, { type: 'play', id: bolt });
+        expect(offered(state)).toEqual(['Watcher: 1 +1/+1 on it']);
+        expect(state.cards[watcher].plusOne).toBe(0);
+        state = click(state, `offer:${watcher}:1`);
+        expect([state.cards[watcher].plusOne, offered(state)]).toEqual([1, []]);
+        state = play(state, { type: 'play', id: one }, { type: 'play', id: two });
+        expect(offered(state)).toEqual(['Watcher: Gain 1 ×2']);
+        state = click(state, `offer:${watcher}:2`);
+        expect([state.life, offered(state)]).toEqual([21, ['Watcher: Gain 1']]);
+        state = play(state, { type: 'nextTurn' });
+        expect(offered(state)).toEqual(['Watcher: Mill 1']);
+        state = play(state, { type: 'dismiss' }, { type: 'move', id: watcher, to: 'graveyard' });
+        expect(offered(state)).toEqual(['Watcher: Draw 1']);
+        const menu = pixiSandboxGameCardMenu(state, state.cards[watcher], 'battlefield').map(item => item.label);
+        expect(menu.slice(0, 4)).toEqual(['Upkeep: Mill 1', 'You cast a spell: 1 +1/+1 on it', 'A permanent enters: Gain 1', 'It dies: Draw 1']);
+    });
+
+    test('a planeswalker enters with its loyalty and pays it', () => {
+        let [state, [tamiyo]] = setUp(['Tamiyo', 'hand']);
+        state = play(state, { type: 'play', id: tamiyo });
+        const counters = () => pixiSandboxGameScene(state).players[0].battlefield.find(card => card.id === tamiyo).counters;
+        expect(counters()).toEqual({ loyalty: 4 });
+        state = cast(state, tamiyo);
+        expect(counters()).toEqual({ loyalty: 1 });
+    });
+
+    test('a spell the projection says nothing about shows its text and helpers that can be used again', () => {
+        let [state, [id]] = setUp(['Old Spell', 'hand']);
+        state = play(state, { type: 'play', id });
+        expect(offered(state)).toEqual(['Old Spell: By hand']);
+        state = click(state, `offer:${id}:0`);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ detail: 'Counter target spell.', stop: 'Done' }));
+        const size = state.zones.hand.length;
+        state = click(click(state, 'hint:0'), 'hint:0');
+        expect(state.zones.hand).toHaveLength(size + 2);
+        state = click(state, 'pick-stop');
+        expect(zoneOf(state, id)).toBe('graveyard');
+    });
+
+    test('steps the table cannot read stay by hand', () => {
+        const [ability] = pixiSandboxAbilities({ abilities: [{ when: 'resolve', steps: [
+            { op: 'pick', from: 'hand', count: 1, act: 'untap' },
+            { op: 'loseLife', count: 0, per: 'price' },
+            { op: 'moveAll', from: 'library', to: 'hand' },
+            { op: 'revealUntil' },
+            { op: 'addMana', mana: '{Q}', options: [] },
+            { op: 'loyalty' },
+            { op: 'later', when: 'someday', steps: [{ op: 'draw' }] },
+            { op: 'draw', count: 1 },
+        ] }] });
+        expect(ability.steps).toEqual([{ op: 'manual' }, { op: 'draw', count: 1 }]);
+        expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'loyalty', amount: 1 }] }] }), 'only a cost').toEqual([]);
+    });
+});
