@@ -34,7 +34,7 @@ describe('visual preferences', () => {
             zoneListGraveyard: true,
             zoneListExile: false,
             zoneListSideboard: true,
-            zoneListOpponents: true,
+            zoneListOpponents: false,
             zoneListPinned: true,
             animateCardMoves: true,
             spectatorPresentation: 'standard',

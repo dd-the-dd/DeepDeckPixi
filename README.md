@@ -48,11 +48,20 @@ on the stack), move a card to any zone (hand, battlefield, graveyard, exile,
 library top or bottom, command zone, sideboard), tap and untap, +1/+1 and other
 counters, the deck's tokens and token copies, life, and restart.
 
-A zone's viewer also works on the whole pile: from the library, draw, mill,
-exile, look at or bottom the top N, or shuffle; from the graveyard, exile, the
+A click on a pile (the library, the graveyard, exile and so on) opens its
+viewer: at the top, how many cards and what to do with the pile; then a check
+box per card type with its count (several at once; All clears them), a name to
+search for, and the cards. From the library, draw, mill, exile, look at or
+bottom the top N, or shuffle; from the graveyard, exile, the
 sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
+
+Opening the library never gives its order away: its cards read by type, then by
+name (`order: 'sorted'` on the scene's zone). The only ones in their real order
+come first, numbered from the top (`knownTop`): those the player looked at ("Look
+at the top N") or put back on top. They stay known as cards are drawn or moved,
+until the library is shuffled. In a match the library stays hidden.
 
 A card may carry `abilities`, as the host projected them from the engine's
 rule IR: each ability is its steps in order, costs first (tap, sacrifice, lose
@@ -82,8 +91,7 @@ There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
 uses, the primary one where the pass button sits: Resolve while a spell is on
 the stack, Pass turn (untap, draw, the next turn) otherwise. Offers and the pick
-in progress sit above them. A click on the library opens Draw, then Show cards
-(its viewer). Life and the deck's tokens are in the seat's menu (click the
+in progress sit above them. Life and the deck's tokens are in the seat's menu (click the
 portrait); pile operations in the pile's viewer. Menus are one floating layer
 (`PixiFloatingMenu`) over the whole page: they flip above or left when the page
 lacks room and scroll past its height, so no parent box clips them.
@@ -148,12 +156,18 @@ sandbox, a match and a spectated game. The `visualPreferences` prop gives the
 host's defaults; the viewer's choice wins.
 
 - **Zone lists** (`zoneListGraveyard`, `zoneListExile`, `zoneListSideboard`,
-  `zoneListOpponents`, `zoneListPinned`): a seat's graveyard, exile and
-  sideboard chips unroll the pile as a compact list of card names with its
-  count, like a graveyard spread out on a real table; hovering or tapping a
-  name shows the card. Opponents' piles too unless turned off; a sideboard is
-  listed for its owner only, and a face-down card is never named (the list
-  only shows what the scene shows the viewer). Players' seats only.
+  `zoneListOpponents`, `zoneListPinned`): the local player's graveyard and
+  exile, and in a sandbox their sideboard, are unrolled by their seat as compact
+  lists of card names with their counts, without a click, like a graveyard
+  spread out on a real table. A click or a tap on a name is a click on its card
+  in the viewer: its menu in a sandbox (on one copy when several are grouped),
+  the host's action in a match; hovering shows the card, and it can be dragged
+  out. A pile's chip always opens the viewer. An empty pile takes no room;
+  `zoneListPinned` off removes the lists, `zoneListOpponents` (off by default)
+  adds the opponents'. A face-down card is never named (the list only shows
+  what the scene shows the viewer). The lists sit in the margin left of the
+  battlefield, smaller on a phone on its side; a match on a table under 700px
+  wide has no room for them. Players' seats only.
 - **Spectator presentation** (`spectatorPresentation`, spectators only):
   `artistic`, the default, is the broadcast view (scoreboard, story rail,
   cinematics); `standard` shows the table as a player sees it, without any

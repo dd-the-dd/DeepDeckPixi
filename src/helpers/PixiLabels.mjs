@@ -148,8 +148,6 @@ export const defaultPixiLabels = Object.freeze({
     labelValue: '{label} : {value}',
     inHand: 'en main',
     libraryShort: 'Biblio',
-    // A sandbox library's menu: its own entries (Draw), then the viewer.
-    showCards: 'Voir les cartes',
     // A card exiled by a permanent ("until … leaves"): its tag in the zone
     // viewer, and the short name on the pile badge.
     linkedExile: 'Exil lié',
@@ -224,8 +222,15 @@ export const defaultPixiLabels = Object.freeze({
     zoneEmpty: 'Aucune carte',
     zoneHint: 'Survole pour lire la carte · ordre : la plus récente en premier',
     zoneHintTop: 'Survole pour lire la carte · ordre : le dessus en premier',
+    zoneHintSorted: 'Triées par type puis par nom · l’ordre reste caché tant que tu ne regardes pas le dessus',
+    // A card whose place is known, `{n}` counted from the top of its library.
+    zoneFromTop: 'N° {n} depuis le dessus',
+    zoneTypes: 'Types de cartes',
+    zoneSearch: 'Chercher un nom',
     // Zone lists (table option) and the sandbox's zone operations.
-    zoneCount: 'Nombre',
+    zoneCount: 'Combien',
+    zoneCountLess: 'Un de moins',
+    zoneCountMore: 'Un de plus',
     zoneListHidden: 'face cachée',
     zoneListOpen: 'Voir les cartes',
     zoneOperations: 'Opérations sur la zone',
@@ -235,9 +240,9 @@ export const defaultPixiLabels = Object.freeze({
         title: 'Préférences visuelles',
         zoneListGraveyard: 'Dérouler le cimetière',
         zoneListExile: 'Dérouler l’exil',
-        zoneListSideboard: 'Dérouler ma réserve',
+        zoneListSideboard: 'Dérouler ma réserve (bac à sable)',
         zoneListOpponents: 'Dérouler aussi les piles adverses',
-        zoneListPinned: 'Listes épinglées ouvertes',
+        zoneListPinned: 'Garder les listes déroulées',
         animateCardMoves: 'Animer les déplacements de cartes',
         spectatorPresentation: 'Présentation spectateur',
         artistic: 'Artistique',

@@ -7,6 +7,7 @@ import {
     pixiSandboxStepLabel,
     pixiSandboxTokenName,
 } from './PixiSandboxAbilities.mjs';
+import { PIXI_CARD_TYPE_ORDER, pixiCardTypeCategory } from './PixiTableLayout.mjs';
 
 /**
  * The sandbox game: a one-player playtest (a "goldfish") that the table runs by
@@ -230,6 +231,15 @@ function shuffled(ids, rng) {
     return [result, state];
 }
 
+/**
+ * The library, made of `ids`, shuffled: the one way to shuffle, so the
+ * player's knowledge of its top cards (`seen`) always goes with the old order.
+ */
+function shuffleLibrary(state, ids = state.zones.library) {
+    const [library, rng] = shuffled(ids, state.rng);
+    return { ...state, rng, seen: [], zones: { ...state.zones, library } };
+}
+
 const emptyZones = () => Object.fromEntries(ZONES.map(zone => [zone, []]));
 const frontFace = typeLine => String(typeLine ?? '').split('//')[0];
 
@@ -400,6 +410,8 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
         name: text(deck?.name) || labels.deckName,
         rng,
         cards: Object.fromEntries(cards.map(card => [card.id, card])),
+        // The cards whose place in the library the player learned (see knownTop).
+        seen: [],
         zones: { ...emptyZones(), library, ...homeZones(cards) },
         tokenChoices: pixiSandboxTokenChoices(deck?.tokens),
         mulligans: 0,
@@ -422,6 +434,27 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
 /** The zone a card is in, or null when it is gone. */
 export function pixiSandboxZoneOf(state, id) {
     return ZONES.find(zone => state.zones[zone].includes(id)) ?? null;
+}
+
+/**
+ * How many cards of the top of the library the player knows: those looked at or
+ * put back there, down to the first one never seen. A shuffle forgets them all.
+ */
+function knownTop(state) {
+    const unknown = state.zones.library.findIndex(id => !state.seen?.includes(id));
+    return unknown < 0 ? state.zones.library.length : unknown;
+}
+
+/**
+ * The library as the table shows it: the known top cards in their order, then
+ * the others by type and name, so opening it never gives the order away.
+ */
+function libraryView(state) {
+    const known = knownTop(state);
+    const rest = state.zones.library.slice(known)
+        .map(id => ({ id, name: state.cards[id].name, rank: PIXI_CARD_TYPE_ORDER.indexOf(pixiCardTypeCategory(state.cards[id].typeLine)) }))
+        .sort((left, right) => left.rank - right.rank || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+    return { known, ids: [...state.zones.library.slice(0, known), ...rest.map(entry => entry.id)] };
 }
 
 function withoutCard(zones, id) {
@@ -457,8 +490,7 @@ function zoneMove(state, from, to, count, labels) {
     const names = ids.map(id => state.cards[id]?.name).filter(Boolean).join(', ');
     if (to === 'libraryShuffle') {
         const rest = { ...state.zones, [from]: pile.filter(id => !ids.includes(id)) };
-        const [library, rng] = shuffled([...rest.library, ...ids], state.rng);
-        return log({ ...state, rng, zones: { ...rest, library } },
+        return log(shuffleLibrary({ ...state, zones: rest }, [...rest.library, ...ids]),
             fill(labels.logShuffleIn, { count: ids.length, from: zoneName(from, labels) }));
     }
     // To the top, the last one moved lands on top: move them in reverse to keep their order.
@@ -500,7 +532,9 @@ function moveCard(state, id, to, labels, quiet = false) {
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
     else zones[to] = [...zones[to], id];
-    const moved = leavingPlay ? dropAttachments({ ...state, cards, zones }, id, labels) : { ...state, cards, zones };
+    // A card put on top is a card the player knows is there.
+    const seen = to === 'libraryTop' ? [...new Set([...state.seen ?? [], id])] : state.seen;
+    const moved = leavingPlay ? dropAttachments({ ...state, cards, seen, zones }, id, labels) : { ...state, cards, seen, zones };
     // Playing and resolving say so themselves: one line per action.
     if (quiet) return moved;
     return log(moved, fill(labels.logMove, { name: card.name, zone: zoneName(to, labels) }));
@@ -769,6 +803,7 @@ function reduceAction(state, action, labels) {
             ...state,
             rng,
             cards,
+            seen: [],
             zones: { ...emptyZones(), library, ...homeZones(deck) },
             mulligans: 0,
             toBottom: 0,
@@ -784,20 +819,15 @@ function reduceAction(state, action, labels) {
         };
         return log(drawCards(fresh, PIXI_SANDBOX_OPENING_HAND), labels.logRestart);
     }
-    case 'shuffle': {
-        const [library, rng] = shuffled(state.zones.library, state.rng);
-        return log({ ...state, rng, zones: { ...state.zones, library } }, labels.logShuffle);
-    }
+    case 'shuffle':
+        return log(shuffleLibrary(state), labels.logShuffle);
     case 'draw':
         return state.zones.library.length ? log(drawCards(state, 1), labels.logDraw) : log(state, labels.logEmpty);
     case 'mulligan': {
         if (state.kept || state.mulligans >= PIXI_SANDBOX_OPENING_HAND) return state;
-        const [library, rng] = shuffled([...state.zones.library, ...state.zones.hand], state.rng);
         const mulligans = state.mulligans + 1;
         const next = drawCards({
-            ...state,
-            rng,
-            zones: { ...state.zones, library, hand: [] },
+            ...shuffleLibrary({ ...state, zones: { ...state.zones, hand: [] } }, [...state.zones.library, ...state.zones.hand]),
             mulligans,
             toBottom: Math.min(mulligans, PIXI_SANDBOX_OPENING_HAND),
         }, PIXI_SANDBOX_OPENING_HAND);
@@ -839,8 +869,9 @@ function reduceAction(state, action, labels) {
     case 'look': {
         const taken = operationCount(action.count, state.zones.library.length);
         if (!taken) return state;
-        const names = state.zones.library.slice(0, taken).map(id => state.cards[id].name).join(', ');
-        return log(state, fill(labels.logLook, { count: taken, names }));
+        const top = state.zones.library.slice(0, taken);
+        const names = top.map(id => state.cards[id].name).join(', ');
+        return log({ ...state, seen: [...new Set([...state.seen ?? [], ...top])] }, fill(labels.logLook, { count: taken, names }));
     }
     case 'play': {
         const card = state.cards[action.id];
@@ -913,12 +944,8 @@ function reduceAction(state, action, labels) {
         if (pixiSandboxZoneOf(state, action.id) !== 'library') return state;
         const card = state.cards[action.id];
         const rest = state.zones.library.filter(id => id !== action.id);
-        const [library, rng] = shuffled(rest, state.rng);
-        return log({
-            ...state,
-            rng,
-            zones: { ...state.zones, library, hand: [...state.zones.hand, action.id] },
-        }, fill(labels.logTutor, { name: card.name }));
+        const zones = { ...state.zones, hand: [...state.zones.hand, action.id] };
+        return log(shuffleLibrary({ ...state, zones }, rest), fill(labels.logTutor, { name: card.name }));
     }
     case 'attach': {
         const card = state.cards[action.id];
@@ -1194,6 +1221,7 @@ const TABLE_ZONES = [
 export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabels) {
     const ids = zone => state.zones[zone].filter(id => state.cards[id]);
     const hand = ids('hand').map(id => sceneCard(state, id, 'hand', labels));
+    const library = libraryView(state);
     const pick = pixiSandboxGamePick(state, labels);
     const status = state.kept
         ? fill(labels.statusTurn, { turn: state.turn })
@@ -1225,12 +1253,12 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             priority: false,
             targetable: false,
             zones: TABLE_ZONES.map(({ id, zone }) => ({
-                cards: ids(zone).map(cardId => sceneCard(state, cardId, zone, labels)),
+                cards: (zone === 'library' ? library.ids : ids(zone)).map(cardId => sceneCard(state, cardId, zone, labels)),
                 count: state.zones[zone].length,
                 id,
                 menu: pixiSandboxGameZoneMenu(state, zone, labels),
-                // The library reads from its top; the other piles newest first.
-                ...(zone === 'library' ? { order: 'top-first' } : {}),
+                // The library hides its order, but for the top cards the player knows; the other piles read newest first.
+                ...(zone === 'library' ? { knownTop: library.known, order: 'sorted' } : {}),
             })),
         }],
         sandbox: {
@@ -1238,8 +1266,6 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             offers: pixiSandboxGameOffers(state, labels),
             playerMenu: pixiSandboxGamePlayerMenu(state, labels),
             pick: pick ? { ...pick, matches: undefined, pickable: pick.zone ? state.zones[pick.zone].filter(pick.matches) : [] } : null,
-            // A click on the library: Draw first; the table adds its viewer after.
-            zoneMenus: { library: state.zones.library.length ? [{ id: 'draw', label: labels.draw, shortcut: 'D' }] : [] },
             notice: labels.notice,
         },
         stack: ids('stack').map(id => {

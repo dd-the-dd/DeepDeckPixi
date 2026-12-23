@@ -702,19 +702,43 @@ export function pixiManaIcons(mana = [], cap = 8) {
     return { hidden, icons };
 }
 
-const TYPE_ORDER = ['land', 'creature', 'planeswalker', 'battle', 'instant', 'sorcery', 'artifact', 'enchantment'];
+/** The card types, in the order a zone viewer lists them. */
+export const PIXI_CARD_TYPE_ORDER = Object.freeze(['land', 'creature', 'planeswalker', 'battle', 'instant', 'sorcery', 'artifact', 'enchantment', 'other']);
 
-/** Coarse card type used by the graveyard/exile viewer filters. */
+const TYPE_WORDS = PIXI_CARD_TYPE_ORDER.filter(type => type !== 'other').map(type => ({ type, word: new RegExp(`\\b${type}\\b`, 'iu') }));
+
+/** A card's one coarse type: the first of its types in the listing order. */
 export function pixiCardTypeCategory(typeLine = '') {
-    const text = String(typeLine).toLowerCase();
-    return TYPE_ORDER.find(type => new RegExp(`\\b${type}\\b`, 'u').test(text)) ?? 'other';
+    return pixiCardTypes(typeLine)[0];
 }
 
-/** Filter chips for a zone's cards: "all" then each category present, in a fixed order. */
+/** Every type of a card (an artifact creature has two), `other` when it has none. */
+export function pixiCardTypes(typeLine = '') {
+    const types = TYPE_WORDS.filter(({ word }) => word.test(String(typeLine))).map(({ type }) => type);
+    return types.length ? types : ['other'];
+}
+
+const cardTypeLine = card => card?.typeLine ?? card?.raw?.typeLine;
+
+/**
+ * The type check boxes of a zone's cards: each type present with how many
+ * cards have it, in a fixed order; none when there is nothing to choose.
+ */
 export function pixiZoneFilters(cards = []) {
-    const present = new Set(cards.map(card => pixiCardTypeCategory(card?.typeLine ?? card?.raw?.typeLine)));
-    const categories = [...TYPE_ORDER, 'other'].filter(type => present.has(type));
-    return categories.length > 1 ? ['all', ...categories] : [];
+    const types = cards.map(card => pixiCardTypes(cardTypeLine(card)));
+    const filters = PIXI_CARD_TYPE_ORDER
+        .map(type => ({ count: types.filter(own => own.includes(type)).length, type }))
+        .filter(filter => filter.count > 0);
+    return filters.length > 1 ? filters : [];
+}
+
+const searchable = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/** Whether a card shows in a filtered zone: any of the checked types (none: all), and the searched name. */
+export function pixiZoneCardShown(card, { search = '', types = [] } = {}) {
+    if (types.length && !pixiCardTypes(cardTypeLine(card)).some(type => types.includes(type))) return false;
+    const wanted = searchable(search);
+    return !wanted || searchable(card?.name ?? card?.raw?.name).includes(wanted);
 }
 
 /** Scryfall image at another size (art_crop, large…); other URLs pass through. */

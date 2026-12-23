@@ -271,6 +271,38 @@ describe('sandbox game', () => {
         expect(state.zones.library[0]).toBe(second);
     });
 
+    test('the library shows by type and name, never in its order, but for the top cards the player knows', () => {
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
+        const view = current => pixiSandboxGameScene(current).players[0].zones.find(zone => zone.id === 'library');
+        const names = current => view(current).cards.map(card => card.name);
+        const byType = list => ['Mountain', 'Orcish Bowmasters', 'Lightning Bolt'].flatMap(name => list.filter(entry => entry === name));
+        expect(view(state).knownTop).toBe(0);
+        expect(names(state), 'lands, creatures, then instants').toEqual(byType(names(state)));
+        expect(view(state).cards.map(card => card.id)).not.toEqual(state.zones.library);
+        expect(view(play(state, { type: 'draw' })).knownTop, 'drawing tells nothing about the next one').toBe(0);
+
+        // Looking at the top shows those cards first, in their order; the others stay sorted.
+        const [first, second, third] = state.zones.library;
+        state = play(state, { type: 'look', count: 3 });
+        expect(view(state).knownTop).toBe(3);
+        expect(view(state).cards.slice(0, 3).map(card => card.id)).toEqual([first, second, third]);
+        expect(names(state).slice(3)).toEqual(byType(names(state).slice(3)));
+
+        // What the player knows follows the cards: one drawn, one to the bottom, one back on top.
+        state = play(state, { type: 'draw' });
+        expect([view(state).knownTop, view(state).cards[0].id]).toEqual([2, second]);
+        state = play(state, { type: 'move', id: second, to: 'libraryBottom' });
+        expect([view(state).knownTop, view(state).cards[0].id]).toEqual([1, third]);
+        state = play(state, { type: 'move', id: first, to: 'libraryTop' });
+        expect(view(state).cards.slice(0, 2).map(card => card.id)).toEqual([first, third]);
+
+        // Every shuffle forgets it.
+        for (const shuffle of [{ type: 'shuffle' }, { type: 'tutor', id: third }, { type: 'restart', seed: 3 }]) {
+            expect(view(play(state, shuffle)).knownTop, shuffle.type).toBe(0);
+        }
+        expect(view(play(state, { type: 'zoneMove', from: 'sideboard', to: 'libraryShuffle', count: 'all' })).knownTop).toBe(0);
+    });
+
     test('moves a whole pile at once, or shuffles it into the library', () => {
         let state = play(createPixiSandboxGame(deck, 9), { type: 'keep' }, { type: 'zoneMove', from: 'library', to: 'graveyard', count: 4 });
         const milled = state.zones.graveyard;
@@ -313,7 +345,7 @@ describe('sandbox game', () => {
 
         const player = pixiSandboxGameScene(state).players[0];
         const library = player.zones.find(zone => zone.id === 'library');
-        expect(library.order).toBe('top-first');
+        expect(library.order).toBe('sorted');
         expect(library.menu.map(item => item.id)).toContain('zone:library:graveyard');
         expect(player.zones.find(zone => zone.id === 'graveyard').menu).toEqual([]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }));
@@ -527,7 +559,7 @@ describe('sandbox game: progressing like a match', () => {
         expect(pixiSandboxGameScene(createPixiSandboxGame(deck, 1)).players[0].counters, 'no storm card, no counter').toEqual([]);
     });
 
-    test('the primary command: Resolve while a spell waits, Pass turn otherwise; the library menu draws first', () => {
+    test('the primary command: Resolve while a spell waits, Pass turn otherwise', () => {
         let state = kept();
         const primary = current => pixiSandboxGameActions(current).find(action => action.primary);
         expect(primary(state)).toMatchObject({ id: 'next-turn', label: 'Pass turn' });
@@ -543,11 +575,6 @@ describe('sandbox game: progressing like a match', () => {
         expect(state.zones.stack).toEqual([]);
         expect(findIn(state, 'graveyard', 'Grapeshot')).toBeTruthy();
         expect(primary(state).id).toBe('next-turn');
-
-        const bar = pixiSandboxBar(pixiSandboxGameScene(state));
-        expect(bar.zoneMenus.library.map(item => [item.id, item.label])).toEqual([['draw', 'Draw']]);
-        const empty = { ...state, zones: { ...state.zones, library: [] } };
-        expect(pixiSandboxBar(pixiSandboxGameScene(empty)).zoneMenus.library).toEqual([]);
     });
 });
 

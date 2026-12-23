@@ -18,11 +18,11 @@
         ⤢
       </button>
     </header>
-    <ul v-if="list.entries.length || list.hidden" class="pixi-zone-list-names">
+    <ul class="pixi-zone-list-names">
       <li v-for="entry in list.entries" :key="entry.id">
         <button
           type="button"
-          :class="{ on: previewName === entry.name }"
+          :class="{ on: previewName === entry.name, usable: highlight && (entry.card.actionable || entry.card.targetable) }"
           @mouseenter="emit('hover', entry.card)"
           @mouseleave="emit('leave')"
           @focus="emit('hover', entry.card)"
@@ -38,9 +38,6 @@
         {{ list.hidden }} {{ labels.zoneListHidden }}
       </li>
     </ul>
-    <p v-else class="pixi-zone-list-empty">
-      {{ labels.zoneEmpty }}
-    </p>
   </section>
 </template>
 
@@ -56,6 +53,8 @@ const props = defineProps({
     labels: { required: true, type: Object },
     // The name of the card whose preview shows, to mark it.
     previewName: { default: '', type: String },
+    // Mark the cards that can be acted on (a match; in a sandbox they all can).
+    highlight: { default: false, type: Boolean },
 });
 const emit = defineEmits(['hover', 'leave', 'pick', 'press', 'open-zone']);
 
@@ -68,6 +67,10 @@ const title = computed(() => {
 
 <style scoped>
 .pixi-zone-list {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 0;
     width: max(150px, 14cqw);
     max-width: 100%;
     padding: .5cqh .7cqh;
@@ -106,6 +109,7 @@ const title = computed(() => {
 
 .pixi-zone-list-names {
     overflow-y: auto;
+    min-height: 0;
     max-height: max(120px, 22cqh);
     margin: .4cqh 0 0;
     padding: 0;
@@ -145,10 +149,18 @@ const title = computed(() => {
 .pixi-zone-list-names button:focus-visible,
 .pixi-zone-list-names button.on { background: rgb(255 255 255 / 10%); outline: none; }
 
+.pixi-zone-list-names button.usable { box-shadow: inset 2px 0 0 #59b3ff; }
+
 .pixi-zone-list-names b { color: var(--gold-soft); }
 
-.pixi-zone-list-hidden,
-.pixi-zone-list-empty {
+/* A phone on its side: smaller names, in the seat's own column (see the table's CSS). */
+@container (max-height: 520px) {
+    .pixi-zone-list { padding: 2px 4px; font-size: 10px; }
+    .pixi-zone-list-head { gap: 3px; }
+    .pixi-zone-list-names { margin-top: 1px; }
+}
+
+.pixi-zone-list-hidden {
     margin: .3cqh 0 0;
     padding: .25cqh .4cqh;
     color: var(--muted, #9aa3ad);
