@@ -561,6 +561,10 @@ export interface PixiSandboxDeckCard {
     imageUrl?: string;
     power?: string | null;
     toughness?: string | null;
+    /** A planeswalker's starting loyalty. */
+    loyalty?: string | null;
+    /** Read by a step whose amount is `per: 'manaValue'`. */
+    manaValue?: number;
     /** What the card does, projected by the host from the engine's rule IR: its abilities, run in one click. */
     abilities?: PixiSandboxAbility[];
     /** What tapping it adds, one option each (`["{G}"]`, `["{C}{C}"]`); a land without it taps for its basic land types. */
@@ -605,6 +609,8 @@ export interface PixiSandboxHint {
     types?: string[];
     subtypes?: string[];
     text?: string;
+    /** `draw`, `mill`, `life`: may be clicked again. */
+    repeat?: boolean;
 }
 
 /**
@@ -614,12 +620,20 @@ export interface PixiSandboxHint {
  * - `reveal`: the top `count` cards, face up in the revealed zone.
  * - `choose`: `count` revealed cards that fit `filter` go `to` a zone; with `may`, none is a choice.
  *   With `filters`, one card per filter, as many as the player wants ("a card of each type").
- * - `pick`: the same among the cards of `from` (the hand, the graveyard or the revealed cards).
+ * - `pick`: the same among the cards of the zone `from`; or, with `act`, permanents picked on the
+ *   battlefield are tapped, untapped or given `amount` counters where they are. `other`: not the card itself.
  *   Cards put in a library one by one read from the top down: the first one picked is the highest.
  * - `rest`: every card still revealed (that fits `filter`) goes `to` a zone, as it lies, or in the
  *   player's `order`, or a random one.
  * - `sort`: scry and surveil: the top `count` cards, each kept on top or sent `to` its other place.
  * - `shuffle`: the library.
+ * - `moveAll`: every card of `from` that fits `filter` goes `to` a zone (discard the hand).
+ * - `revealUntil`: from the top, up to the first card that fits `filter`; `rest` or `choose` then moves them.
+ * - `exileTop` with `play`: the exiled cards are marked and offered to play this turn, or until the end of the next.
+ * - `gainLife`, `loseLife`, `draw`: `count`, or `per`: that value of the cards the ability just picked.
+ * - `addMana`: `mana` (`{B}{B}{B}`), or `count` times one of `options` (any color by default), chosen by the player.
+ * - `counter`, `tap`, `untap`, `sacrifice`, `move`: the card itself; `loyalty`: its loyalty changes by `amount`.
+ * - `later`: its `steps` are offered at the next upkeep.
  * - `token`: `count` tokens named `token`, with their stats when the card gives them.
  * - `entryDiscard` (an `entering` ability): discard a card that fits `filter`, or the permanent goes to the graveyard.
  * - `manual`: the clause's `text`, and `hints` done in one click.
@@ -629,7 +643,8 @@ export interface PixiSandboxHint {
  */
 export interface PixiSandboxStep {
     op: 'tap' | 'sacrifice' | 'loseLife' | 'discard' | 'draw' | 'mill' | 'exileTop' | 'look' | 'reveal' | 'choose' | 'rest'
-        | 'pick' | 'sort' | 'shuffle' | 'token' | 'search' | 'entryDiscard' | 'manual';
+        | 'pick' | 'sort' | 'shuffle' | 'token' | 'search' | 'entryDiscard' | 'moveAll' | 'revealUntil' | 'gainLife'
+        | 'addMana' | 'counter' | 'untap' | 'move' | 'loyalty' | 'later' | 'manual';
     count?: number;
     who?: 'self' | 'target' | 'each' | 'opponent';
     /** The token's name, for `token`; its stats when the card defines it. */
@@ -647,8 +662,22 @@ export interface PixiSandboxStep {
     to?: 'hand' | 'battlefield' | 'libraryTop' | 'libraryBottom' | 'graveyard' | 'exile' | null;
     /** `choose`: one card for each of these. */
     filters?: PixiSandboxCardFilter[];
-    /** `pick`: the zone the cards come from. */
-    from?: 'hand' | 'graveyard' | 'revealed';
+    /** `pick`, `moveAll`: the zone the cards come from. */
+    from?: 'hand' | 'graveyard' | 'revealed' | 'battlefield' | 'exile' | 'sideboard';
+    /** `pick`: what happens to permanents that stay on the battlefield. */
+    act?: 'tap' | 'untap' | 'counter';
+    other?: boolean;
+    /** `counter`: its kind, `+1/+1` by default. */
+    counter?: string;
+    /** `loyalty`: its change; `pick` with `act: 'counter'`: counters on each. */
+    amount?: number;
+    per?: 'manaValue' | 'power' | 'toughness';
+    play?: 'turn' | 'nextTurn';
+    mana?: string;
+    options?: string[];
+    /** `later`: when, and what. */
+    when?: 'upkeep';
+    steps?: PixiSandboxStep[];
     /** `rest`: the player's order, or a random one. */
     order?: 'player' | 'random';
     /** A step the player may decline. */
@@ -658,9 +687,16 @@ export interface PixiSandboxStep {
     shuffle?: boolean;
     hints?: PixiSandboxHint[];
 }
+/**
+ * `upkeep` and `drawStep` are offered each new turn, `cast` for a spell that fits `filter`,
+ * `arrives` for a permanent that fits it (`other`: not this one), `dies` and `leaves` when the card
+ * leaves the battlefield. A trigger is offered in one click, never run by itself.
+ */
 export interface PixiSandboxAbility {
-    when: 'resolve' | 'enters' | 'activated' | 'entering';
+    when: 'resolve' | 'enters' | 'activated' | 'entering' | 'upkeep' | 'drawStep' | 'cast' | 'arrives' | 'dies' | 'leaves';
     steps: PixiSandboxStep[];
+    filter?: PixiSandboxCardFilter;
+    other?: boolean;
 }
 export const PIXI_SANDBOX_STEP_OPS: readonly PixiSandboxStep['op'][];
 export const PIXI_SANDBOX_SEARCH_DESTINATIONS: readonly string[];
@@ -668,6 +704,8 @@ export const PIXI_SANDBOX_CHOOSE_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_REST_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_CHOICE_OPS: readonly string[];
 export const PIXI_SANDBOX_PICK_ZONES: readonly string[];
+export const PIXI_SANDBOX_PICK_ACTS: readonly string[];
+export const PIXI_SANDBOX_ALL_ZONES: readonly string[];
 export const PIXI_SANDBOX_SORT_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_HINT_OPS: readonly PixiSandboxHint['op'][];
 export function pixiSandboxTokenName(step: Pick<PixiSandboxStep, 'token' | 'power' | 'toughness'>): string;

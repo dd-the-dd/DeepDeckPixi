@@ -353,4 +353,36 @@ describe('PixiSandboxTable', () => {
         expect(stormChip()).toBe('Storm 0');
         wrapper.unmount();
     });
+
+    test('exiled cards to play are marked in their list and offered; mana is chosen in one tap', async () => {
+        const spells = [
+            { name: 'Impulse', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'exileTop', count: 1, play: 'turn' }] }] },
+            { name: 'Manamorphose', quantity: 4, typeLine: 'Instant', abilities: [{ when: 'resolve', steps: [{ op: 'addMana', count: 1 }] }] },
+        ];
+        const wrapper = mount(PixiSandboxTable, { props: { deck: { name: 'Mana', cards: [...spells, ...deck.cards] }, seed: 5 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        await wrapper.get('.pixi-actions .pixi-control-primary').trigger('click');
+        const run = async name => {
+            const { cards, zones } = wrapper.vm.state;
+            const cardId = [...zones.hand, ...zones.library].find(id => cards[id].name === name);
+            if (zones.library.includes(cardId)) game.vm.$emit('sandbox-card-action', { actionId: 'tutor', cardId });
+            game.vm.$emit('sandbox-card-action', { actionId: 'ability:0', cardId });
+            await wrapper.vm.$nextTick();
+        };
+        const prompt = () => wrapper.findAll('.pixi-sandbox-prompt button');
+
+        await run('Impulse');
+        const [exiled] = wrapper.vm.state.zones.exile;
+        expect(wrapper.get('.pixi-zone-list[data-zone="exile"] li button').classes()).toContain('usable');
+        expect(prompt()[0].text()).toBe(`Play ${wrapper.vm.state.cards[exiled].name} from exile`);
+        await prompt()[0].trigger('click');
+        expect(wrapper.vm.state.zones.exile).toEqual([]);
+
+        await run('Manamorphose');
+        expect(prompt().map(button => button.text())).toEqual(['{W}', '{U}', '{B}', '{R}', '{G}']);
+        await prompt()[3].trigger('click');
+        expect(wrapper.vm.state.mana).toEqual({ R: 1 });
+        expect(wrapper.vm.state.pending).toBeNull();
+        wrapper.unmount();
+    });
 });

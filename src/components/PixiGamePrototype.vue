@@ -1246,7 +1246,7 @@
             :class="{
               linked: card.linkedTo,
               out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
-              pickable: zonePick(inspectedZone) && sandboxBar.pick.pickable.includes(String(card.id)),
+              pickable: zonePick(inspectedZone) ? sandboxBar.pick.pickable.includes(String(card.id)) : card.playable,
               actionable: card.actionable,
               targetable: card.targetable,
             }"

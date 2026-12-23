@@ -3,36 +3,55 @@
  * them from the engine's rule IR: each ability is its steps in order, costs
  * first (tap, sacrifice, lose life, discard), then effects (draw, mill, exile
  * the top N, look, reveal, choose among the revealed cards, move the rest,
- * pick cards of any zone, scry and surveil (`sort`), shuffle, create a token,
- * lose life, search the library). A step the projection could
+ * pick cards of any zone to move, tap, untap or put counters on, move all of a
+ * zone, reveal until a card fits, scry and surveil (`sort`), shuffle, create a
+ * token, gain or lose life, add mana, search the library, put counters on, tap,
+ * untap or move the card itself, do something at the next upkeep (`later`)).
+ * A step the projection could
  * not express is `manual`, with the clause's `text` and one-click `hints`: a
  * run pauses there until the player says Done, then goes on. No code per
  * card: the table runs steps, not cards; each step is a generic building block.
  *
  * `when`: `resolve` (a spell), `enters` (when it enters), `activated`, or
  * `entering` (as it would enter: an entry cost such as `entryDiscard`, asked
- * every time the permanent is played).
+ * every time the permanent is played). Triggers the table offers and never runs:
+ * `upkeep` and `drawStep` (each new turn), `cast` (a spell that fits the
+ * ability's `filter`), `arrives` (a permanent that fits it enters, such as
+ * landfall; `other`: not the card itself), `dies` and `leaves`.
  */
 export const PIXI_SANDBOX_STEP_OPS = Object.freeze([
     'tap', 'sacrifice', 'loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'rest',
-    'pick', 'sort', 'shuffle', 'token', 'search', 'entryDiscard', 'manual',
+    'pick', 'sort', 'shuffle', 'token', 'search', 'entryDiscard', 'moveAll', 'revealUntil', 'gainLife', 'addMana',
+    'counter', 'untap', 'move', 'loyalty', 'later', 'manual',
 ]);
 // Steps that only pay for an ability: an ability made of these alone is not offered.
-const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'manual']);
+const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'loyalty', 'manual']);
 // Steps whose `who` names a player; `opponent` has no one to act on in a one-player sandbox.
-const PLAYER_OPS = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token']);
-const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token']);
+const PLAYER_OPS = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'moveAll', 'revealUntil']);
+const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token', 'gainLife', 'counter']);
 /** Steps whose cards the player picks among several: `may` is answered by picking none. */
 export const PIXI_SANDBOX_CHOICE_OPS = Object.freeze(['choose', 'pick']);
 // Steps that ask nothing else: `may` asks yes or no first.
-const YES_NO_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'sacrifice', 'tap']);
+const YES_NO_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'sacrifice', 'tap', 'moveAll', 'revealUntil', 'gainLife', 'counter', 'untap', 'move', 'later']);
+// "Life equal to that card's mana value": an amount read on the cards the ability just picked.
+const PER_OPS = new Set(['loseLife', 'gainLife', 'draw']);
+const PER = ['manaValue', 'power', 'toughness'];
 export const PIXI_SANDBOX_SEARCH_DESTINATIONS = Object.freeze(['hand', 'battlefield', 'libraryTop', 'graveyard']);
 /** Where a card chosen among the revealed ones goes. */
 export const PIXI_SANDBOX_CHOOSE_DESTINATIONS = Object.freeze(['hand', 'battlefield', 'graveyard', 'exile', 'libraryTop', 'libraryBottom']);
 /** Where the revealed cards nobody chose go. */
 export const PIXI_SANDBOX_REST_DESTINATIONS = Object.freeze(['graveyard', 'libraryBottom', 'exile', 'hand', 'libraryTop']);
 /** Where the cards of a `pick` step come from. */
-export const PIXI_SANDBOX_PICK_ZONES = Object.freeze(['hand', 'graveyard', 'revealed']);
+export const PIXI_SANDBOX_PICK_ZONES = Object.freeze(['hand', 'graveyard', 'revealed', 'battlefield', 'exile', 'sideboard']);
+/** What a `pick` does to permanents that stay where they are. */
+export const PIXI_SANDBOX_PICK_ACTS = Object.freeze(['tap', 'untap', 'counter']);
+/** Where `moveAll` takes every card (that fits) from. */
+export const PIXI_SANDBOX_ALL_ZONES = Object.freeze(['hand', 'graveyard', 'battlefield', 'exile']);
+/** Mana a step adds: one to eight symbols. */
+export const PIXI_SANDBOX_MANA_OPTION = /^(?:\{[WUBRGC]\}){1,8}$/u;
+const ANY_COLOR = ['{W}', '{U}', '{B}', '{R}', '{G}'];
+/** Until when cards exiled from the library may be played: this turn, or the next one too. */
+const PLAY_UNTIL = ['turn', 'nextTurn'];
 /** Where a looked-at card goes when it does not stay on top: scry, surveil. */
 export const PIXI_SANDBOX_SORT_DESTINATIONS = Object.freeze(['libraryBottom', 'graveyard']);
 /** The order of the rest: the player's, or random. */
@@ -40,7 +59,9 @@ const REST_ORDERS = ['player', 'random'];
 /** What a manual step can suggest in one click, on the ability's own card or the player. */
 export const PIXI_SANDBOX_HINT_OPS = Object.freeze(['move', 'counter', 'tap', 'untap', 'token', 'life', 'draw', 'mill']);
 const HINT_DESTINATIONS = ['hand', 'battlefield', 'graveyard', 'exile', 'libraryTop', 'libraryBottom'];
-const TIMINGS = ['resolve', 'enters', 'activated', 'entering'];
+const TIMINGS = ['resolve', 'enters', 'activated', 'entering', 'upkeep', 'drawStep', 'cast', 'arrives', 'dies', 'leaves'];
+// Triggers that look at another card: what it must be.
+const WATCHING = new Set(['cast', 'arrives']);
 const MAX_ABILITIES = 8;
 const MAX_STEPS = 12;
 const MAX_HINTS = 4;
@@ -131,7 +152,7 @@ function sandboxHint(hint) {
     if (op === 'move') return HINT_DESTINATIONS.includes(hint.to) ? { op, to: hint.to } : null;
     if (op === 'life') {
         const amount = Math.trunc(Number(hint.amount));
-        return amount && Math.abs(amount) <= PIXI_SANDBOX_MAX_STEP_COUNT ? { op, amount } : null;
+        return amount && Math.abs(amount) <= PIXI_SANDBOX_MAX_STEP_COUNT ? { op, amount, ...(hint.repeat === true ? { repeat: true } : {}) } : null;
     }
     const count = counted(hint.count);
     if (!count) return null;
@@ -140,7 +161,7 @@ function sandboxHint(hint) {
         const token = tokenFields(hint);
         return token ? { op, count, ...token } : null;
     }
-    return { op, count };
+    return { op, count, ...(hint.repeat === true ? { repeat: true } : {}) };
 }
 
 function manualStep(step) {
@@ -157,7 +178,8 @@ function sandboxStep(step) {
     const op = step.op;
     if (PLAYER_OPS.has(op) && !['self', 'target', 'each'].includes(step.who ?? 'self')) return manualStep(step);
     const clean = { op };
-    if (COUNTED_OPS.has(op)) {
+    if (PER_OPS.has(op) && PER.includes(step.per)) clean.per = step.per;
+    else if (COUNTED_OPS.has(op)) {
         const count = counted(step.count);
         if (!count) return manualStep(step);
         clean.count = count;
@@ -182,8 +204,53 @@ function sandboxStep(step) {
         if (filters.length) Object.assign(clean, { count: filters.length, filters });
     }
     if (op === 'pick') {
-        if (!PIXI_SANDBOX_PICK_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to)) return manualStep(step);
-        Object.assign(clean, { from: step.from, filter: cardFilter(step.filter), may: step.may === true, to: step.to });
+        if (!PIXI_SANDBOX_PICK_ZONES.includes(step.from)) return manualStep(step);
+        Object.assign(clean, { from: step.from, filter: cardFilter(step.filter), may: step.may === true });
+        if (PIXI_SANDBOX_PICK_ACTS.includes(step.act) && step.from === 'battlefield') {
+            clean.act = step.act;
+            if (step.act === 'counter') Object.assign(clean, { counter: text(step.counter, 20) || '+1/+1', amount: counted(step.amount) ?? 1 });
+        } else if (PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) && step.to !== step.from) {
+            clean.to = step.to;
+            if (step.to === 'battlefield' && step.tapped === true) clean.tapped = true;
+        } else return manualStep(step);
+        if (step.other === true) clean.other = true;
+    }
+    if (op === 'moveAll') {
+        if (!PIXI_SANDBOX_ALL_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) || step.from === step.to) return manualStep(step);
+        Object.assign(clean, { from: step.from, to: step.to, filter: cardFilter(step.filter) });
+        if (step.other === true) clean.other = true;
+    }
+    if (op === 'revealUntil') {
+        clean.filter = cardFilter(step.filter);
+        if (!clean.filter) return manualStep(step);
+    }
+    if (op === 'exileTop' && PLAY_UNTIL.includes(step.play)) clean.play = step.play;
+    if (op === 'counter') clean.counter = text(step.counter, 20) || '+1/+1';
+    if (op === 'move') {
+        if (!PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to)) return manualStep(step);
+        clean.to = step.to;
+    }
+    if (op === 'loyalty') {
+        const amount = Math.trunc(Number(step.amount ?? NaN));
+        if (!Number.isFinite(amount) || Math.abs(amount) > PIXI_SANDBOX_MAX_STEP_COUNT) return manualStep(step);
+        clean.amount = amount;
+    }
+    if (op === 'addMana') {
+        if (PIXI_SANDBOX_MANA_OPTION.test(step.mana ?? '')) clean.mana = step.mana;
+        else {
+            // "Two mana in any combination of colors": one choice per mana.
+            const options = Array.isArray(step.options) ? step.options.filter(option => PIXI_SANDBOX_MANA_OPTION.test(option)).slice(0, 6) : ANY_COLOR;
+            const count = counted(step.count);
+            if (!count || !options.length) return manualStep(step);
+            Object.assign(clean, { count, options });
+        }
+    }
+    if (op === 'later') {
+        // Only what the next upkeep can offer, one level deep.
+        const steps = step.when === 'upkeep' && Array.isArray(step.steps)
+            ? mergeManual(step.steps.filter(entry => entry?.op !== 'later').slice(0, MAX_STEPS).map(sandboxStep)) : [];
+        if (!steps.length) return manualStep(step);
+        clean.steps = steps;
     }
     if (op === 'sort') {
         if (!PIXI_SANDBOX_SORT_DESTINATIONS.includes(step.to)) return manualStep(step);
@@ -231,13 +298,44 @@ export function pixiSandboxAbilities(card) {
     return declared.flatMap(ability => {
         if (!TIMINGS.includes(ability?.when) || !Array.isArray(ability.steps)) return [];
         const compact = mergeManual(ability.steps.slice(0, MAX_STEPS).map(sandboxStep));
-        return compact.some(step => !COST_OPS.has(step.op)) ? [{ when: ability.when, steps: compact }] : [];
+        if (!compact.some(step => !COST_OPS.has(step.op))) return [];
+        const clean = { when: ability.when, steps: compact };
+        const filter = WATCHING.has(ability.when) ? cardFilter(ability.filter) : null;
+        if (filter) clean.filter = filter;
+        if (ability.when === 'arrives' && ability.other === true) clean.other = true;
+        return [clean];
     }).slice(0, MAX_ABILITIES);
+}
+
+/** A run of a card's `later` step is offered at the next upkeep: its steps as an ability of their own. */
+export function pixiSandboxRunAbility(card, index, later) {
+    const ability = card?.abilities?.[index];
+    if (!Number.isInteger(later)) return ability ?? null;
+    const step = ability?.steps[later];
+    return step?.op === 'later' ? { when: 'later', steps: step.steps } : null;
+}
+
+/** What a spell without any projected step gets: its rules text and the usual helpers, by hand. */
+export function pixiSandboxByHand() {
+    return {
+        when: 'resolve',
+        byHand: true,
+        steps: [{
+            op: 'manual',
+            hints: [
+                { op: 'draw', count: 1, repeat: true },
+                { op: 'mill', count: 1, repeat: true },
+                { op: 'life', amount: 1, repeat: true },
+                { op: 'life', amount: -1, repeat: true },
+            ],
+        }],
+    };
 }
 
 /** The label of one step: "Mill 3", "Lose 1", "Search". Manual steps have none. */
 export function pixiSandboxStepLabel(step, labels) {
-    const key = {
+    const acts = { tap: 'stepTapOthers', untap: 'stepUntapOthers', counter: 'stepCounterOthers' };
+    const key = step.per ? { loseLife: 'stepLoseLifePer', gainLife: 'stepGainLifePer', draw: 'stepDrawPer' }[step.op] : {
         tap: 'stepTap',
         sacrifice: 'stepSacrifice',
         loseLife: 'stepLoseLife',
@@ -248,7 +346,16 @@ export function pixiSandboxStepLabel(step, labels) {
         look: 'effectLook',
         reveal: 'effectReveal',
         choose: step.may ? 'stepMayChoose' : 'stepChoose',
-        pick: step.may ? 'stepMayPick' : 'stepPick',
+        pick: acts[step.act] ?? (step.from === 'battlefield' && step.to === 'graveyard' ? 'stepSacrificeOthers' : step.may ? 'stepMayPick' : 'stepPick'),
+        moveAll: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardHand' : 'stepMoveAll',
+        revealUntil: 'stepRevealUntil',
+        gainLife: 'stepGainLife',
+        addMana: step.mana ? 'stepAddMana' : 'stepAddManaChoice',
+        counter: 'stepCounter',
+        untap: 'stepUntap',
+        move: 'stepMove',
+        loyalty: 'stepLoyalty',
+        later: 'stepLater',
         sort: step.to === 'graveyard' ? 'stepSurveil' : 'stepScry',
         shuffle: 'stepShuffle',
         rest: 'stepRest',
@@ -261,9 +368,16 @@ export function pixiSandboxStepLabel(step, labels) {
         count: () => String(step.count ?? ''),
         name: () => pixiSandboxTokenName(step),
         zone: () => labels[`to${capitalized(step.to ?? 'hand')}`] ?? step.to,
+        from: () => labels[`to${capitalized(step.from ?? 'hand')}`] ?? step.from,
+        counter: () => step.counter,
+        amount: () => (step.amount > 0 ? `+${step.amount}` : String(step.amount).replace('-', '−')),
+        mana: () => step.mana,
+        per: () => labels[`per${capitalized(step.per)}`] ?? step.per,
+        effect: () => pixiSandboxAbilityLabel(step, labels),
     };
     const label = String(labels[key] ?? step.op).replace(/\{(\w+)\}/gu, (match, name) => values[name]?.() ?? match);
-    return step.may && !PIXI_SANDBOX_CHOICE_OPS.includes(step.op) ? String(labels.stepMay ?? '{effect}').replace('{effect}', () => label) : label;
+    const asks = step.may && !['stepMayChoose', 'stepMayPick'].includes(key);
+    return asks ? String(labels.stepMay ?? '{effect}').replace('{effect}', () => label) : label;
 }
 
 /** A token's name as the table shows it: "Eldrazi Spawn 0/1" when the card gives its stats. */
@@ -274,6 +388,7 @@ export function pixiSandboxTokenName(step) {
 
 /** The label of a whole ability: its steps in order, "…" where the player takes over. */
 export function pixiSandboxAbilityLabel(ability, labels) {
+    if (ability.byHand) return labels.byHand;
     const parts = ability.steps.map(step => pixiSandboxStepLabel(step, labels)).filter(Boolean);
     const stops = ability.steps.some(step => step.op === 'manual');
     return `${parts.join(', ')}${stops ? ', …' : ''}`;

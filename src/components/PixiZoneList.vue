@@ -22,7 +22,7 @@
       <li v-for="entry in list.entries" :key="entry.id">
         <button
           type="button"
-          :class="{ on: previewName === entry.name, usable: highlight && (entry.card.actionable || entry.card.targetable) }"
+          :class="{ on: previewName === entry.name, usable: entry.card.playable || (highlight && (entry.card.actionable || entry.card.targetable)) }"
           @mouseenter="emit('hover', entry.card)"
           @mouseleave="emit('leave')"
           @focus="emit('hover', entry.card)"
