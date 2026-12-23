@@ -73,8 +73,24 @@ runs it. Every step goes through one table of steps over the generic
 operations, with one log line each; no code per card. A search opens the
 library to pick a card that fits its filter (where it goes and the shuffle come
 from the ability, or the player picks the destination); a discard waits for
-cards picked in hand. A step the projection could not express (`manual`) stops
-the run and the log says the rest is done by hand. Triggers are not rules: a
+cards picked in hand. A step the projection could not express (`manual`) pauses
+the run until the player says Done.
+
+The steps that order cards are few, and shared by every card:
+
+- `pick`: N cards of a zone (the hand, the graveyard, the revealed cards), one tap
+  each, go to a destination. `choose` is the same among revealed cards; with
+  `filters` it takes one card of each ("a card of each type").
+- `rest`: what is still revealed goes away, in the order the player picks
+  (`order: 'player'`, one click to leave it as it lies), at random or as it lies.
+- `sort`: scry and surveil; each card shows a button per place, one tap each.
+- `shuffle`, and `may` on any step: yes or no first ("you may shuffle"); `skip`
+  leaves out the steps that go with it when the answer is no.
+
+One rule for the order: cards put in a library one by one read from the top
+down, so the first one picked is the highest; the prompt lists them as they go.
+
+Triggers are not rules: a
 spell put on the stack, or a permanent with an "enters" ability, only gets it
 offered in one click, never run; a new turn clears the offers.
 

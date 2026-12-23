@@ -811,7 +811,7 @@
             >
               {{ hint.label }}
             </button>
-            <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
+            <div v-if="sandboxBar.pick.destinations.length && !sandboxBar.pick.each" class="pixi-sandbox-destinations">
               <button
                 v-for="destination in sandboxBar.pick.destinations"
                 :key="destination.id"
@@ -1140,7 +1140,10 @@
         </header>
         <div v-if="zonePick(inspectedZone)" class="pixi-sandbox-prompt pixi-zone-pick" role="group">
           <p>{{ sandboxBar.pick.title }}</p>
-          <div v-if="sandboxBar.pick.destinations.length" class="pixi-sandbox-destinations">
+          <p v-if="sandboxBar.pick.text" class="pixi-sandbox-text">
+            {{ sandboxBar.pick.text }}
+          </p>
+          <div v-if="sandboxBar.pick.destinations.length && !sandboxBar.pick.each" class="pixi-sandbox-destinations">
             <button
               v-for="destination in sandboxBar.pick.destinations"
               :key="destination.id"
@@ -1156,8 +1159,25 @@
             {{ sandboxBar.pick.stop }}
           </button>
         </div>
+        <!-- Scry, surveil: each card with a button per place, one tap each. -->
+        <div v-if="zoneSortCards.length" class="pixi-zone-sort">
+          <figure v-for="card in zoneSortCards" :key="card.id" @mouseenter="emitCardHover(card)" @mouseleave="leaveCardHover">
+            <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
+            <figcaption>{{ card.name }}</figcaption>
+            <button
+              v-for="destination in sandboxBar.pick.destinations"
+              :key="destination.id"
+              type="button"
+              :aria-label="`${card.name}: ${destination.label}`"
+              :data-to="destination.id"
+              @click="emitSandboxPick(card.id, destination.id)"
+            >
+              {{ destination.label }}
+            </button>
+          </figure>
+        </div>
         <div
-          v-if="inspectedZone.zone.menu?.length"
+          v-if="inspectedZone.zone.menu?.length && !zoneSortCards.length"
           class="pixi-zone-ops"
           role="group"
           :aria-label="labels.zoneOperations"
@@ -1190,7 +1210,7 @@
             {{ zoneOperationLabel(item) }}
           </button>
         </div>
-        <div v-if="zoneFilters.length || zoneSearchable" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
+        <div v-if="!zoneSortCards.length && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
           <template v-if="zoneFilters.length">
             <button
               type="button"
@@ -1218,7 +1238,7 @@
             :aria-label="labels.zoneSearch"
           >
         </div>
-        <div ref="zoneGrid" class="pixi-zone-inspector-grid">
+        <div v-if="!zoneSortCards.length" ref="zoneGrid" class="pixi-zone-inspector-grid">
           <button
             v-for="{ card, top } in zoneCardsShown"
             :key="card.id"
@@ -1816,6 +1836,12 @@ const zoneCardsShown = computed(() => {
     if (!sorted || !zonePick(inspectedZone.value)) return cards;
     const wanted = new Set(sandboxBar.value.pick.pickable);
     return [...cards.filter(({ card }) => wanted.has(String(card.id))), ...cards.filter(({ card }) => !wanted.has(String(card.id)))];
+});
+// The cards a scry or a surveil still asks about, the top one first.
+const zoneSortCards = computed(() => {
+    const pick = sandboxBar.value?.pick;
+    if (!pick?.each || !zonePick(inspectedZone.value)) return [];
+    return inspectedZone.value.zone.cards.filter(card => pick.pickable.includes(String(card.id)));
 });
 // The top of the library was just looked at: those cards show, whatever the filters.
 watch(() => [inspectedZoneKey.value, inspectedZone.value?.zone.knownTop ?? 0], ([key, known], [previousKey, previous]) => {
@@ -2815,7 +2841,7 @@ function createCardView(model, options = {}) {
                 zone: view.sceneZone,
             };
             emit('card-click', eventPayload);
-            // A card of the hand picked for a sandbox ability (a discard).
+            // A card of the hand or the battlefield picked for a sandbox ability (a discard).
             if (sandboxBar.value?.pick?.zone === view.sceneZone && sandboxBar.value.pick.pickable.includes(String(view.sceneCard.id))) {
                 emitSandboxPick(view.sceneCard.id);
                 return;
@@ -3987,10 +4013,10 @@ async function openKnownZone(player, zone) {
     zoneInspectorElement.value?.focus();
 }
 
-// A search opens the library, a choice among revealed cards opens them, picking mode;
-// the viewer closes once the pick is made.
-const PICK_VIEWER_ZONES = ['library', 'revealed'];
-watch(() => sandboxBar.value?.pick?.zone ?? null, (zone, previous) => {
+// A search opens the library, a choice among revealed cards or a pile opens them, picking
+// mode; the viewer closes once the pick is made. A next step in the same zone is a new pick.
+const PICK_VIEWER_ZONES = ['library', 'revealed', 'graveyard', 'exile', 'sideboard'];
+watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?.step ?? ''], ([zone], [previous]) => {
     const me = allPlayers.value.find(player => player.local);
     if (!me) return;
     if (PICK_VIEWER_ZONES.includes(zone)) {
@@ -4340,8 +4366,8 @@ function zonePick(inspected) {
     return Boolean(pick && inspected?.player?.local && inspected.zone.id === pick.zone);
 }
 
-function emitSandboxPick(cardId) {
-    emit('sandbox-pick', { cardId: String(cardId), to: sandboxBar.value?.pick?.destinations.length ? pickDestination.value : undefined });
+function emitSandboxPick(cardId, to = sandboxBar.value?.pick?.destinations.length ? pickDestination.value : undefined) {
+    emit('sandbox-pick', { cardId: String(cardId), to });
 }
 function handleStackClick(item) {
     if (!isLiveGame.value || item.targetable) {
@@ -6174,6 +6200,29 @@ button {
 /* In the viewer: under its header, on the left, so Stop is never under the veil. */
 .pixi-zone-inspector > .pixi-zone-pick { justify-content: flex-start; margin: 0 0 1cqh; }
 .pixi-zone-inspector > .pixi-zone-pick p { flex-basis: auto; text-align: left; }
+.pixi-zone-inspector > .pixi-zone-pick p.pixi-sandbox-text { flex-basis: 100%; }
+
+.pixi-zone-sort { display: flex; flex-wrap: wrap; gap: 1.6cqh; padding: .6cqh; overflow: auto; }
+.pixi-zone-sort figure { display: grid; gap: 6px; align-content: start; width: max(120px, 24cqh); margin: 0; }
+.pixi-zone-sort img { width: 100%; aspect-ratio: 63 / 88; border-radius: .55cqh; object-fit: cover; }
+.pixi-zone-sort figcaption { overflow: hidden; font-size: max(11px, 1.4cqh); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.pixi-zone-sort button {
+    min-height: 40px;
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #12161b;
+    color: #f4f1ea;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.pixi-zone-sort button:hover,
+.pixi-zone-sort button:focus-visible { border-color: #e0b85c; }
+/* A phone on its side: smaller cards, so the buttons stay on screen. */
+@container (max-height: 520px) {
+    .pixi-zone-sort figure { width: 84px; }
+}
 
 .pixi-sandbox-prompt button,
 .pixi-sandbox-destinations button {

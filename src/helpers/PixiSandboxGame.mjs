@@ -1,8 +1,10 @@
 import {
+    PIXI_SANDBOX_CHOICE_OPS,
     PIXI_SANDBOX_MAX_STEP_COUNT,
     PIXI_SANDBOX_SEARCH_DESTINATIONS,
     pixiSandboxAbilities,
     pixiSandboxAbilityLabel,
+    pixiSandboxFillsFilters,
     pixiSandboxSearchMatches,
     pixiSandboxStepLabel,
     pixiSandboxTokenName,
@@ -137,12 +139,33 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     stepChoose: 'Choose {count}',
     stepMayChoose: 'You may choose {count}',
     stepRest: 'The rest',
+    stepPick: '{count} to {zone}',
+    stepMayPick: 'You may: {count} to {zone}',
+    stepScry: 'Scry {count}',
+    stepSurveil: 'Surveil {count}',
+    stepShuffle: 'Shuffle',
+    stepMay: 'You may: {effect}',
     stepEntryDiscard: 'Discard a card or lose it',
     logRevealed: 'Revealed the top {count}: {names}.',
     logChose: 'Chose {name}: to {zone}.',
     logChoseNothing: '{name}: chose nothing.',
     pickChoose: '{card}: choose {count} for {zone}',
     pickSkip: 'Choose none',
+    pickEnough: 'That is all',
+    pickFrom: '{card}: choose {count} from {from} for {zone}',
+    pickHighest: 'The first one you pick is the highest in the library.',
+    pickSoFar: 'So far, from the top: {names}.',
+    pickKinds: 'One card of each, as many as you want: {kinds}.',
+    pickOrder: '{card}: pick the cards in order for {zone}',
+    pickOrderKeep: 'Keep this order',
+    pickOrderAny: 'Any order',
+    pickSort: '{card}: where does each card go?',
+    pickSortKeep: 'Keep the rest on top',
+    pickConfirm: '{card}: {effect}?',
+    pickYes: 'Yes: {effect}',
+    pickNo: 'No',
+    logOrdered: '{name}: {zone}, from the top down: {names}.',
+    logDeclined: '{name}: chose not to: {effect}.',
     pickEntry: '{card}: discard a fitting card, or it goes to the graveyard',
     entryDecline: 'Graveyard instead',
     logEntryPaid: '{name}: discarded {card}, it enters.',
@@ -540,6 +563,18 @@ function moveCard(state, id, to, labels, quiet = false) {
     return log(moved, fill(labels.logMove, { name: card.name, zone: zoneName(to, labels) }));
 }
 
+/**
+ * Moves a card after the `above` cards just put in the same place: what is put
+ * in a library one card at a time reads from the top down, the first one highest.
+ */
+function moveBelow(state, id, to, above, labels) {
+    const moved = moveCard(state, id, to, labels, true);
+    if (to !== 'libraryTop' || !above) return moved;
+    const library = moved.zones.library.filter(entry => entry !== id);
+    library.splice(above, 0, id);
+    return { ...moved, zones: { ...moved.zones, library } };
+}
+
 function updateCard(state, id, change) {
     const card = state.cards[id];
     return card ? { ...state, cards: { ...state.cards, [id]: change(card) } } : state;
@@ -594,6 +629,27 @@ function withOffers(previous, next, action) {
 }
 
 const fits = (state, ids, filter, except = null) => ids.filter(id => id !== except && pixiSandboxSearchMatches(filter, state.cards[id]?.typeLine));
+
+/** The cards a choice may still take: those that fit and, with one filter per card, leave each picked card one of its own. */
+function choosable(state, step, zone, picked = []) {
+    const lines = picked.map(id => state.cards[id]?.typeLine);
+    return fits(state, state.zones[zone], step.filter)
+        .filter(id => !step.filters || pixiSandboxFillsFilters(step.filters, [...lines, state.cards[id].typeLine]));
+}
+
+/** "Choose N": among the cards of `zone`, one pick each, in order; with nothing to take, none is chosen. */
+function askCards(state, card, step, zone, labels) {
+    const fitting = choosable(state, step, zone);
+    if (!fitting.length) return { ...log(state, fill(labels.logChoseNothing, { name: card.name })), declined: true };
+    return { ...state, pending: { op: step.op, zone, count: Math.min(step.count, fitting.length), picked: [] } };
+}
+
+/** The revealed cards `ids` go to one place, the first one highest; one log line. */
+function putAway(state, card, ids, step, labels, above = 0) {
+    const names = ids.map(id => state.cards[id].name).join(', ');
+    const moved = ids.reduce((current, id, index) => moveBelow(current, id, step.to, above + index, labels), state);
+    return log(moved, fill(labels.logZoneMove, { count: ids.length, from: labels.revealed, zone: zoneName(step.to, labels), names }));
+}
 
 /**
  * The token a step or a hint makes: the deck's printing of that name (its
@@ -654,12 +710,29 @@ const STEPS = Object.freeze({
         const names = ids.map(id => state.cards[id].name).join(', ');
         return log({ ...state, zones }, fill(labels.logRevealed, { count: ids.length, names }));
     },
-    choose: (state, card, step, labels) => {
-        const fitting = fits(state, state.zones.revealed, step.filter);
-        if (!fitting.length) return log(state, fill(labels.logChoseNothing, { name: card.name }));
-        return { ...state, pending: { op: 'choose', zone: 'revealed', count: Math.min(step.count, fitting.length) } };
+    choose: (state, card, step, labels) => askCards(state, card, step, 'revealed', labels),
+    pick: (state, card, step, labels) => askCards(state, card, step, step.from, labels),
+    // What is still revealed (that fits): as it lies, in a random order, or in the player's.
+    rest: (state, card, step, labels) => {
+        const ids = fits(state, state.zones.revealed, step.filter);
+        if (!ids.length) return state;
+        if (step.order === 'random') {
+            const [mixed, rng] = shuffled(ids, state.rng);
+            return putAway({ ...state, rng }, card, mixed, step, labels);
+        }
+        if (step.order === 'player' && ids.length > 1) {
+            return { ...state, pending: { op: 'order', zone: 'revealed', count: ids.length, ids, picked: [] } };
+        }
+        return putAway(state, card, ids, step, labels);
     },
-    rest: (state, card, step, labels) => zoneMove(state, 'revealed', step.to, 'all', labels),
+    // Scry, surveil: the top N, each kept on top or sent to the step's other place.
+    sort: (state, card, step, labels) => {
+        const ids = state.zones.library.slice(0, step.count);
+        if (!ids.length) return log(state, labels.logEmpty);
+        const zones = { ...state.zones, library: state.zones.library.slice(ids.length), revealed: [...state.zones.revealed, ...ids] };
+        return { ...state, zones, pending: { op: 'sort', zone: 'revealed', count: ids.length, ids, picked: [] } };
+    },
+    shuffle: (state, card, step, labels) => reduceAction(state, { type: 'shuffle' }, labels),
     token: (state, card, step, labels) => makeTokens(state, step, labels),
     search: state => ({ ...state, pending: { op: 'search', zone: 'library', count: 1 } }),
     discard: (state, card, step) => (state.zones.hand.length
@@ -684,12 +757,19 @@ function runAbility(state, run, labels) {
     let current = { ...state, pending: null };
     for (let index = run.from; index < ability.steps.length; index += 1) {
         const step = ability.steps[index];
-        current = STEPS[step.op](current, card, step, labels);
+        // "You may": yes or no first, unless the step's own pick can be none.
+        const asks = step.may && !PIXI_SANDBOX_CHOICE_OPS.includes(step.op) && !(run.agreed && index === run.from);
+        const { declined, ...done } = asks
+            ? { ...current, pending: { op: 'confirm', zone: null, count: 0 } }
+            : STEPS[step.op](current, card, step, labels);
+        current = done;
         // The step's own pick (op, zone, count), in the run it belongs to.
         if (current.pending) {
             return { ...current, pending: { ...current.pending, cardId: run.cardId, ability: run.ability, only: run.only, from: index } };
         }
         if (run.only) return current;
+        // "If you do": what goes with a choice that took nothing is skipped.
+        if (declined) index += step.skip ?? 0;
     }
     if (ability.when === 'resolve' && current.zones.stack.includes(card.id)) {
         return reduceAction(current, { type: 'resolve', id: card.id }, labels);
@@ -697,10 +777,44 @@ function runAbility(state, run, labels) {
     return current;
 }
 
-/** Ends the step a pick answered, then runs the rest of the ability. */
-function finishPick(state, run, labels) {
+/** Ends the step a pick answered, then runs the rest of the ability; `skip` more steps when it was declined. */
+function finishPick(state, run, labels, skip = 0) {
     const next = { ...state, pending: null };
-    return run.only ? next : runAbility(next, { ...run, from: run.from + 1 }, labels);
+    return run.only ? next : runAbility(next, { ...run, agreed: false, from: run.from + 1 + skip }, labels);
+}
+
+/** One card of an order (`rest`): below those already placed; the last one left goes by itself. */
+function pickOrdered(state, run, step, id, labels) {
+    if (!run.ids.includes(id) || run.picked.includes(id)) return state;
+    const picked = [...run.picked, id];
+    const left = run.ids.filter(entry => !picked.includes(entry));
+    if (left.length > 1) {
+        return { ...moveBelow(state, id, step.to, run.picked.length, labels), pending: { ...run, picked, count: left.length } };
+    }
+    return finishOrder(moveBelow(state, id, step.to, run.picked.length, labels), { ...run, picked }, step, labels);
+}
+
+/** The cards nobody placed keep the order they lie in, below the others. */
+function finishOrder(state, run, step, labels) {
+    const left = run.ids.filter(id => !run.picked.includes(id));
+    const placed = left.reduce((current, id, index) => moveBelow(current, id, step.to, run.picked.length + index, labels), state);
+    const names = [...run.picked, ...left].map(id => state.cards[id].name).join(', ');
+    return finishPick(log(placed, fill(labels.logOrdered, { name: state.cards[run.cardId].name, zone: zoneName(step.to, labels), names })), run, labels);
+}
+
+/** One looked-at card of a scry or a surveil: on top below those kept so far, or away. */
+function pickSorted(state, run, step, action, labels) {
+    if (!run.ids.includes(action.id) || !['libraryTop', step.to].includes(action.to)) return state;
+    const kept = action.to === 'libraryTop';
+    const moved = log(moveBelow(state, action.id, action.to, run.picked.length, labels),
+        fill(labels.logMove, { name: state.cards[action.id].name, zone: zoneName(action.to, labels) }));
+    const next = {
+        ...run,
+        count: run.count - 1,
+        ids: run.ids.filter(id => id !== action.id),
+        picked: kept ? [...run.picked, action.id] : run.picked,
+    };
+    return next.ids.length ? { ...moved, pending: next } : finishPick(moved, run, labels);
 }
 
 function pick(state, action, labels) {
@@ -713,16 +827,21 @@ function pick(state, action, labels) {
     }
     const source = state.cards[run.cardId];
     const step = source?.abilities?.[run.ability]?.steps?.[run.from];
+    if (step && run.op === 'order') return pickOrdered(state, run, step, action.id, labels);
+    if (step && run.op === 'sort') return pickSorted(state, run, step, action, labels);
     if (!step || !pixiSandboxSearchMatches(step.filter, card.typeLine)) return state;
     if (run.op === 'entryDiscard') {
         if (action.id === run.cardId) return state;
         const paid = moveCard(moveCard(state, action.id, 'graveyard', labels, true), run.cardId, 'battlefield', labels, true);
         return finishPick(log(paid, fill(labels.logEntryPaid, { name: source.name, card: card.name })), run, labels);
     }
-    if (run.op === 'choose') {
-        const chosen = log(moveCard(state, action.id, step.to, labels, true), fill(labels.logChose, { name: card.name, zone: zoneName(step.to, labels) }));
-        const more = run.count > 1 && fits(chosen, chosen.zones.revealed, step.filter).length > 0;
-        return more ? { ...chosen, pending: { ...run, count: run.count - 1 } } : finishPick(chosen, run, labels);
+    if (PIXI_SANDBOX_CHOICE_OPS.includes(run.op)) {
+        if (!choosable(state, step, run.zone, run.picked).includes(action.id)) return state;
+        const chosen = log(moveBelow(state, action.id, step.to, run.picked.length, labels),
+            fill(labels.logChose, { name: card.name, zone: zoneName(step.to, labels) }));
+        const picked = [...run.picked, action.id];
+        const more = run.count > 1 && choosable(chosen, step, run.zone, picked).length > 0;
+        return more ? { ...chosen, pending: { ...run, count: run.count - 1, picked } } : finishPick(chosen, run, labels);
     }
     const to = step.to ?? (PIXI_SANDBOX_SEARCH_DESTINATIONS.includes(action.to) ? action.to : 'hand');
     // To the top of the library, the shuffle comes first, so the card stays on top.
@@ -735,8 +854,9 @@ function pick(state, action, labels) {
 }
 
 /**
- * The player's answer without a card: Done after a manual step and "none"
- * for a "may" choice go on with the ability; a declined entry cost sends the
+ * The player's answer without a card: Done after a manual step, "none" (or
+ * "that is all") for a "may" choice, No to a "may" step and "as they lie" for
+ * an order go on with the ability; a declined entry cost sends the
  * permanent to the graveyard; Stop on a search or a discard leaves the rest
  * of the ability to the player.
  */
@@ -746,9 +866,18 @@ function stopPick(state, labels) {
     if (!card) return state;
     const step = card.abilities?.[run.ability]?.steps?.[run.from];
     if (run.op === 'manual') return finishPick(log(state, fill(labels.logManualDone, { name: card.name })), run, labels);
-    if (run.op === 'choose') {
-        return step?.may ? finishPick(log(state, fill(labels.logChoseNothing, { name: card.name })), run, labels) : state;
+    if (PIXI_SANDBOX_CHOICE_OPS.includes(run.op)) {
+        if (!step?.may) return state;
+        return run.picked.length
+            ? finishPick(state, run, labels)
+            : finishPick(log(state, fill(labels.logChoseNothing, { name: card.name })), run, labels, step.skip);
     }
+    if (run.op === 'confirm') {
+        const effect = pixiSandboxStepLabel({ ...step, may: false }, labels);
+        return finishPick(log(state, fill(labels.logDeclined, { name: card.name, effect })), run, labels, step.skip);
+    }
+    if (run.op === 'order') return finishOrder(state, run, step, labels);
+    if (run.op === 'sort') return finishPick(putAway(state, card, run.ids, { to: 'libraryTop' }, labels, run.picked.length), run, labels);
     if (run.op === 'entryDiscard') {
         return log(moveCard({ ...state, pending: null }, card.id, 'graveyard', labels, true), fill(labels.logEntryDeclined, { name: card.name }));
     }
@@ -917,6 +1046,9 @@ function reduceAction(state, action, labels) {
         return pick(state, action, labels);
     case 'stopPick':
         return stopPick(state, labels);
+    // Yes to "you may": the step runs, then the rest.
+    case 'confirm':
+        return state.pending?.op === 'confirm' ? runAbility(state, { ...state.pending, agreed: true }, labels) : state;
     case 'hint': {
         const run = state.pending;
         const card = state.cards[run?.cardId];
@@ -1132,7 +1264,7 @@ export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGame
 /**
  * The pick a parked ability waits for: the zone to pick from (none for a
  * manual step), what fits, the destinations to choose from when the ability
- * does not say, the answer without a card (`stop`, null when there is none),
+ * does not say (`each`: every card has its own), the answer without a card (`stop`, null when there is none),
  * and for a manual step its text, the card's rules text and its hints.
  */
 function pixiSandboxGamePick(state, labels = defaultPixiSandboxGameLabels) {
@@ -1141,19 +1273,58 @@ function pixiSandboxGamePick(state, labels = defaultPixiSandboxGameLabels) {
     const step = card?.abilities?.[run.ability]?.steps?.[run.from];
     if (!step) return null;
     const fitting = id => pixiSandboxSearchMatches(step.filter, state.cards[id]?.typeLine);
-    const base = { zone: run.zone, stop: labels.pickStop, destinations: [], matches: fitting };
+    // `step` tells one step of a run from the next: two in a row may pick in the same zone.
+    const base = { zone: run.zone, step: `${run.cardId}:${run.ability}:${run.from}`, stop: labels.pickStop, destinations: [], matches: fitting };
+    const destination = to => ({ id: to, label: zoneName(to, labels) });
+    const inLibrary = ['libraryTop', 'libraryBottom'].includes(step.to);
+    const soFar = (run.picked ?? []).map((id, index) => `${index + 1}. ${state.cards[id].name}`).join(', ');
+    const orderText = soFar ? fill(labels.pickSoFar, { names: soFar }) : labels.pickHighest;
     switch (run.op) {
     case 'search': return {
         ...base,
         title: fill(labels.pickSearch, { card: card.name }),
-        destinations: step.to ? [] : PIXI_SANDBOX_SEARCH_DESTINATIONS.map(to => ({ id: to, label: zoneName(to, labels) })),
+        destinations: step.to ? [] : PIXI_SANDBOX_SEARCH_DESTINATIONS.map(destination),
     };
     case 'discard': return { ...base, title: fill(labels.pickDiscard, { card: card.name, count: run.count }), matches: () => true };
-    case 'choose': return {
+    case 'choose':
+    case 'pick': {
+        const allowed = new Set(choosable(state, step, run.zone, run.picked));
+        const kinds = (step.filters ?? []).map(filter => [...filter.types, ...filter.subtypes].join(' ')).filter(Boolean).join(', ');
+        return {
+            ...base,
+            title: fill(run.op === 'pick' ? labels.pickFrom : labels.pickChoose,
+                { card: card.name, count: run.count, from: zoneName(run.zone, labels), zone: zoneName(step.to, labels) }),
+            stop: step.may ? (run.picked.length ? labels.pickEnough : labels.pickSkip) : null,
+            text: kinds ? fill(labels.pickKinds, { kinds }) : inLibrary && run.count + run.picked.length > 1 ? orderText : '',
+            matches: id => allowed.has(id),
+        };
+    }
+    case 'order': return {
         ...base,
-        title: fill(labels.pickChoose, { card: card.name, count: run.count, zone: zoneName(step.to, labels) }),
-        stop: step.may ? labels.pickSkip : null,
+        title: fill(labels.pickOrder, { card: card.name, zone: zoneName(step.to, labels) }),
+        stop: step.to === 'libraryBottom' ? labels.pickOrderAny : labels.pickOrderKeep,
+        text: orderText,
+        matches: id => run.ids.includes(id),
     };
+    case 'sort': return {
+        ...base,
+        title: fill(labels.pickSort, { card: card.name }),
+        stop: run.ids.length > 1 || run.picked.length ? labels.pickSortKeep : null,
+        text: run.ids.length + run.picked.length > 1 ? orderText : '',
+        destinations: ['libraryTop', step.to].map(destination),
+        each: true,
+        matches: id => run.ids.includes(id),
+    };
+    case 'confirm': {
+        const effect = pixiSandboxStepLabel({ ...step, may: false }, labels);
+        return {
+            ...base,
+            title: fill(labels.pickConfirm, { card: card.name, effect }),
+            stop: labels.pickNo,
+            hints: [{ id: 'pick-yes', label: fill(labels.pickYes, { effect }) }],
+            matches: () => false,
+        };
+    }
     case 'entryDiscard': return {
         ...base,
         title: fill(labels.pickEntry, { card: card.name }),
@@ -1223,6 +1394,8 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
     const hand = ids('hand').map(id => sceneCard(state, id, 'hand', labels));
     const library = libraryView(state);
     const pick = pixiSandboxGamePick(state, labels);
+    // The cards a pick may take glow where they lie, as targets do in a match.
+    const markPick = zone => card => (pick?.zone === zone && pick.matches(card.id) ? { ...card, targetable: true } : card);
     const status = state.kept
         ? fill(labels.statusTurn, { turn: state.turn })
         : state.toBottom > 0 ? fill(labels.statusBottom, { count: state.toBottom }) : labels.statusOpening;
@@ -1241,7 +1414,7 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             active: true,
             battlefield: ids('battlefield').map(id => sceneCard(state, id, 'battlefield', labels)),
             commanderDamage: [],
-            hand,
+            hand: hand.map(markPick('hand')),
             handCount: hand.length,
             id: 'sandbox',
             life: state.life,
@@ -1259,6 +1432,8 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
                 menu: pixiSandboxGameZoneMenu(state, zone, labels),
                 // The library hides its order, but for the top cards the player knows; the other piles read newest first.
                 ...(zone === 'library' ? { knownTop: library.known, order: 'sorted' } : {}),
+                // Revealed cards lie as they came off the library.
+                ...(zone === 'revealed' ? { order: 'top-first' } : {}),
             })),
         }],
         sandbox: {
@@ -1304,6 +1479,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             restart: () => ({ type: 'restart', seed: seed() }),
             token: () => (/^\d+$/u.test(argument ?? '') ? { type: 'token', index: Number(argument) } : null),
             dismiss: () => ({ type: 'dismiss' }),
+            'pick-yes': () => (state.pending?.op === 'confirm' ? { type: 'confirm' } : null),
             'pick-stop': () => (state.pending ? { type: 'stopPick' } : null),
             // `hint:<index>`: one of a manual step's suggested actions.
             hint: () => (state.pending?.op === 'manual' && /^\d+$/u.test(argument ?? '') ? { type: 'hint', index: Number(argument) } : null),

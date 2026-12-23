@@ -38,7 +38,7 @@ const sandboxDeck = {
         demoCard('drc', 'Dragon’s Rage Channeler', 'Creature — Human Shaman', 4, { power: '1', toughness: '1' }),
         demoCard('goyf', 'Tarmogoyf', 'Creature — Lhurgoyf', 4),
         demoCard('bolt', 'Lightning Bolt', 'Instant', 8),
-        demoCard('ponder', 'Ponder', 'Sorcery', 8, { abilities: [{ when: 'resolve', steps: [{ op: 'look', count: 3, who: 'self' }, { op: 'manual' }, { op: 'draw', count: 1, who: 'self' }] }] }),
+        demoCard('ponder', 'Ponder', 'Sorcery', 8, { abilities: [{ when: 'resolve', steps: [{ op: 'reveal', count: 3, who: 'self' }, { op: 'rest', to: 'libraryTop', order: 'player' }, { op: 'shuffle', may: true }, { op: 'draw', count: 1, who: 'self' }] }] }),
         demoCard('bauble', 'Mishra’s Bauble', 'Artifact', 4, { abilities: [{ when: 'activated', steps: [{ op: 'sacrifice' }, { op: 'look', count: 1, who: 'target' }, { op: 'manual' }] }] }),
         demoCard('saga', 'Urza’s Saga', 'Enchantment Land — Urza’s Saga', 4),
         demoCard('plating', 'Cranial Plating', 'Artifact — Equipment', 4),

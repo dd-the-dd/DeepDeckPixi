@@ -34,22 +34,27 @@ function barItem(entry) {
     return items.length ? { ...action, items } : null;
 }
 
+const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
+
 /**
  * What a parked ability waits for: pick one of `pickable` in `zone`
- * (`library`, `hand` or `revealed`), optionally choosing a destination, or
- * answer without a card (`stop`: Stop, Done, Choose none; empty when the
- * ability gives no such way out). A manual step has no zone: its `text`, the
+ * (any zone of the seat), optionally choosing a destination (`each`: every
+ * card shows its own buttons, one tap sends it), or answer without a card (`stop`: Stop, Done, Choose none; empty when the
+ * ability gives no such way out). `step` names the ability's step, so two in a
+ * row in the same zone are two picks. A manual step has no zone: its `text`, the
  * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`).
  */
 function sandboxPick(pick) {
     if (!pick || typeof pick !== 'object') return null;
-    const zone = ['library', 'hand', 'revealed'].includes(pick.zone) ? pick.zone : null;
+    const zone = PICK_ZONES.includes(pick.zone) ? pick.zone : null;
     if (!zone && pick.zone != null) return null;
     return {
         destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
         detail: text(pick.detail, 1000),
+        each: pick.each === true,
         hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, 6),
         pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
+        step: text(pick.step, 80),
         stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',
         text: text(pick.text, 300),
         title: text(pick.title, 120),
