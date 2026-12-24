@@ -140,6 +140,7 @@
         <div class="pixi-player-identity">
           <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority, ranked: standings[player.id] }">
             <i v-if="viewMode === 'spectator' && seatGlyph(player)" class="pixi-seat-glyph" aria-hidden="true">{{ seatGlyph(player) }}</i>
+            <img v-if="player.flag?.url" class="pixi-plate-flag" :src="player.flag.url" :alt="player.flag.name" :title="player.flag.name">
             <strong class="pixi-plate-name">{{ player.name }}</strong>
             <span
               v-if="standings[player.id]"
@@ -5532,6 +5533,14 @@ button {
 }
 
 .pixi-seat-compact .pixi-plate { font-size: max(11px, 1.5cqh); max-width: 14cqw; }
+
+/* The country the host gives a player: its flag, before the name. */
+.pixi-plate-flag {
+    flex: none;
+    width: auto;
+    height: max(11px, 1.6cqh);
+    border-radius: 1px;
+}
 
 .pixi-plate-name {
     overflow: hidden;
