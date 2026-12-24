@@ -235,6 +235,72 @@ describe('PixiBroadcastStage', () => {
         expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
     });
 
+    describe('live, a series of games', () => {
+        const game = key => scenes().map(scene => ({ ...scene, gameKey: key }));
+        const shown = wrapper => toRaw(wrapper.findComponent(PixiGameStub).props('scene'));
+        const kinds = wrapper => wrapper.findComponent(BroadcastLayerStub).props('cues').map(cue => cue.kind);
+        async function run(ms) {
+            await vi.advanceTimersByTimeAsync(ms);
+            await nextTick();
+        }
+
+        test('broadcast: the summary gives way to the next game, with its own intro', async () => {
+            const [first, second] = [game('one'), game('two')];
+            const wrapper = mountStage({ bufferFrames: 3, matchContext: duelContext, scene: first[0], settings: 'broadcast' });
+            for (const scene of first.slice(1)) await wrapper.setProps({ scene });
+            await wrapper.setProps({ scene: second[0] });
+            // The first game still plays to its end: the next one never cuts it.
+            await run(10000);
+            expect(shown(wrapper).gameKey).toBe('one');
+            let sawSummary = false;
+            for (let step = 0; step < 600 && shown(wrapper).gameKey === 'one'; step += 1) {
+                sawSummary ||= kinds(wrapper).includes('outro');
+                await run(500);
+            }
+            expect(sawSummary).toBe(true);
+            expect(shown(wrapper).gameKey).toBe('two');
+            expect(kinds(wrapper)).not.toContain('outro');
+            for (const scene of second.slice(1, 8)) await wrapper.setProps({ scene });
+            await run(200);
+            expect(kinds(wrapper)).toContain('intro');
+            await run(20000);
+            expect(shown(wrapper).players).toBe(second[4].players);
+        });
+
+        test('broadcast: a game stopped without a result also gives way', async () => {
+            const [first, second] = [game('one'), game('two')];
+            const wrapper = mountStage({ bufferFrames: 3, matchContext: duelContext, scene: first[0], settings: 'broadcast' });
+            for (const scene of first.slice(1, 6)) await wrapper.setProps({ scene });
+            await wrapper.setProps({ scene: second[0] });
+            await run(30000);
+            expect(shown(wrapper).gameKey).toBe('two');
+        });
+
+        test('spectator, and a change to it: the newest game at once', async () => {
+            const [first, second] = [game('one'), game('two')];
+            const plain = mountStage({ scene: first[0], settings: 'spectator' });
+            await plain.setProps({ scene: second[0] });
+            expect(shown(plain)).toBe(second[0]);
+            const wrapper = mountStage({ scene: first[0], settings: 'broadcast' });
+            await wrapper.setProps({ scene: second[0] });
+            await wrapper.setProps({ scene: second[1] });
+            await wrapper.setProps({ settings: 'spectator' });
+            expect(shown(wrapper)).toBe(second[1]);
+        });
+
+        test('broadcast: a host faster than the stage does not leave it ever further behind', async () => {
+            const long = Array.from({ length: 8 }, () => game('one').slice(0, 40)).flat().map(scene => ({ ...scene }));
+            const wrapper = mountStage({ bufferFrames: 9, scene: long[0], settings: 'broadcast' });
+            for (const scene of long.slice(1)) {
+                await wrapper.setProps({ scene });
+                await run(350);
+            }
+            const lag = long.length - 1 - wrapper.vm.displayFrame;
+            expect(lag).toBeGreaterThanOrEqual(9);
+            expect(lag).toBeLessThan(45);
+        });
+    });
+
     describe('camera', () => {
         const bounds = { height: 168, insets: { bottom: 200, left: 0, right: 0, top: 0 }, viewport: { height: 1080, width: 1920 }, width: 120, x: 900, y: 500 };
         const CameraGameStub = {

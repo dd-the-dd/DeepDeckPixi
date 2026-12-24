@@ -89,7 +89,8 @@ const props = defineProps({
     scenes: { type: Array, default: null },
     /** Replay: the frame the host shows. */
     frameIndex: { type: Number, default: 0 },
-    /** Live: the newest scene (each frame a new object). Replay: the shown frame's scene, optional. */
+    /** Live: the newest scene (each frame a new object). A new `scene.gameKey` starts the next game of a
+     *  series, once this one has played to its end. Replay: the shown frame's scene, optional. */
     scene: { type: Object, default: null },
     /** Live: false pauses the stage's own clock. */
     playing: { type: Boolean, default: true },
@@ -136,6 +137,8 @@ const SHOT_KINDS = new Set(['coldOpen', 'intro']);
 /** The brand sting covering the opening images' preload: at least
  *  STING_MIN_MS on screen, and the preload waits at most PRELOAD_TIMEOUT_MS. */
 const STING_MIN_MS = 800;
+/** Live: how long the summary stays before the next game, when one is waiting. */
+const LIVE_OUTRO_MS = 8000;
 const PRELOAD_TIMEOUT_MS = 1500;
 
 const replay = computed(() => Array.isArray(props.scenes));
@@ -150,6 +153,10 @@ const directed = computed(() => {
 const director = shallowRef(null);
 const liveScenes = shallowRef([]);
 const liveFrame = ref(0);
+/** Live: the next game's scenes, received while this one still plays. */
+let nextScenes = [];
+/** Live: when the last frame of a finished game came on screen. */
+let endedAt = null;
 const activeCues = ref([]);
 const camera = ref(null);
 const game = ref(null);
@@ -189,6 +196,7 @@ function buildDirector() {
     });
     if (replay.value) next.setScenes(toRaw(props.scenes).map(scene => toRaw(scene)));
     else for (const scene of liveScenes.value) next.pushScene(scene);
+    if (nextScenes.length) next.finish();
     director.value = next;
     analysis.value = replay.value ? next.analysis() : null;
     warmImages();
@@ -199,9 +207,31 @@ function buildDirector() {
 /** A new director (late match context, new settings or frames): in replay,
  *  play the shown frame again so its cold open, intro and hold are not lost. */
 function rebuild() {
+    if (!replay.value && !directed.value) {
+        // Without direction the table shows the newest frame, of the newest game.
+        if (nextScenes.length) liveScenes.value = nextScenes;
+        nextScenes = [];
+        endedAt = null;
+        liveFrame.value = Math.max(0, liveScenes.value.length - 1);
+    }
     buildDirector();
     if (replay.value) playFrame(displayFrame.value);
 }
+const sameGame = (one, other) => !one?.gameKey || !other?.gameKey || one.gameKey === other.gameKey;
+
+/** Live: leave the finished game, its summary included, for the next one. */
+function startGame(scenes) {
+    nextScenes = [];
+    endedAt = null;
+    holdUntil = 0;
+    camera.value = null;
+    decklistPlayerId.value = null;
+    directorAudio.value = { ...directorAudio.value, tension: null };
+    liveScenes.value = scenes;
+    liveFrame.value = directed.value ? 0 : scenes.length - 1;
+    buildDirector();
+}
+
 // A match context that turns ready brings the decks' images: await them again.
 watch(() => props.matchContext?.status === 'ready', ready => { if (ready) openingAwaited = false; });
 watch(() => [props.matchContext, resolved.value, props.labels, props.bufferFrames, replay.value], rebuild);
@@ -211,7 +241,21 @@ watch(() => props.scenes, () => {
 });
 watch(() => props.scene, value => {
     const scene = toRaw(value);
-    if (replay.value || !scene || scene === liveScenes.value.at(-1)) return;
+    if (replay.value || !scene || scene === (nextScenes.at(-1) ?? liveScenes.value.at(-1))) return;
+    if (nextScenes.length) {
+        // A game later still (a jump to live) replaces the one that was waiting.
+        nextScenes = sameGame(nextScenes.at(-1), scene) ? [...nextScenes, scene] : [scene];
+        return;
+    }
+    if (!sameGame(liveScenes.value.at(-1), scene)) {
+        if (!directed.value) {
+            startGame([scene]);
+            return;
+        }
+        nextScenes = [scene];
+        director.value?.finish();
+        return;
+    }
     liveScenes.value = [...liveScenes.value, scene];
     director.value?.pushScene(scene);
     if (!directed.value) liveFrame.value = liveScenes.value.length - 1;
@@ -459,8 +503,24 @@ function tick() {
     if (camera.value && camera.value.until <= now) camera.value = null;
     if (replay.value || !directed.value || !props.playing || now < holdUntil) return;
     const current = director.value;
-    if (!current || liveFrame.value >= current.readyFrame()) return;
-    const rate = current.playbackRateAt(liveFrame.value) || 1;
+    if (!current || liveFrame.value > current.readyFrame()) return;
+    // The frame on screen was not decided when it came up (a game's first one).
+    if (lastFrame !== liveFrame.value) {
+        playFrame(liveFrame.value);
+        if (now < holdUntil) return;
+    }
+    if (liveFrame.value >= current.readyFrame()) {
+        if (liveFrame.value < liveScenes.value.length - 1) return;
+        endedAt ??= now;
+        const stay = activeCues.value.some(cue => cue.kind === 'outro') ? LIVE_OUTRO_MS : current.settings.frameMs ?? 900;
+        if (nextScenes.length && now - endedAt >= stay) startGame(nextScenes);
+        return;
+    }
+    endedAt = null;
+    // A host faster than the stage's pace (or a hold) leaves frames behind the
+    // buffer: play faster the further behind, so the delay stays bounded.
+    const behind = Math.max(0, liveScenes.value.length - 1 - current.bufferFrames - liveFrame.value);
+    const rate = (current.playbackRateAt(liveFrame.value) || 1) * (1 + behind / current.bufferFrames);
     const due = (current.settings.frameMs ?? 900) / rate;
     if (!tick.last || now - tick.last >= due) {
         tick.last = now;

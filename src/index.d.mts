@@ -435,6 +435,8 @@ export interface BroadcastDirector {
     settings: BroadcastSettings;
     setScenes(scenes: PixiScene[]): void;
     pushScene(scene: PixiScene): void;
+    /** Live: no more frames will come; the buffered ones may play. */
+    finish(): void;
     /** Last frame whose cues are decided (live: the newest frame minus bufferFrames, or the end). */
     readyFrame(): number;
     cuesAt(frameIndex: number): BroadcastCue[];
