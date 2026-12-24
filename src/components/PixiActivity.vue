@@ -77,17 +77,17 @@ const text = computed(() => (notice.value
     clip-path: inset(50%);
     white-space: nowrap;
 }
-/* Between the two boards, at their right end: the prompt keeps the centre. */
+/* Between the two boards, at their left end: the prompt keeps the centre, the stack the right. */
 .pixi-activity {
     position: absolute;
     z-index: 6;
     top: 48.5%;
-    right: 18cqw;
+    left: 17cqw;
     display: flex;
     align-items: center;
     gap: .8cqh;
     box-sizing: border-box;
-    max-width: 26cqw;
+    max-width: 24cqw;
     padding: .5cqh 1.4cqh;
     border: 1px solid var(--line);
     border-radius: 2cqh;
@@ -115,12 +115,15 @@ const text = computed(() => (notice.value
 .pixi-activity-dots b:nth-child(3) { animation-delay: .4s; }
 .pixi-activity-enter-active, .pixi-activity-leave-active { transition: opacity .2s ease; }
 .pixi-activity-enter-from, .pixi-activity-leave-to { opacity: 0; }
+/* A directed duel leaves the bottom band free: its boards sit higher. */
+:global(.pixi-directed.pixi-spectator-duel .pixi-activity) { top: 40.3%; left: 18.5cqw; }
 /* Narrow or portrait: the name needs the width, so the notice takes the line under the prompt. */
 @container (max-width: 700px) {
-    .pixi-activity { top: calc(48.5% + 30px); right: 8cqw; max-width: 66cqw; }
+    .pixi-activity { top: calc(48.5% + 30px); right: 8cqw; left: auto; max-width: 66cqw; }
 }
 :global(.pixi-game-mobile-focus .pixi-activity) { top: calc(52cqh + 30px); }
-:global(.pixi-portrait .pixi-activity) { top: 48.5%; right: 8cqw; max-width: 66cqw; }
+:global(.pixi-portrait .pixi-activity),
+:global(.pixi-directed.pixi-portrait .pixi-activity) { top: 48.5%; right: 8cqw; left: auto; max-width: 66cqw; }
 @keyframes pixi-activity-dot { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
     .pixi-activity-dots b { animation: none; }
