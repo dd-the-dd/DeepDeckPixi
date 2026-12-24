@@ -25,6 +25,7 @@ import {
     pixiThreatPlayerId,
     pixiTurnRing,
     pixiViewMode,
+    pixiPlayerStanding,
 } from './PixiTableModes.mjs';
 import { pixiBoardProjection } from './PixiTableLayout.mjs';
 
@@ -591,4 +592,13 @@ test('the local commander opens the hand fan; other seats keep it on their back 
     expect(pixiCommanderPlace({ local: true }, { handFan: true })).toBe('hand');
     expect(pixiCommanderPlace({ local: false }, { handFan: true })).toBe('board');
     expect(pixiCommanderPlace({ local: true }, { handFan: false })).toBe('board');
+});
+
+test('a competitor shows rank and wins, losses, draws, even while the deck analysis is pending', () => {
+    const labels = { rank: 'Rank {rank}', record: '{wins} wins, {losses} losses, {draws} draws', recordNoDraws: '{wins} wins, {losses} losses' };
+    const context = { status: 'pending', players: { a: { rank: 3, record: { wins: 5, losses: 2, draws: 0 } }, b: { record: { wins: 1, losses: 4 } }, c: { record: null } } };
+    expect(pixiPlayerStanding(context, 'a', labels)).toEqual({ rank: '#3', record: '5–2–0', title: 'Rank 3 · 5 wins, 2 losses, 0 draws' });
+    expect(pixiPlayerStanding(context, 'b', labels)).toEqual({ rank: '', record: '1–4', title: '1 wins, 4 losses' });
+    expect(pixiPlayerStanding(context, 'c', labels), 'not a competition match').toBeNull();
+    expect(pixiPlayerStanding(null, 'a', labels)).toBeNull();
 });

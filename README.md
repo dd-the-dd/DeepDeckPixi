@@ -89,6 +89,12 @@ The steps that order cards are few, and shared by every card:
 - `shuffle`, and `may` on any step: yes or no first ("you may shuffle"); `skip`
   leaves out the steps that go with it when the answer is no.
 
+A card a permanent's ability exiles (`pick`, `choose`, `exileTop`, not as a `cost`)
+stays with it: the table shows it under the permanent, tapped, its art beside it, until
+either one leaves. A deck card with `linkedMana` taps for that many mana of a colour of
+the cards exiled with it (Chrome Mox). A match shows the engine's linked exiles the same way
+(`linkedTo` on the exiled card).
+
 The others need no choice, or one click:
 
 - `moveAll` (discard the hand, return all creature cards) and `revealUntil` (then

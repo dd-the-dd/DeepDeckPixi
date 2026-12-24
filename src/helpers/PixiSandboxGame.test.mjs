@@ -751,6 +751,37 @@ describe('sandbox game: reveal, choose, the rest, tokens by stats, entry costs a
         expect(state.zones.library.at(-1), 'the other one to the bottom').toBe(top[0]);
     });
 
+    test('Chrome Mox: the imprinted card stays under it and gives its colours, until either leaves', () => {
+        const imprint = { when: 'enters', steps: [{ op: 'pick', from: 'hand', count: 1, filter: null, may: true, to: 'exile' }] };
+        const lavamancer = { when: 'activated', steps: [{ op: 'pick', from: 'hand', count: 1, filter: null, cost: true, to: 'exile' }, { op: 'draw', count: 1 }] };
+        let state = play(createPixiSandboxGame({ name: 'Mox', cards: [
+            { name: 'Chrome Mox', quantity: 1, typeLine: 'Artifact', abilities: [imprint], linkedMana: 1 },
+            { name: 'Paid', quantity: 1, typeLine: 'Creature', abilities: [lavamancer] },
+            { name: 'Baleful Strix', quantity: 1, typeLine: 'Creature', manaCost: '{U}{B}' },
+            { name: 'Bolt', quantity: 1, typeLine: 'Instant', colors: ['R'], manaCost: '{R}' },
+        ] }, 3), { type: 'keep' });
+        const [mox, paid, strix, bolt] = ['Chrome Mox', 'Paid', 'Baleful Strix', 'Bolt'].map(name => named(state, name)[0]);
+        state = play(state, { type: 'play', id: mox });
+        expect(pixiSandboxGameCardMenu(state, state.cards[mox], 'battlefield').some(item => item.id.startsWith('mana:')), 'nothing imprinted: no mana').toBe(false);
+        state = play(play(state, { type: 'ability', id: mox, ability: 0 }), { type: 'pick', id: strix });
+        const linkOf = id => pixiSandboxGameScene(state).players[0].zones.find(zone => zone.id === 'exile').cards.find(card => card.id === id)?.linkedTo;
+        expect(linkOf(strix)).toBe(mox);
+        expect(pixiSandboxGameCardMenu(state, state.cards[mox], 'battlefield').filter(item => item.id.startsWith('mana:')).map(item => item.label))
+            .toEqual(['Tap for {U}', 'Tap for {B}']);
+        expect(play(state, { type: 'tapForMana', id: mox, option: 1 }).mana).toEqual({ B: 1 });
+
+        // Exiled as a cost: paid, not kept.
+        state = play(state, { type: 'play', id: paid });
+        state = play(play(state, { type: 'ability', id: paid, ability: 0 }), { type: 'pick', id: bolt });
+        expect([pixiSandboxZoneOf(state, bolt), linkOf(bolt)]).toEqual(['exile', null]);
+
+        const before = state;
+        state = play(before, { type: 'move', id: mox, to: 'graveyard' });
+        expect([pixiSandboxZoneOf(state, strix), linkOf(strix)], 'the Mox left: the card stays in exile alone').toEqual(['exile', null]);
+        state = play(play(before, { type: 'move', id: strix, to: 'hand' }), { type: 'move', id: strix, to: 'exile' });
+        expect(linkOf(strix), 'it left exile: no longer the same exile').toBeNull();
+    });
+
     test('Mox Diamond: discard a land as it enters, or it goes to the graveyard', () => {
         let state = play(createPixiSandboxGame(deck, 11), { type: 'keep' });
         const handLands = () => inZone(state, 'hand', 'Forest');

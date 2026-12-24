@@ -56,7 +56,6 @@ export const defaultBroadcastLabels = Object.freeze({
     reasonLineCut: 'Plan coupé',
     reasonTopdeck: 'Pioche décisive',
     record: 'Bilan',
-    recordValue: '{wins}–{losses}',
     result: 'Résultat',
     settingCasters: 'Commentateurs',
     settingCoach: 'Légendes du coach',

@@ -154,6 +154,32 @@ export function pixiSpectatorSeats(players = []) {
     return { a, b };
 }
 
+/** A record as people read it: wins–losses–draws, or wins–losses when the host does not count draws. */
+export function pixiRecordText(record) {
+    if (!record) return '';
+    return [record.wins, record.losses, ...(record.draws == null ? [] : [record.draws])].join('–');
+}
+
+/**
+ * Where a player stands in the competition, for their plate during a match:
+ * rank ("#3") and record ("5–2–0"), from the host's match context. They need
+ * no deck analysis, so they show while the context is still pending. Null when
+ * the match is not part of a competition.
+ */
+export function pixiPlayerStanding(matchContext, playerId, labels = {}) {
+    const { rank = null, record = null } = matchContext?.players?.[playerId] ?? {};
+    if (!record && !rank) return null;
+    const words = record
+        ? String(record.draws == null ? labels.recordNoDraws ?? '' : labels.record ?? '')
+            .replace('{wins}', record.wins).replace('{losses}', record.losses).replace('{draws}', record.draws ?? 0)
+        : '';
+    return {
+        rank: rank ? `#${rank}` : '',
+        record: pixiRecordText(record),
+        title: [rank ? String(labels.rank ?? '').replace('{rank}', rank) : '', words].filter(Boolean).join(' · '),
+    };
+}
+
 /**
  * A short name for a narrow slot (the portrait scorebug): the deck name
  * from a ready match context, else the player name without the pilot

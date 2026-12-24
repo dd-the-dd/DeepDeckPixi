@@ -132,7 +132,7 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
             ...many('mountain', 2),
             card('mountain', { tapped: true }),
             ...many('forest', 2),
-            card('saga', { counters: { lore: 2 } }),
+            card('saga', { counters: { lore: 2 }, id: 'saga-demo' }),
             card('plating'),
         ],
         handCount: 7,
@@ -158,7 +158,7 @@ export function pixiDemoScene({ players = 2, viewMode = 'player' } = {}) {
                 ...['bauble', 'bolt', 'foothills', 'ragavan'].map(key => card(key)),
                 castable('ponder', 'Flashback'),
             ]),
-            zone('exile', [castable('bolt', 'Cast from exile')]),
+            zone('exile', [castable('bolt', 'Cast from exile'), card('ponder', { linkedTo: 'saga-demo' })]),
         ],
     };
     const mathilde = {

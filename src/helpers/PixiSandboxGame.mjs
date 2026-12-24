@@ -318,7 +318,9 @@ export function pixiSandboxAttaches(typeLine) {
  * The battlefield after `leaving` left it: what was attached to it falls off.
  * An Aura goes to the graveyard; an Equipment stays, unattached.
  */
-function dropAttachments(state, leaving, labels) {
+function dropAttachments(before, leaving, labels) {
+    // The cards exiled with it stay in exile, on their own.
+    const state = exiledWith(before, leaving).reduce((current, id) => updateCard(current, id, card => ({ ...card, exiledWith: null })), before);
     const riders = state.zones.battlefield.filter(id => state.cards[id]?.attachedTo === leaving);
     return riders.reduce((current, id) => {
         const card = current.cards[id];
@@ -383,9 +385,33 @@ function sourceCard(card) {
         manaValue: Math.max(0, Number(card.manaValue) || 0),
         abilities: untold ? [...abilities, pixiSandboxByHand()] : abilities,
         mana: pixiSandboxManaOptions(card),
+        colors: cardColors(card),
+        linkedMana: Math.max(0, Math.min(LINKED_MANA_MAX, Math.floor(Number(card.linkedMana) || 0))),
         storm: card.storm === true,
         oracleText,
     };
+}
+
+const LINKED_MANA_MAX = 8;
+const MANA_COLORS = 'WUBRG';
+
+/** A card's colours: the host's `colors`, else those of its mana cost. */
+function cardColors(card) {
+    const given = Array.isArray(card?.colors) ? card.colors.join('') : text(card?.manaCost, 100);
+    return [...MANA_COLORS].filter(color => given.toUpperCase().includes(color));
+}
+
+/** The cards exiled with a permanent, still in exile. */
+const exiledWith = (state, id) => state.zones.exile.filter(entry => state.cards[entry]?.exiledWith === id);
+
+/**
+ * What a card in play taps for now: its own options, or (`linkedMana`, an
+ * imprint) that many mana of a colour of the cards exiled with it.
+ */
+function manaOf(state, card) {
+    if (!card?.linkedMana) return card?.mana ?? [];
+    const colors = new Set(exiledWith(state, card.id).flatMap(id => state.cards[id].colors ?? []));
+    return [...MANA_COLORS].filter(color => colors.has(color)).map(color => `{${color}}`.repeat(card.linkedMana));
 }
 
 /**
@@ -433,6 +459,9 @@ function newCard(id, source, origin, token = false) {
         manaValue: source.manaValue ?? 0,
         abilities: source.abilities ?? [],
         mana: source.mana ?? [],
+        colors: source.colors ?? [],
+        linkedMana: source.linkedMana ?? 0,
+        exiledWith: null,
         storm: source.storm === true,
         oracleText: source.oracleText ?? '',
     };
@@ -591,7 +620,8 @@ function takeTurn(state, labels, line) {
 
 function moveCard(state, id, to, labels, quiet = false) {
     const from = pixiSandboxZoneOf(state, id);
-    const card = state.cards[id];
+    // A card that moves is no longer the one exiled with a permanent.
+    const card = state.cards[id] && { ...state.cards[id], exiledWith: null };
     if (!from || !card || (!ZONES.includes(to) && to !== 'libraryTop' && to !== 'libraryBottom') || to === 'library') return state;
     const zones = withoutCard(state.zones, id);
     // A token that leaves the battlefield stops existing.
@@ -608,7 +638,7 @@ function moveCard(state, id, to, labels, quiet = false) {
         : enteringPlay
             // A planeswalker enters with its loyalty.
             ? { ...state.cards, [id]: { ...card, arrivedTurn: state.turn, counters: Number(card.loyalty) || card.counters, playableUntil: null } }
-            : card.playableUntil != null ? { ...state.cards, [id]: { ...card, playableUntil: null } } : state.cards;
+            : { ...state.cards, [id]: card.playableUntil != null ? { ...card, playableUntil: null } : card };
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
     else zones[to] = [...zones[to], id];
@@ -744,6 +774,12 @@ function amountOf(state, step) {
     return step.per ? state.lastPicked.reduce((sum, card) => sum + Math.max(0, Number(card[step.per]) || 0), 0) : step.count;
 }
 
+/** A card a permanent's ability just exiled stays with it, shown under it: an imprint, a hideaway. */
+function keepWith(state, source, id) {
+    if (source.id === id || !state.zones.exile.includes(id) || pixiSandboxZoneOf(state, source.id) !== 'battlefield') return state;
+    return updateCard(state, id, card => ({ ...card, exiledWith: source.id }));
+}
+
 /** What a later step may read of a picked card, wherever it goes (a sacrificed token is gone). */
 const remember = (state, { manaValue, power, toughness }) => ({ ...state, lastPicked: [...state.lastPicked, { manaValue, power, toughness }] });
 
@@ -827,9 +863,10 @@ const STEPS = Object.freeze({
     exileTop: (state, card, step, labels) => {
         const ids = state.zones.library.slice(0, step.count);
         const exiled = zoneMove(state, 'library', 'exile', step.count, labels);
-        if (!step.play) return exiled;
+        const kept = ids.reduce((current, id) => keepWith(current, card, id), exiled);
+        if (!step.play) return kept;
         const playableUntil = state.turn + (step.play === 'nextTurn' ? 1 : 0);
-        return ids.reduce((current, id) => updateCard(current, id, entry => ({ ...entry, playableUntil })), exiled);
+        return ids.reduce((current, id) => updateCard(current, id, entry => ({ ...entry, playableUntil })), kept);
     },
     look: (state, card, step, labels) => reduceAction(state, { type: 'look', count: step.count }, labels),
     // The top N, face up in the revealed zone, until a choice or "the rest" moves them.
@@ -1004,10 +1041,11 @@ function pick(state, action, labels) {
     if (PIXI_SANDBOX_CHOICE_OPS.includes(run.op)) {
         if (!choosable(state, step, run.zone, run.picked, run.cardId).includes(action.id)) return state;
         const known = remember(state, card);
+        const moved = step.act ? known : moveBelow(known, action.id, step.to, run.picked.length, labels);
         const chosen = step.act ? actOn(known, action.id, step, labels) : log(
             step.tapped
-                ? updateCard(moveBelow(known, action.id, step.to, run.picked.length, labels), action.id, current => ({ ...current, tapped: true }))
-                : moveBelow(known, action.id, step.to, run.picked.length, labels),
+                ? updateCard(moved, action.id, current => ({ ...current, tapped: true }))
+                : step.cost ? moved : keepWith(moved, source, action.id),
             fill(labels.logChose, { name: card.name, zone: zoneName(step.to, labels) }),
         );
         const picked = [...run.picked, action.id];
@@ -1097,7 +1135,7 @@ function reduceAction(state, action, labels) {
         const deck = Object.values(state.cards).filter(card => !card.token);
         const main = deck.filter(card => card.origin === 'main');
         const [library, rng] = shuffled(main.map(card => card.id).sort(), Number(action.seed) | 0);
-        const cards = Object.fromEntries(deck.map(card => [card.id, { ...card, tapped: false, plusOne: 0, counters: 0, attachedTo: null, playableUntil: null }]));
+        const cards = Object.fromEntries(deck.map(card => [card.id, { ...card, tapped: false, plusOne: 0, counters: 0, attachedTo: null, exiledWith: null, playableUntil: null }]));
         const fresh = {
             ...state,
             rng,
@@ -1146,12 +1184,12 @@ function reduceAction(state, action, labels) {
         if (pixiSandboxZoneOf(state, action.id) !== 'battlefield') return state;
         const card = state.cards[action.id];
         // Tapping a permanent that makes one kind of mana makes it.
-        if (!card.tapped && card.mana?.length === 1) return reduceAction(state, { type: 'tapForMana', id: action.id, option: 0 }, labels);
+        if (!card.tapped && manaOf(state, card).length === 1) return reduceAction(state, { type: 'tapForMana', id: action.id, option: 0 }, labels);
         return updateCard(state, action.id, current => ({ ...current, tapped: !current.tapped }));
     }
     case 'tapForMana': {
         const card = state.cards[action.id];
-        const symbols = card?.mana?.[action.option];
+        const symbols = manaOf(state, card)[action.option];
         if (!symbols || card.tapped || pixiSandboxZoneOf(state, action.id) !== 'battlefield') return state;
         const tapped = updateCard(state, action.id, current => ({ ...current, tapped: true }));
         return log({ ...tapped, mana: addMana(state.mana, symbols) }, fill(labels.logMana, { name: card.name, mana: symbols }));
@@ -1314,7 +1352,7 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
     else if (PLAYABLE_FROM.has(zone)) items.push({ id: 'play', label: labels.play, primary: true, shortcut: 'P' });
     if (zone === 'stack') items.push({ id: 'resolve', label: labels.resolve, primary: true });
     if (zone === 'battlefield') {
-        const mana = card.tapped ? [] : card.mana ?? [];
+        const mana = card.tapped ? [] : manaOf(state, card);
         // One entry per kind of mana it makes; with one, Tap (T, a double-click) makes it.
         if (mana.length > 1) mana.forEach((symbols, index) => items.push({ id: `mana:${index}`, label: fill(labels.tapForMana, { mana: symbols }), primary: true }));
         const tapLabel = card.tapped ? labels.untap : mana.length === 1 ? fill(labels.tapForMana, { mana: mana[0] }) : labels.tap;
@@ -1560,6 +1598,8 @@ function sceneCard(state, id, zone, labels) {
         id,
         imageUrl: card.imageUrl,
         kind,
+        // Shown under the permanent that exiled it.
+        linkedTo: zone === 'exile' ? card.exiledWith ?? null : null,
         knownToViewer: true,
         menu: pixiSandboxGameCardMenu(state, card, zone, labels),
         name: card.name,
@@ -1572,7 +1612,7 @@ function sceneCard(state, id, zone, labels) {
         tapped: card.tapped,
         targetable: false,
         // On a touch screen one tap taps a permanent; one with a choice of mana asks first.
-        tapActs: zone === 'battlefield' && (card.tapped || (card.mana?.length ?? 0) <= 1),
+        tapActs: zone === 'battlefield' && (card.tapped || manaOf(state, card).length <= 1),
         token: card.token,
         typeLine: card.typeLine,
     };
