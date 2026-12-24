@@ -43,22 +43,22 @@ describe('pixiPortraitLayout, duel at 1080x1920', () => {
     test('the bands match the Short frame', () => {
         expect(layout.portrait).toBe(true);
         expect(layout.bands.scorebug).toEqual({ y0: 0, y1: 150 });
-        expect(layout.bands.opponent).toEqual({ y0: 150, y1: 640 });
-        expect(layout.bands.focus).toEqual({ y0: 640, y1: 950 });
-        expect(layout.bands.local).toEqual({ y0: 950, y1: 1270 });
-        expect(layout.bands.lowerThird).toEqual({ y0: 1270, y1: 1520 });
-        expect(layout.bands.shortsUi).toEqual({ y0: 1520, y1: 1920 });
+        expect(layout.bands.opponent).toEqual({ y0: 150, y1: 710 });
+        expect(layout.bands.focus).toEqual({ y0: 710, y1: 1010 });
+        expect(layout.bands.local).toEqual({ y0: 1010, y1: 1480 });
+        expect(layout.bands.lowerThird).toEqual({ y0: 1480, y1: 1650 });
+        expect(layout.bands.shortsUi).toEqual({ y0: 1650, y1: 1920 });
         // Contiguous, top to bottom.
         const order = ['scorebug', 'opponent', 'focus', 'local', 'lowerThird', 'shortsUi'];
         order.slice(1).forEach((key, index) => expect(PIXI_PORTRAIT_BANDS[key].y0).toBe(PIXI_PORTRAIT_BANDS[order[index]].y1));
         expect(PIXI_PORTRAIT_BANDS.shortsUi.y1).toBe(1920);
     });
 
-    test('the scorebug and the 12 px win bar stay in the top band, clear of the right 180 px', () => {
+    test('the scorebug and the 12 px win bar stay in the top band, inside the margins', () => {
         const { scoreboard, evaluation } = layout;
         expect(scoreboard.top).toBeGreaterThanOrEqual(0);
         expect(scoreboard.top + scoreboard.height).toBeLessThanOrEqual(150);
-        expect(scoreboard.x + scoreboard.midWidth / 2 + scoreboard.sideWidth).toBeLessThanOrEqual(900 + 1e-6);
+        expect(scoreboard.x + scoreboard.midWidth / 2 + scoreboard.sideWidth).toBeLessThanOrEqual(1040 + 1e-6);
         expect(scoreboard.x - scoreboard.midWidth / 2 - scoreboard.sideWidth).toBeGreaterThanOrEqual(0);
         expect(evaluation.height).toBe(12);
         expect(evaluation.top + evaluation.height).toBeLessThanOrEqual(scoreboard.top + scoreboard.height);
@@ -87,29 +87,38 @@ describe('pixiPortraitLayout, duel at 1080x1920', () => {
         expect(rows.creatures.cardHeight).toBeGreaterThanOrEqual(200);
         expect(rows.creatures.y1).toBeLessThan(rows.lands.y0);
         // The lower-third band under our board stays free.
-        expect(boardBox(board).y1).toBeLessThanOrEqual(1270);
+        expect(boardBox(board).y1).toBeLessThanOrEqual(1480);
     });
 
-    test('nothing of the table is laid out in the lower-third band, the Shorts zone or the right text margin', () => {
+    test('nothing of the table is laid out in the lower-third band, the Shorts zone or the side margins', () => {
         for (const board of [layout.local.board, layout.opponents[0].board]) {
             const box = boardBox(board);
-            expect(box.y1).toBeLessThanOrEqual(1270);
+            expect(box.y1).toBeLessThanOrEqual(1480);
             expect(box.x0).toBeGreaterThanOrEqual(0);
-            expect(box.x1).toBeLessThanOrEqual(900 + 1e-6);
+            expect(box.x1).toBeLessThanOrEqual(1040 + 1e-6);
         }
-        expect(layout.textRight).toBe(900);
+        expect(layout.textRight).toBe(1040);
     });
 
-    test('the focus card fits the focus band; the lower third ends 420 px above the bottom, under our board', () => {
+    test('the focus card fits the focus band; the lower third ends 280 px above the bottom, under our board', () => {
         const { card } = layout.focus;
         expect(card.height).toBe(290);
-        expect(card.y).toBeGreaterThanOrEqual(640);
-        expect(card.y + card.height).toBeLessThanOrEqual(950);
-        expect(layout.lowerThird.bottom).toBe(1500);
+        expect(card.y).toBeGreaterThanOrEqual(710);
+        expect(card.y + card.height).toBeLessThanOrEqual(1010);
+        expect(layout.lowerThird.bottom).toBe(1640);
         expect(layout.lowerThird.y0).toBeGreaterThanOrEqual(boardBox(layout.local.board).y1);
-        expect(layout.lowerThird.bottom).toBeLessThanOrEqual(1520);
-        expect(layout.lowerThird.x0).toBe(48);
-        expect(layout.lowerThird.x1).toBe(900);
+        expect(layout.lowerThird.bottom).toBeLessThanOrEqual(1650);
+        expect(layout.lowerThird.x0).toBe(40);
+        expect(layout.lowerThird.x1).toBe(1040);
+    });
+
+    test('the table is centred in the frame and uses most of its height', () => {
+        const boards = [layout.opponents[0].board, layout.local.board].map(boardBox);
+        for (const box of boards) expect((box.x0 + box.x1) / 2).toBeCloseTo(540);
+        expect(layout.scoreboard.x).toBeCloseTo(540);
+        expect(boards[1].y1).toBeGreaterThan(1920 * 0.75);
+        // The opponent's name tag (66 px above the board) clears the lead line (152-206).
+        expect(boards[0].y0 - 66).toBeGreaterThan(206);
     });
 
     test('life anchors: the opponent on the left, ours on the right', () => {
@@ -121,8 +130,8 @@ describe('pixiPortraitLayout, duel at 1080x1920', () => {
 describe('pixiPortraitLayout scales with the frame', () => {
     test('a 540x960 frame halves every band', () => {
         const layout = pixiPortraitLayout({ height: 960, players: duelPlayers, width: 540 });
-        expect(layout.bands.focus).toEqual({ y0: 320, y1: 475 });
-        expect(layout.textRight).toBe(450);
+        expect(layout.bands.focus).toEqual({ y0: 355, y1: 505 });
+        expect(layout.textRight).toBe(520);
         expect(pixiBoardRows(layout.opponents[0].board).creatures.cardHeight).toBeGreaterThanOrEqual(100);
     });
 });
@@ -138,8 +147,8 @@ describe('pixiPortraitLayout, three or four players', () => {
         for (const seat of layout.seats) {
             const box = boardBox(seat.board);
             expect(box.y0).toBeGreaterThanOrEqual(150);
-            expect(box.y1).toBeLessThanOrEqual(1270);
-            expect(box.x1).toBeLessThanOrEqual(900 + 1e-6);
+            expect(box.y1).toBeLessThanOrEqual(1480);
+            expect(box.x1).toBeLessThanOrEqual(1040 + 1e-6);
             expect(seat.board.creatureHeight).toBeLessThan(duel.opponents[0].board.creatureHeight);
         }
         // The two columns do not overlap.
@@ -155,6 +164,6 @@ describe('pixiPortraitLayout, three or four players', () => {
     test('three players share one wide bottom seat', () => {
         const layout = pixiPortraitLayout({ height: 1920, players: fourPlayers.slice(0, 3), width: 1080 });
         expect(layout.seats.map(seat => seat.slot)).toEqual(['tl', 'tr', 'b']);
-        expect(layout.seats[2].board.x1 - layout.seats[2].board.x0).toBeCloseTo(852);
+        expect(layout.seats[2].board.x1 - layout.seats[2].board.x0).toBeCloseTo(1000);
     });
 });

@@ -816,7 +816,7 @@ export interface PixiPortraitBand { y0: number; y1: number }
 /** The 9:16 frame the portrait table is designed on: 1080x1920. */
 export const PIXI_PORTRAIT_FRAME: Readonly<{ width: number; height: number }>;
 /** Portrait bands in frame pixels: scorebug, opponent, focus, local, shortsUi. */
-export const PIXI_PORTRAIT_BANDS: Readonly<Record<'scorebug' | 'opponent' | 'focus' | 'local' | 'shortsUi', PixiPortraitBand>>;
+export const PIXI_PORTRAIT_BANDS: Readonly<Record<'scorebug' | 'opponent' | 'focus' | 'local' | 'lowerThird' | 'shortsUi', PixiPortraitBand>>;
 /** Frame margins; no text in the right one (the Shorts buttons). */
 export const PIXI_PORTRAIT_MARGINS: Readonly<{ left: number; right: number }>;
 /** Whether a table host gets the portrait layout. */

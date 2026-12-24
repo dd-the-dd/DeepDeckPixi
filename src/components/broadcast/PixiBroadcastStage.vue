@@ -573,12 +573,12 @@ defineExpose({ director, displayFrame, sting });
     z-index: 5;
 }
 /* Portrait: one line under the table's scorebug row (150 px of 1920),
-   clear of the right 180 px; sizes follow the frame. */
+   as wide as it; sizes follow the frame. */
 .is-portrait .pixi-broadcast-stage__frame { container-type: size; }
 .is-portrait .pixi-broadcast-stage__scorebug {
     top: 7.9%;
-    right: 16.67%;
-    left: 4.44%;
+    right: 3.704%;
+    left: 3.704%;
     max-width: none;
     padding: .4cqh 1.6cqw;
     overflow: hidden;

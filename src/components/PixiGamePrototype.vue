@@ -8060,9 +8060,9 @@ button {
 
 /* Portrait (9:16) spectator table for Shorts, on the bands of
    pixiPortraitLayout (1080x1920 frame: 1cqh = 19.2 px, 1cqw = 10.8 px).
-   0-150 scorebug, 150-640 opponent board, 640-950 focus card, 950-1270
-   our board, 1270-1520 the broadcast lower third, 1520-1920 left to the
-   Shorts interface. No text in the right 180 px (16.67cqw). */
+   0-150 scorebug, 150-710 opponent board, 710-1010 focus card, 1010-1480
+   our board, 1480-1650 the broadcast lower third, 1650-1920 the strip of a
+   Shorts player's title. Both sides keep the same 40 px margin. */
 .pixi-portrait .pixi-game-corner,
 .pixi-portrait .pixi-turn-track,
 .pixi-portrait .pixi-counter-inspector,
@@ -8138,12 +8138,12 @@ button {
 /* The win bar, 12 px, between the two lives. */
 .pixi-portrait .pixi-evaluation-bar { height: .625cqh; border-radius: .3125cqh; }
 
-/* The focus card: 290 px tall at the left of the focus band (y 650). */
+/* The focus card: 290 px tall at the left of the focus band (y 715). */
 .pixi-portrait .pixi-stack-showcase,
 .pixi-portrait .pixi-cast-rail {
-    top: 33.85cqh;
+    top: 37.24cqh;
     right: auto;
-    left: 4.444cqw;
+    left: 3.704cqw;
     width: 10.81cqh;
 }
 .pixi-portrait .pixi-cast-rail {
