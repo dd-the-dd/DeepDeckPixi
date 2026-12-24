@@ -111,12 +111,14 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
         : resolved.bufferMs / resolved.frameMs));
     const live = mode === 'live';
     let analyzer;
+    let ended = false;
     let rates;
     let cues;
     let starts;
     let memory;
 
     function reset() {
+        ended = false;
         analyzer = createGameAnalyzer(context, { ...resolved, labels });
         rates = [];
         cues = [];
@@ -126,7 +128,7 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
     reset();
 
     const frames = () => analyzer.frames;
-    const finished = () => !live || Boolean(frames().at(-1)?.final);
+    const finished = () => !live || ended || Boolean(frames().at(-1)?.final);
     const readyFrame = () => (finished() ? frames().length - 1 : frames().length - 1 - horizon);
     const windowEnd = frame => Math.min(frame + horizon, frames().length - 1);
 
@@ -336,6 +338,10 @@ export function createBroadcastDirector({ bufferFrames, context = null, labels, 
             if (!Number.isInteger(frame) || frame < 0 || frame > readyFrame()) return [];
             decideUntil(frame);
             return cues[frame].map(cue => ({ ...cue }));
+        },
+        /** Live: no more frames will come, even without an outcome; the buffered ones may play. */
+        finish() {
+            ended = true;
         },
         mode: live ? 'live' : 'replay',
         /** The smoothed momentum of a frame, with the scorebug's one-sentence reason. */
