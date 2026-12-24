@@ -324,7 +324,8 @@ export function pixiTableBands({
  * Lays cards side by side inside one band, centred. Cards shrink to the
  * band's height, then to its width down to `minScale`; past that they
  * overlap each other, still inside the band. `sideways` cards (tapped
- * permanents, exile piles) are turned a quarter and take a card's height.
+ * permanents, exile piles) are turned a quarter and take a card's height;
+ * `beside` is the extra width, in card units, of what sticks out next to one.
  */
 export function pixiRowSlots({
     cards,
@@ -342,7 +343,7 @@ export function pixiRowSlots({
     }
     const bandWidth = Math.max(1, band.x1 - band.x0);
     const bandHeight = Math.max(1, band.y1 - band.y0);
-    const footprint = card => card.sideways ? cardHeight : cardWidth;
+    const footprint = card => (card.sideways ? cardHeight : cardWidth) + (card.beside ?? 0);
     const naturalWidth = cards.reduce((sum, card) => sum + footprint(card), 0);
     const widest = Math.max(...cards.map(footprint));
     const tallest = Math.max(...cards.map(card => card.sideways ? cardWidth : cardHeight));
@@ -385,5 +386,28 @@ export function pixiSlotBox(slot, { sideways = false, cardWidth = 118, cardHeigh
         x1: slot.x + halfWidth,
         y0: slot.y - halfHeight,
         y1: slot.y + halfHeight,
+    };
+}
+
+/** How much of the first card exiled with a permanent sticks out beside it, and of each next one, in card units. */
+const LINKED_EXILE_SHOWN = 64;
+const LINKED_EXILE_STEP = 20;
+const LINKED_EXILE_MAX_STEPS = 60;
+
+/**
+ * The cards exiled with a permanent (an imprint, a hideaway, a "until this
+ * leaves" exile) stay under it, turned a quarter, their top end showing on its
+ * right: the first one down to its art, the next ones by their title. Gives
+ * each card's offset from the permanent, and the width they take beside it.
+ */
+export function pixiLinkedExileFan({ count, tapped = false, cardWidth = 118, cardHeight = 166, scale = 0.92 }) {
+    if (!count) return { beside: 0, offsets: [], scale };
+    const step = count > 1 ? Math.min(LINKED_EXILE_STEP, LINKED_EXILE_MAX_STEPS / (count - 1)) : 0;
+    const edge = (tapped ? cardHeight : cardWidth) / 2;
+    const first = edge + LINKED_EXILE_SHOWN - (cardHeight * scale) / 2;
+    return {
+        beside: LINKED_EXILE_SHOWN + step * (count - 1),
+        offsets: Array.from({ length: count }, (_, index) => first + step * index),
+        scale,
     };
 }

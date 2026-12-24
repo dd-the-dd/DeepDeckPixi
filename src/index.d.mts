@@ -88,6 +88,8 @@ export interface PixiLabels {
     /** A label and its value, `{label}` and `{value}` (en: "{label}: {value}"). */
     labelValue: string;
     liveHint: string;
+    /** A competitor's rank and record on their plate, in words (tooltip, screen readers). */
+    standing: { rank: string; record: string; recordNoDraws: string };
     /** Tag of a linked-exile card in the zone viewer (en: "Linked exile"). */
     linkedExile: string;
     /** Linked-exile pile badge (en: "LINKED"). */
@@ -153,7 +155,10 @@ export interface PixiMatchContextPlayer {
     archetype: string | null;
     colors: string[];
     pilot: { label: string; kind: 'ai' | 'human' };
-    record: { wins: number; losses: number } | null;
+    /** Match wins, losses and draws in the competition. */
+    record: { wins: number; losses: number; draws?: number } | null;
+    /** Current rank in the competition's standings. */
+    rank?: number | null;
     rating: number | null;
     main: Array<{ name: string; count: number; imageUrl: string; tone: 'good' | 'neutral' | 'bad' | null; rank: number | null }>;
     sideboard: Array<{ name: string; count: number; imageUrl: string }>;
@@ -569,6 +574,11 @@ export interface PixiSandboxDeckCard {
     abilities?: PixiSandboxAbility[];
     /** What tapping it adds, one option each (`["{G}"]`, `["{C}{C}"]`); a land without it taps for its basic land types. */
     mana?: string[];
+    /** Its colours (`["U", "R"]`), else read from `manaCost`: the mana of an imprint follows those of the card exiled with it. */
+    colors?: string[];
+    manaCost?: string;
+    /** Tapping it adds this many mana of a colour of the cards exiled with it (Chrome Mox: 1). */
+    linkedMana?: number;
     /** It has storm: the seat then counts the spells cast this turn. */
     storm?: boolean;
     /** Its rules text, shown while the player finishes a manual step by hand. */
@@ -667,6 +677,8 @@ export interface PixiSandboxStep {
     /** `pick`: what happens to permanents that stay on the battlefield. */
     act?: 'tap' | 'untap' | 'counter';
     other?: boolean;
+    /** `pick`: part of a cost; a card exiled to pay does not stay under the permanent. */
+    cost?: boolean;
     /** `counter`: its kind, `+1/+1` by default. */
     counter?: string;
     /** `loyalty`: its change; `pick` with `act: 'counter'`: counters on each. */

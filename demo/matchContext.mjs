@@ -29,7 +29,8 @@ export function demoMatchContext() {
                     { id: 'burn', kind: 'burn', label: 'Finir au Bolt', pieces: ['Lightning Bolt'], share: 0.2, typicalTurn: 7 },
                 ],
                 rating: 1795,
-                record: { losses: 3, wins: 6 },
+                rank: 5,
+                record: { draws: 0, losses: 3, wins: 6 },
                 sideboard: [entry('esper', 'Esper Sentinel', 2), entry('solitude', 'Solitude', 1)],
                 top: [
                     { imageUrl: pixiDemoImageUrl('adeline'), name: 'Adeline, Resplendent Cathar', reason: '64 % des victoires avant le tour 6' },
@@ -64,7 +65,8 @@ export function demoMatchContext() {
                     { id: 'tempo', kind: 'tempo', label: 'Ragavan au tour 1', pieces: ['Ragavan, Nimble Pilferer'], share: 0.3, typicalTurn: 3 },
                 ],
                 rating: 1840,
-                record: { losses: 2, wins: 7 },
+                rank: 2,
+                record: { draws: 1, losses: 2, wins: 7 },
                 sideboard: [entry('solitude', 'Solitude', 2), entry('adeline', 'Adeline, Resplendent Cathar', 1)],
                 top: [
                     { imageUrl: pixiDemoImageUrl('saga'), name: 'Urza’s Saga', reason: '58 % des victoires' },

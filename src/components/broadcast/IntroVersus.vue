@@ -108,6 +108,7 @@ import BroadcastCardImage from './BroadcastCardImage.vue';
 import PlanLine from './PlanLine.vue';
 import { fillBroadcastLabel } from '../../helpers/PixiBroadcastLabels.mjs';
 import { pixiImageUrl } from '../../helpers/PixiImageUrl.mjs';
+import { pixiRecordText } from '../../helpers/PixiTableModes.mjs';
 
 const props = defineProps({
     /** Scene players `{ id, name, life, color? }` in seat order. */
@@ -153,7 +154,7 @@ const decks = computed(() => props.players.slice(0, 4).map(player => {
         planPieces: plan ? planPieces(plan, [...top, ...(deck?.main ?? [])], [], [], t.value).map(piece => ({ ...piece, state: 'preview', stateLabel: '' })) : [],
         planShare: Number.isFinite(plan?.share) ? fillBroadcastLabel(t.value.planShare, { percent: formatPercent(plan.share, t.value.locale) }) : '',
         rating: Number.isFinite(deck?.rating) ? `${t.value.rating} ${deck.rating}` : '',
-        record: deck?.record ? fillBroadcastLabel(t.value.recordValue, deck.record) : '',
+        record: [deck?.rank ? `#${deck.rank}` : '', pixiRecordText(deck?.record)].filter(Boolean).join(' · '),
         top: top.map(card => ({ ...card, typeLine: card.typeLine || cardTypeLine(deck, card.name) })),
         typicalTurn: Number.isFinite(plan?.typicalTurn ?? mainPlan(deck)?.typicalTurn)
             ? fillBroadcastLabel(t.value.turnValue, { turn: plan?.typicalTurn ?? mainPlan(deck).typicalTurn })

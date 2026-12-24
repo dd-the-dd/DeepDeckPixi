@@ -12,6 +12,8 @@ import {
     pixiPermanentScale,
     pixiPrivateZonePosition,
     pixiToggledZoneKey,
+    pixiLinkedExileFan,
+    pixiRowSlots,
 } from './PixiGameLayout.mjs';
 
 test('local hand fans fully inside desktop and mobile canvas, above the life orb', () => {
@@ -197,4 +199,21 @@ test('hovered hand card is clamped on small viewports', () => {
     expect(pose.y - 166 * pose.scale / 2).toBeGreaterThanOrEqual(8 - 1e-9);
     expect(pose.y + 166 * pose.scale / 2).toBeLessThanOrEqual(212 + 1e-9);
     expect(pose.x - 118 * pose.scale / 2).toBeGreaterThanOrEqual(8 - 1e-9);
+});
+
+test('cards exiled with a permanent show beside it, inside the room the row gives them', () => {
+    expect(pixiLinkedExileFan({ count: 0 })).toEqual({ beside: 0, offsets: [], scale: 0.92 });
+    for (const tapped of [false, true]) {
+        for (const count of [1, 2, 6]) {
+            const { beside, offsets, scale } = pixiLinkedExileFan({ count, tapped });
+            const edge = (tapped ? 166 : 118) / 2;
+            const ends = offsets.map(offset => offset + (166 * scale) / 2 - edge);
+            expect(ends[0], 'its art shows, not only an edge').toBeGreaterThan(50);
+            expect(ends.at(-1)).toBeCloseTo(beside);
+            expect(beside, 'many cards stay narrower than one more tapped card').toBeLessThan(166);
+        }
+    }
+    const [alone] = pixiRowSlots({ band: { x0: 0, x1: 1000, y0: 0, y1: 200 }, cards: [{}] });
+    const [mox, next] = pixiRowSlots({ band: { x0: 0, x1: 1000, y0: 0, y1: 200 }, cards: [{ beside: 64 }, {}] });
+    expect(next.x - mox.x).toBeCloseTo(((118 + 64) / 2 + 118 / 2) * alone.scale + 8);
 });

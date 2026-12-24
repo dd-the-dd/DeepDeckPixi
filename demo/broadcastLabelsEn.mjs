@@ -52,7 +52,6 @@ export const broadcastLabelsEn = {
     reasonLineCut: 'Plan cut',
     reasonTopdeck: 'Topdeck',
     record: 'Record',
-    recordValue: '{wins}–{losses}',
     result: 'Result',
     settingCasters: 'Commentators',
     settingCoach: 'Coach captions',

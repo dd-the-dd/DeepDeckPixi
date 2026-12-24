@@ -214,6 +214,8 @@ function sandboxStep(step) {
             if (step.to === 'battlefield' && step.tapped === true) clean.tapped = true;
         } else return manualStep(step);
         if (step.other === true) clean.other = true;
+        // Paid, not kept: cards exiled as a cost do not stay with the permanent.
+        if (step.cost === true) clean.cost = true;
     }
     if (op === 'moveAll') {
         if (!PIXI_SANDBOX_ALL_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) || step.from === step.to) return manualStep(step);

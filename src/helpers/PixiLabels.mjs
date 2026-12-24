@@ -150,6 +150,11 @@ export const defaultPixiLabels = Object.freeze({
     libraryShort: 'Biblio',
     // A card exiled by a permanent ("until … leaves"): its tag in the zone
     // viewer, and the short name on the pile badge.
+    standing: {
+        rank: 'Rang {rank}',
+        record: '{wins} victoires, {losses} défaites, {draws} nulles',
+        recordNoDraws: '{wins} victoires, {losses} défaites',
+    },
     linkedExile: 'Exil lié',
     linkedExileShort: 'LIÉ',
     counters: 'Marqueurs',
@@ -352,7 +357,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

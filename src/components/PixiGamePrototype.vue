@@ -138,9 +138,16 @@
           />
         </div>
         <div class="pixi-player-identity">
-          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority }">
+          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority, ranked: standings[player.id] }">
             <i v-if="viewMode === 'spectator' && seatGlyph(player)" class="pixi-seat-glyph" aria-hidden="true">{{ seatGlyph(player) }}</i>
             <strong class="pixi-plate-name">{{ player.name }}</strong>
+            <span
+              v-if="standings[player.id]"
+              class="pixi-standing"
+              role="img"
+              :aria-label="standings[player.id].title"
+              :title="standings[player.id].title"
+            ><b v-if="standings[player.id].rank">{{ standings[player.id].rank }}</b>{{ standings[player.id].record }}</span>
             <span
               v-if="viewMode === 'spectator' && lastLifeChange[player.id]"
               class="pixi-life-last"
@@ -434,6 +441,13 @@
               </span>
             </strong>
             <small class="pixi-sb-sub">
+              <span
+                v-if="standings[side.id]"
+                class="pixi-standing"
+                role="img"
+                :aria-label="standings[side.id].title"
+                :title="standings[side.id].title"
+              ><b v-if="standings[side.id].rank">{{ standings[side.id].rank }}</b>{{ standings[side.id].record }}</span>
               <span v-if="side.subtitle">{{ side.subtitle }}</span>
               <template v-for="chip in zoneChips(playerById(side.id))" :key="chip.id">
                 <button
@@ -967,7 +981,10 @@
     ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}<b
       v-if="portrait && tableLayout?.grid"
       class="pixi-board-tag-life"
-    >{{ playerById(tag.id)?.life }}</b></span>
+    >{{ playerById(tag.id)?.life }}</b><span
+      v-if="portrait && tableLayout?.grid && standings[tag.id]"
+      class="pixi-standing"
+    ><b v-if="standings[tag.id].rank">{{ standings[tag.id].rank }}</b>{{ standings[tag.id].record }}</span></span>
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
@@ -1334,6 +1351,7 @@ import {
     PIXI_CARD_OUTLINE_COLORS,
     pixiCardOutlineColor,
     pixiCounterEntries,
+    pixiLinkedExileFan,
     pixiRowSlots,
     pixiToggledZoneKey,
 } from '../helpers/PixiGameLayout.mjs';
@@ -1382,6 +1400,7 @@ import {
     pixiStackShowcase,
     pixiEliminationTurns,
     pixiPlayerEliminated,
+    pixiPlayerStanding,
     pixiShortPlayerName,
     pixiTableLayers,
     pixiThreatPlayerId,
@@ -1614,6 +1633,10 @@ const seatColorVars = Object.fromEntries(Object.entries(PIXI_SEAT_COLORS).map(([
 // overlay layers; the battlefield, cards, arrows, phases, zone viewer and
 // hover preview are shared.
 const viewMode = computed(() => pixiViewMode(activeScene.value));
+// Spectators see where each player stands in the competition, during the match.
+const standings = computed(() => (viewMode.value === 'spectator'
+    ? Object.fromEntries(allPlayers.value.map(({ id }) => [id, pixiPlayerStanding(props.matchContext, id, labels.value.standing)]))
+    : {}));
 // The table host's size, kept by layoutScene: a tall host gets the portrait table.
 const tableHostSize = ref({ height: 0, width: 0 });
 // The Standard presentation keeps the player's table on a tall screen too;
@@ -1722,6 +1745,8 @@ const opponentPlayers = computed(() => {
     return allPlayers.value.filter(player => player.id !== localPlayer.value?.id);
 });
 const mobileFocusEnabled = computed(() => {
+    // A Short shows every seat in its grid, however narrow it is on screen.
+    if (portrait.value) return false;
     return compactViewport.value && allPlayers.value.length > 2;
 });
 const focusedOpponent = computed(() => {
@@ -3117,6 +3142,8 @@ function renderLiveScene() {
         return (exile?.cards ?? []).filter(card => card.linkedTo).map(card => {
             const linkedCard = {
                 ...card,
+                // The playtest lets every card act: only one it may play glows.
+                actionable: sandboxBar.value ? Boolean(card.playable) : card.actionable,
                 id: `${card.id}:linked-exile`,
             };
             const view = createLiveCardView(
@@ -3127,6 +3154,8 @@ function renderLiveScene() {
             );
             view.linkedCardId = card.id;
             view.linkedTo = card.linkedTo;
+            // A click on it is a click on the exiled card itself.
+            view.sceneCard = card;
             if (!view.linkedExileBadge) {
                 view.linkedExileBadge = createZoneBadge(view.visual, 'linkedExile', 1);
             }
@@ -3313,22 +3342,26 @@ function viewGroupCard(view) {
 }
 
 // One row of a tilted board: piles laid out flat, then projected.
-function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attacking, attackTargets }) {
+function layoutGroupsRow(groups, row, project, baseZIndex, { gap, forward, attacking, attackTargets, linkedCounts }) {
     if (!groups.length) return;
     const center = (row.y0 + row.y1) / 2;
     const bandHeight = row.cardHeight / 0.88;
+    // Room beside a permanent for the cards exiled with it.
+    const besides = groups.map(({ views: [view] }) => pixiLinkedExileFan({
+        cardHeight, cardWidth, count: linkedCounts.get(view.cardId) ?? 0, tapped: view.tapped,
+    }).beside);
     const slots = pixiRowSlots({
         band: { x0: row.x0, x1: row.x1, y0: center - bandHeight / 2, y1: center + bandHeight / 2 },
         cardHeight,
         cardWidth,
-        cards: groups.map(group => ({ sideways: group.views[0].tapped })),
+        cards: groups.map((group, index) => ({ beside: besides[index], sideways: group.views[0].tapped })),
         gap,
         maxScale: row.cardHeight / cardHeight,
         minScale: 0.16,
     });
     groups.forEach((group, index) => {
         const slot = slots[index];
-        const point = project(slot.x, slot.y);
+        const point = project(slot.x - (besides[index] * slot.scale) / 2, slot.y);
         const scale = slot.scale * point.scale;
         const unit = Math.max(2, cardWidth * scale * 0.045);
         group.views.forEach((view, depth) => {
@@ -3355,8 +3388,10 @@ function layoutBoard(entry, board, width) {
     const rows = pixiBoardRows(board);
     const project = pixiBoardProjection(board.projection);
     const viewsById = new Map(entry.permanentViews.map(view => [view.cardId, view]));
+    const linkedCounts = new Map();
+    for (const view of linkedExileViews) linkedCounts.set(view.linkedTo, (linkedCounts.get(view.linkedTo) ?? 0) + 1);
     const groups = pixiPermanentGroups(entry.permanentViews.map(viewGroupCard), {
-        excludeIds: combatCardIds(),
+        excludeIds: new Set([...combatCardIds(), ...linkedCounts.keys()]),
     })
         .filter(group => !group.cards[0].attachedTo)
         .map(group => ({ ...group, views: group.cards.map(card => viewsById.get(card.id)) }));
@@ -3373,6 +3408,7 @@ function layoutBoard(entry, board, width) {
         // Without a known target, lean toward the table's middle.
         forward: board.side === 'local' ? -1 : 1,
         gap: (board.creatureHeight < 90 ? 0.005 : 0.01) * width,
+        linkedCounts,
     };
     layoutGroupsRow(back, rows.lands, project, 20, options);
     layoutGroupsRow(creatures, rows.creatures, project, 200, options);
@@ -3583,31 +3619,25 @@ function eliminatedFilter() {
     return greyFilter;
 }
 
+// The cards exiled with a permanent stay under it, tapped, showing beside it.
 function layoutLinkedExileViews() {
-    const permanentViews = livePlayerViews.flatMap(entry => entry.permanentViews);
-    const sourceViews = new Map(permanentViews.map(view => [view.cardId, view]));
-    const linkIndexes = new Map();
+    const sources = new Map(livePlayerViews.flatMap(entry => entry.permanentViews).map(view => [view.cardId, view]));
+    const linked = new Map();
     for (const view of linkedExileViews) {
-        const source = sourceViews.get(view.linkedTo);
-        if (!source) {
-            view.visible = false;
-            continue;
-        }
-        view.visible = true;
-        const index = Number(linkIndexes.get(view.linkedTo) ?? 0) + 1;
-        linkIndexes.set(view.linkedTo, index);
-        const sourceEntry = livePlayerViews.find(entry => {
-            return entry.permanentViews.includes(source);
-        });
-        const direction = sourceEntry?.player?.local ? 1 : -1;
-        placeLiveView(
+        const source = sources.get(view.linkedTo);
+        view.visible = Boolean(source?.visible);
+        if (view.visible) linked.set(source, [...(linked.get(source) ?? []), view]);
+    }
+    for (const [source, views] of linked) {
+        const fan = pixiLinkedExileFan({ cardHeight, cardWidth, count: views.length, tapped: source.tapped });
+        views.forEach((view, index) => placeLiveView(
             view,
-            source.restX + index * 14 * source.restScale,
-            source.restY + direction * index * 6 * source.restScale,
-            source.restRotation + 0.035 * index,
-            source.restScale * 0.78,
-            Math.max(1, source.restZIndex - index - 1),
-        );
+            source.restX + fan.offsets[index] * source.restScale,
+            source.restY,
+            Math.PI / 2,
+            source.restScale * fan.scale,
+            source.restZIndex - 0.5 - index / 100,
+        ));
     }
 }
 // A red (attack) or blue (block) glow around a card at its resting pose.
@@ -5522,6 +5552,12 @@ button {
     animation: pixi-pulse 1.6s ease-in-out infinite;
 }
 
+/* In a competition the rank and record take the place of the tags (the plate's
+   glow says whose turn it is), and a long name gives way before the hand. */
+.pixi-plate.ranked { max-width: 16cqw; }
+.pixi-plate.ranked .pixi-tag { display: none; }
+.pixi-plate.ranked .pixi-plate-name { flex: 0 1 auto; min-width: 0; }
+
 .pixi-tag {
     padding: .1cqh .6cqh;
     border-radius: .6cqh;
@@ -5533,6 +5569,24 @@ button {
 
 .pixi-tag-turn { background: var(--gold); color: #241a06; }
 .pixi-tag-priority { background: var(--prio); color: #06223f; }
+
+.pixi-standing {
+    display: inline-flex;
+    flex: none;
+    align-items: baseline;
+    gap: .7cqh;
+    padding: .1cqh .9cqh;
+    border: 1px solid var(--gold-soft);
+    border-radius: .6cqh;
+    background: rgb(0 0 0 / 45%);
+    color: var(--ink);
+    font-size: max(12px, 1.7cqh);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pixi-standing b { color: var(--gold); font-weight: 900; }
 
 .pixi-match-pips {
     display: inline-flex;
@@ -8067,7 +8121,6 @@ button {
 .pixi-portrait .pixi-turn-track,
 .pixi-portrait .pixi-counter-inspector,
 .pixi-portrait .pixi-lower-third,
-.pixi-portrait .pixi-sb-sub,
 .pixi-portrait .pixi-sb-portrait,
 .pixi-portrait .pixi-sb-lifebar,
 .pixi-portrait .pixi-sb-score,
@@ -8082,6 +8135,12 @@ button {
 /* One scorebug row: the opponent on the left, us on the right, lives at 56 px. */
 .pixi-portrait .pixi-scoreboard { filter: drop-shadow(0 .6cqh 1.2cqh rgb(0 0 0 / 60%)); }
 .pixi-portrait .pixi-sb-side { gap: 1.2cqw; padding: 0 1.6cqw; }
+/* Only the rank and record stay under a Short's name, beside the life total. */
+.pixi-portrait .pixi-sb-sub > :not(.pixi-standing) { display: none; }
+.pixi-portrait .pixi-sb-sub { position: absolute; bottom: .9cqh; }
+.pixi-portrait .pixi-sb-a .pixi-sb-sub { left: 1.6cqw; }
+.pixi-portrait .pixi-sb-b .pixi-sb-sub { right: 1.6cqw; }
+.pixi-portrait .pixi-standing { font-size: 1.45cqh; }
 .pixi-portrait .pixi-sb-b {
     grid-column: 1;
     flex-direction: row;
@@ -8105,6 +8164,7 @@ button {
 .pixi-portrait .pixi-sb-a { flex-direction: column; justify-content: center; gap: .2cqh; }
 .pixi-portrait .pixi-sb-b { align-items: flex-start; }
 .pixi-portrait .pixi-sb-a { align-items: flex-end; }
+.pixi-portrait .pixi-sb-side { position: relative; }
 .pixi-portrait .pixi-sb-who { flex: none; max-width: 100%; }
 .pixi-portrait .pixi-sb-name { max-width: 100%; gap: .5cqh; font-size: 1.35cqh; }
 .pixi-portrait .pixi-sb-name .pixi-match-pips { flex: none; gap: .3cqh; }
