@@ -69,6 +69,19 @@ export const PIXI_ZONE_LIST_ZONES: readonly PixiZoneListZone[];
 /** The zone-list settings from the visual preferences. */
 export function pixiZoneListSettings(preferences: Partial<PixiVisualPreferenceValues> | null): PixiZoneListSettings;
 /** Whether a player's zone unrolls as a list: a sideboard for its owner only. */
+/** A player's marker (dungeon, initiative, monarch, city's blessing, the Ring), drawn as a card beside their permanents. */
+export interface PixiPlayerMarker {
+    id: string;
+    imageUrl: string;
+    kind: 'other';
+    /** The text on the card, and the current room's outline (x0, y0, x1, y1 in fractions of the card). */
+    marker: { area: readonly [number, number, number, number] | null; note: string };
+    name: string;
+    typeLine: string;
+}
+export const PIXI_MARKER_MODIFIERS: readonly string[];
+export const PIXI_DUNGEONS: Readonly<Record<string, { name: string; imageUrl: string; rooms: Record<string, readonly [number, number, number, number]> }>>;
+export function pixiPlayerMarkers(ruleModifiers: unknown, playerId: string): PixiPlayerMarker[];
 export function pixiZoneListed(settings: PixiZoneListSettings, player: { local?: boolean } | null, zoneId: string): boolean;
 /** A zone's known cards newest first, copies grouped; `hidden` counts what the viewer may not see. */
 export function pixiZoneListEntries(zone: { cards?: Record<string, unknown>[]; count?: number } | null): { entries: PixiZoneListEntry[]; total: number; hidden: number };

@@ -32,6 +32,7 @@ export * from './helpers/PixiBroadcastLabels.mjs';
 export * from './helpers/PixiImageUrl.mjs';
 export * from './helpers/PixiLabels.mjs';
 export * from './helpers/PixiLabelsEn.mjs';
+export * from './helpers/PixiPlayerMarkers.mjs';
 export * from './helpers/PixiPriorityStops.mjs';
 export * from './helpers/PixiTableLayout.mjs';
 export * from './helpers/PixiTableModes.mjs';
