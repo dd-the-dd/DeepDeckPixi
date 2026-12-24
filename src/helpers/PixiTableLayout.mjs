@@ -316,20 +316,20 @@ export const PIXI_PORTRAIT_FRAME = Object.freeze({ height: 1920, width: 1080 });
  * Horizontal bands of the portrait table, in frame pixels from the top:
  * one scorebug row, the opponent's board, the focus band (stack or featured
  * card), our board, the broadcast lower third (BroadcastLayer's portrait
- * `bottom: 420px`), then the bottom of the frame left empty for the Shorts
- * interface. No overlay sits on a board.
+ * `bottom: 280px`), then the strip where a Shorts player writes the title.
+ * No overlay sits on a board.
  */
 export const PIXI_PORTRAIT_BANDS = Object.freeze({
     scorebug: Object.freeze({ y0: 0, y1: 150 }),
-    opponent: Object.freeze({ y0: 150, y1: 640 }),
-    focus: Object.freeze({ y0: 640, y1: 950 }),
-    local: Object.freeze({ y0: 950, y1: 1270 }),
-    lowerThird: Object.freeze({ y0: 1270, y1: 1520 }),
-    shortsUi: Object.freeze({ y0: 1520, y1: 1920 }),
+    opponent: Object.freeze({ y0: 150, y1: 710 }),
+    focus: Object.freeze({ y0: 710, y1: 1010 }),
+    local: Object.freeze({ y0: 1010, y1: 1480 }),
+    lowerThird: Object.freeze({ y0: 1480, y1: 1650 }),
+    shortsUi: Object.freeze({ y0: 1650, y1: 1920 }),
 });
 
-/** Frame margins: text never enters the right 180 px (Shorts buttons). */
-export const PIXI_PORTRAIT_MARGINS = Object.freeze({ left: 48, right: 180 });
+/** Frame margins, the same on both sides: the table is centred in the frame. */
+export const PIXI_PORTRAIT_MARGINS = Object.freeze({ left: 40, right: 40 });
 
 /**
  * Whether the table uses the portrait layout: a host asking for the 9:16
@@ -394,9 +394,9 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         y0: bands.focus.y0,
         y1: bands.focus.y1,
     };
-    // The lower third has its own band under our board, its bottom 420 px
-    // above the frame's bottom edge (over the Shorts interface).
-    const lowerThird = { bottom: height - 420 * sy, x0: left, x1: right, y0: bands.lowerThird.y0 };
+    // The lower third has its own band under our board, its bottom 280 px
+    // above the frame's bottom edge (over a Shorts player's title).
+    const lowerThird = { bottom: height - 280 * sy, x0: left, x1: right, y0: bands.lowerThird.y0 };
     const middleY = (bands.focus.y0 + bands.focus.y1) / 2;
     const common = {
         bands,
@@ -410,24 +410,24 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
     };
     if (playerCount <= 2) {
         const opponentBoard = flat({
-            creatureHeight: 230 * s,
+            creatureHeight: 250 * s,
             creatureMinHeight: 200 * s,
             gap: 16 * s,
-            landHeight: 130 * s,
+            landHeight: 150 * s,
             side: 'opponent',
             x0: left,
             x1: right,
             // Creatures meet the focus band; the name tag goes above the lands,
             // under the stage's lead line.
-            y0: bands.opponent.y1 - 10 * sy - (230 + 16 + 130) * s,
+            y0: bands.opponent.y1 - 10 * sy - (250 + 16 + 150) * s,
         });
         // Our name tag sits inside the board's lower-left corner (CSS), so
         // the lower-third band under the lands stays free.
         const localBoard = flat({
-            creatureHeight: 210 * s,
+            creatureHeight: 270 * s,
             creatureMinHeight: 200 * s,
-            gap: 10 * s,
-            landHeight: 80 * s,
+            gap: 12 * s,
+            landHeight: 170 * s,
             side: 'local',
             x0: left,
             x1: right,
@@ -436,7 +436,7 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         const scoreTop = 18 * sy;
         const scoreHeight = 112 * sy;
         // Wide sides for the names; the middle keeps turn, phase and the win bar.
-        const sideWidth = 330 * sx;
+        const sideWidth = 390 * sx;
         const midWidth = right - left - 2 * sideWidth;
         // Portraits are not drawn: the anchors are the life totals, opponent
         // left and ours right, for arrows and life changes.
@@ -472,16 +472,16 @@ export function pixiPortraitLayout({ width, height, players = [] }) {
         tl: { x0: left, x1: midX - gutter / 2, y0: top, y1: midY - gutter / 2 },
         tr: { x0: midX + gutter / 2, x1: right, y0: top, y1: midY - gutter / 2 },
     };
-    const creatureHeight = 170 * s;
-    const landHeight = 100 * s;
+    const creatureHeight = 225 * s;
+    const landHeight = 125 * s;
     const gap = 10 * s;
     const depth = creatureHeight + gap + landHeight;
     const seats = slots.map((slot, index) => {
         const cell = cells[slot];
         const upper = slot.startsWith('t');
-        // Boards against the outer edges (room for the name tag): the middle
-        // stays clear for the focus card.
-        const y0 = upper ? cell.y0 + 40 * sy : cell.y1 - 16 * sy - depth;
+        // Boards toward the outer edges (room for the lead line and the name
+        // tag): the middle stays clear for the focus card.
+        const y0 = upper ? cell.y0 + 134 * sy : cell.y1 - 16 * sy - depth;
         const board = flat({
             creatureHeight,
             creatureMinHeight: creatureHeight * 0.8,

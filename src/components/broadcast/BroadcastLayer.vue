@@ -276,11 +276,11 @@ const coldOpenCards = computed(() => {
 }
 .bc-layer__lower { min-width: 0; }
 .bc-layer__casters { flex: none; }
-/* 9:16: clear of the Shorts UI (top 140, bottom 360 to 400, right 180 of 1080 x 1920). */
-.is-portrait .bc-layer__top { top: calc(160 * var(--bc-1)); left: calc(48 * var(--bc-1)); right: calc(180 * var(--bc-1)); }
+/* 9:16: the table's own side margins (40 of 1080), under its scorebug row. */
+.is-portrait .bc-layer__top { top: calc(160 * var(--bc-1)); left: calc(40 * var(--bc-1)); right: calc(40 * var(--bc-1)); }
 /* Portrait: the lower third and casters sit in the table's lower-third
-   band (1270-1520 of 1920): under our board, above the Shorts interface. */
-.is-portrait .bc-layer__bottom { flex-direction: column; align-items: stretch; gap: calc(12 * var(--bc-1)); right: calc(180 * var(--bc-1)); bottom: calc(420 * var(--bc-1)); left: calc(48 * var(--bc-1)); }
+   band (1480-1650 of 1920): under our board, above a Shorts player's title. */
+.is-portrait .bc-layer__bottom { flex-direction: column; align-items: stretch; gap: calc(12 * var(--bc-1)); right: calc(40 * var(--bc-1)); bottom: calc(280 * var(--bc-1)); left: calc(40 * var(--bc-1)); }
 
 .bc-shot-enter-active { transition: opacity var(--bc-dur-base) var(--bc-ease-out); }
 .bc-shot-leave-active { transition: opacity 200ms var(--bc-ease-in); }

@@ -126,8 +126,8 @@
 .dd-bc-art { background: var(--bc-surface-2) center 22% / 165% auto no-repeat; }
 
 /* Full-screen shots: cold open, introductions, outro. Content stays inside
-   the title-safe area; 9:16 keeps clear of the Shorts UI (top 140 px,
-   bottom 360 px, right 180 px of a 1080 x 1920 frame). */
+   the title-safe area; 9:16 stays centred between equal sides, clear of
+   a Shorts player's title (bottom 280 px of a 1080 x 1920 frame). */
 .dd-bc-shot {
     position: absolute;
     inset: 0;
@@ -144,7 +144,7 @@
     overflow: hidden;
 }
 .dd-bc-shot.is-portrait {
-    padding: calc(140 * var(--bc-1)) calc(180 * var(--bc-1)) calc(360 * var(--bc-1)) calc(48 * var(--bc-1));
+    padding: calc(140 * var(--bc-1)) calc(48 * var(--bc-1)) calc(280 * var(--bc-1));
 }
 
 .dd-bc-headline {

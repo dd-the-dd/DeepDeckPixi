@@ -124,7 +124,7 @@ const shownCards = computed(() => props.cards.filter(card => card?.name).slice(0
 .is-portrait .bc-cold__cards.is-duel .bc-cold__card.is-target { width: calc(170 * var(--bc-px)); }
 .is-portrait .bc-cold__arrow { width: calc(44 * var(--bc-px)); }
 .is-portrait .bc-cold__headline { max-width: 12em; }
-.is-portrait .bc-cold__chips { top: calc(160 * var(--bc-1)); left: calc(48 * var(--bc-1)); flex-wrap: wrap; max-width: calc(850 * var(--bc-1)); }
+.is-portrait .bc-cold__chips { top: calc(160 * var(--bc-1)); left: calc(48 * var(--bc-1)); flex-wrap: wrap; max-width: calc(984 * var(--bc-1)); }
 
 @keyframes bc-push { from { transform: scale(1); } to { transform: scale(1.2); } }
 @keyframes bc-shake {
