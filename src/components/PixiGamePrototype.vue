@@ -2281,6 +2281,31 @@ function createCounterBadges(container, counters, width, height) {
     });
     return badges;
 }
+// Where a player's marker stands: the current room outlined on its dungeon, and
+// its name (or the Ring's level) at the bottom of the card.
+function createMarkerBadge(container, { area, note }, width, height) {
+    if (area) {
+        const [x0, y0, x1, y1] = area;
+        const outline = new Graphics();
+        const box = [(x0 - 0.5) * width, (y0 - 0.5) * height, (x1 - x0) * width, (y1 - y0) * height];
+        outline.lineStyle(8, 0xffd54a, 0.35);
+        outline.drawRoundedRect(...box, 3);
+        outline.beginFill(0xffd54a, 0.22);
+        outline.lineStyle(3, 0xffd54a, 1);
+        outline.drawRoundedRect(...box, 3);
+        outline.endFill();
+        outline.eventMode = 'none';
+        outline.label = 'marker-area';
+        container.addChild(outline);
+    }
+    if (!note) return null;
+    const badge = badgeBox(container, note, { color: 0x101828, fill: 0xffd54a, stroke: 0x7a5a00 });
+    badge.position.set(0, height / 2 - 4);
+    badge.label = 'marker-note';
+    badge.widestScale = (width * 1.15) / badge.width;
+    container.addChild(badge);
+    return badge;
+}
 function createSelectionOrderBadge(container, value, width, height) {
     const badge = new Container();
     const shadow = new Graphics();
@@ -2465,6 +2490,7 @@ function applyBadgeScale(view, scale) {
     for (const badge of [view.statsBadge, view.groupBadge]) {
         badge?.scale.set(factor);
     }
+    view.markerBadge?.scale.set(Math.min(factor, view.markerBadge.widestScale));
     (view.counterBadges ?? []).forEach((badge, index) => {
         badge.scale.set(factor);
         badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + (view.groupBadge?.visible ? 34 : 13) * factor + index * 22 * factor);
@@ -2791,6 +2817,7 @@ function createCardView(model, options = {}) {
     if (!showsBack || model.sceneZone === 'battlefield') {
         view.counterBadges = createCounterBadges(visual, model.counters, width, height);
     }
+    if (model.marker) view.markerBadge = createMarkerBadge(visual, model.marker, width, height);
     if (Number(model.selectionOrder) > 0) {
         createSelectionOrderBadge(visual, model.selectionOrder, width, height);
     }
@@ -2922,6 +2949,7 @@ function sceneCardModel(card, sceneZone = '') {
             '',
         keywords: card.keywords ?? raw.keywords ?? null,
         knownToViewer: Boolean(card.knownToViewer ?? raw.knownToViewer),
+        marker: card.marker ?? null,
         name: card.name ?? raw.name ?? 'Unknown card',
         rules: raw.oracleText ?? '',
         sceneZone: card.sourceZone || raw.sourceZone || sceneZone,
@@ -2983,6 +3011,7 @@ function liveViewFingerprint(card, zone, options = {}) {
         model.imageUrl,
         model.keywords,
         model.knownToViewer,
+        model.marker,
         model.name,
         model.rules,
         model.selectionOrder,
@@ -3077,7 +3106,9 @@ function renderLiveScene() {
     const indexedViews = indexLiveSceneViews();
     resetLiveSceneIndexes();
     for (const player of displayPlayers.value) {
-        const permanentViews = (player.battlefield ?? []).map(card => {
+        // The dungeon, the initiative, the city's blessing sit after the permanents.
+        const markers = player.markers ?? player.raw?.markers ?? [];
+        const permanentViews = [...(player.battlefield ?? []), ...markers].map(card => {
             const view = createLiveCardView(card, player, 'battlefield', indexedViews);
             cardLayer.addChild(view);
             return view;

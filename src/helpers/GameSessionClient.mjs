@@ -1,6 +1,7 @@
 import { castCostChange, offeredCastCost } from './castCost.mjs';
 import { defaultEngineBaseUrl } from './EngineBaseUrl.mjs';
 import { pixiCardKeywords } from './broadcast/keywords.mjs';
+import { pixiPlayerMarkers } from './PixiPlayerMarkers.mjs';
 
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
 
@@ -1565,6 +1566,7 @@ export function projectGameSessionView(view, options = {}) {
             hasLost: Boolean(player.hasLost),
             key: player.id,
             life: Number(player.life ?? 0),
+            markers: pixiPlayerMarkers(state.ruleModifiers, player.id),
             matchWins: match?.winsByPlayerKey[player.id] ?? 0,
             commanderDamage: (player.commanderDamage ?? []).map(damage => ({
                 amount: Number(damage.amount ?? 0),

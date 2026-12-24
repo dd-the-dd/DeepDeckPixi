@@ -175,6 +175,15 @@ projection of a game session keeps the engine's `controller` as
 `controllerKey`), matched to a seat's `id` (`pixiStackController`). An object
 without one shows no mark.
 
+## Player markers
+
+A player's dungeon, the initiative, the monarch, the city's blessing and the Ring
+show as cards after their permanents. A dungeon outlines the room the player is
+in and names it. `projectGameSessionView` reads them from the engine's
+`ruleModifiers` into `player.markers`; the table takes a scene player's `markers`,
+else those of its `raw` player. A host that trims its frames keeps the modifiers
+listed in `PIXI_MARKER_MODIFIERS`.
+
 ## Summoning sickness
 
 A creature with summoning sickness wears a small "Zz" disc in its top-right

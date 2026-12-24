@@ -7,7 +7,7 @@
 // ?sandbox=1 shows the sandbox table: a one-player playtest of a sample deck,
 // no engine and no rules (PixiSandboxTable).
 import { createApp, h, shallowRef } from 'vue';
-import { PixiBroadcastStage, PixiGame, PixiSandboxTable, pixiDemoScene } from '../src/index.mjs';
+import { PixiBroadcastStage, PixiGame, PixiSandboxTable, pixiDemoScene, pixiPlayerMarkers } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
 import { demoMatchContext, demoMultiplayerContext } from './matchContext.mjs';
 
@@ -19,6 +19,17 @@ const initial = pixiDemoScene({ players, viewMode });
 for (const id of (query.get('out') ?? '').split(',').filter(Boolean)) {
     const player = initial.players.find(candidate => candidate.id === id);
     if (player) Object.assign(player, { eliminatedTurn: 4, hasLost: true, life: 0 });
+}
+// ?markers=1: the first two players keep a dungeon and other player markers.
+if (query.get('markers') === '1') {
+    const [one, two] = initial.players.map(player => player.id);
+    const modifiers = [
+        { dungeonId: 'builtin-dungeon:undercity', kind: 'dungeonPosition', playerId: one, room: 'Arena' },
+        { kind: 'initiative', playerId: one },
+        { dungeonId: 'builtin-dungeon:undercity', kind: 'dungeonPosition', playerId: two, room: 'Throne of the Dead Three' },
+        { kind: 'cityBlessing', playerId: two },
+    ];
+    for (const player of initial.players) player.markers = pixiPlayerMarkers(modifiers, player.id);
 }
 // ?sandbox=1: the table plays a sample deck by itself (PixiSandboxTable).
 const sandbox = query.get('sandbox') === '1';
