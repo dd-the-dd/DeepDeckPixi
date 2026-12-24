@@ -20,6 +20,7 @@ export { broadcastImageUrls, preloadBroadcastImages } from './components/broadca
 export { default as BroadcastCardImage } from './components/broadcast/BroadcastCardImage.vue';
 export { default as PixiMatchSound } from './components/PixiMatchSound.vue';
 export * from './helpers/attackAll.mjs';
+export * from './helpers/PixiActivity.mjs';
 export * from './helpers/audio/index.mjs';
 export * from './helpers/broadcast/index.mjs';
 export * from './helpers/broadcast/keywords.mjs';

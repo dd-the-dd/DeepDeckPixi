@@ -4,10 +4,12 @@
 // &format=9:16 lays the spectator table out for a Short; &stage=short mounts
 // it in the broadcast stage with the Short preset (a letterboxed 9:16 frame
 // whatever the window's shape).
+// ?activity=thinking, computing, missing (an Engine without the field) or mine
+// (the viewer's own turn) says who the table waits for; &elapsed=<ms>, &labels=en.
 // ?sandbox=1 shows the sandbox table: a one-player playtest of a sample deck,
 // no engine and no rules (PixiSandboxTable).
 import { createApp, h, shallowRef } from 'vue';
-import { PixiBroadcastStage, PixiGame, PixiSandboxTable, pixiDemoScene, pixiPlayerMarkers } from '../src/index.mjs';
+import { PixiBroadcastStage, PixiGame, PixiSandboxTable, pixiActivity, pixiDemoScene, pixiLabelsEn, pixiPlayerMarkers } from '../src/index.mjs';
 import { pixiDemoImageUrl } from '../src/helpers/PixiDemoScene.mjs';
 import { demoMatchContext, demoMultiplayerContext } from './matchContext.mjs';
 
@@ -158,7 +160,19 @@ const matchContext = viewMode === 'spectator' && query.get('context') !== 'off'
     ? (players > 2 ? demoMultiplayerContext() : demoMatchContext())
     : null;
 
+// The Engine's `activity`, read once: `mine` has a pending decision of the viewer.
+const activityName = query.get('activity');
+const activityPlayer = initial.players.find(player => player.local === (activityName === 'mine'))?.id;
+const elapsedMs = Number(query.get('elapsed')) || 0;
+const activity = activityName && pixiActivity({
+    computing: { elapsedMs, phase: 'computing', startedAtUnixMs: 1 },
+    mine: { elapsedMs, phase: 'awaitingDecision', playerId: activityPlayer, startedAtUnixMs: 1 },
+    thinking: { elapsedMs, phase: 'awaitingDecision', playerId: activityPlayer, startedAtUnixMs: 1 },
+}[activityName], Date.now() - elapsedMs);
+
 const tableProps = () => ({
+    activity,
+    ...(query.get('labels') === 'en' ? { labels: pixiLabelsEn } : {}),
     autoPassStops: false,
     matchContext,
     brandName: 'DeepDeck',

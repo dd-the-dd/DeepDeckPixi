@@ -8,7 +8,7 @@ vi.mock('./broadcastImages.mjs', async original => ({ ...(await original()), pre
 import { duelContext, scriptedDuel } from '../../helpers/broadcast/__fixtures__/scenes.mjs';
 import { pixiBroadcastSafeArea, pixiCameraClip, pixiCameraShot } from '../../helpers/broadcast/camera.mjs';
 
-const PixiGameStub = { name: 'PixiGame', props: ['scene', 'matchContext', 'labels', 'format'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
+const PixiGameStub = { name: 'PixiGame', props: ['activity', 'scene', 'matchContext', 'labels', 'format'], template: '<div class="table-stub" :data-turn="scene && scene.turn"></div>' };
 const BroadcastLayerStub = { name: 'BroadcastLayer', props: ['cues', 'matchContext', 'settings', 'players', 'labels', 'analysis', 'decklistPlayerId'], template: '<div class="layer-stub"></div>' };
 
 function scenes() {
@@ -233,6 +233,27 @@ describe('PixiBroadcastStage', () => {
         await nextTick();
         const shown = wrapper.findComponent(PixiGameStub).props('scene');
         expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
+    });
+
+    test('live: who the game waits for shows once the stage has no frame left to play', async () => {
+        const all = scenes();
+        const activity = { elapsedMs: 5000, phase: 'computing', startedAtUnixMs: 1 };
+        const plain = mountStage({ activity, scene: all[0], settings: 'spectator' });
+        expect(plain.findComponent(PixiGameStub).props('activity')).toEqual(activity);
+
+        const wrapper = mountStage({ activity, bufferFrames: 3, matchContext: duelContext, scene: all[0], settings: 'broadcast' });
+        for (let index = 1; index < 8; index += 1) await wrapper.setProps({ scene: all[index] });
+        const table = wrapper.findComponent(PixiGameStub);
+        expect(table.props('activity')).toBeNull();
+        await vi.advanceTimersByTimeAsync(60000);
+        await nextTick();
+        expect(table.props('activity')).toEqual(activity);
+        await wrapper.setProps({ scene: all[8] });
+        expect(table.props('activity')).toBeNull();
+
+        // A replay waits for no one.
+        const replay = mountStage({ activity, frameIndex: 0, scenes: all, settings: 'spectator' });
+        expect(replay.findComponent(PixiGameStub).props('activity')).toBeNull();
     });
 
     describe('live, a series of games', () => {

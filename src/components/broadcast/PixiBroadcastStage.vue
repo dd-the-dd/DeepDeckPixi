@@ -10,6 +10,7 @@
         <PixiGame
           ref="game"
           v-bind="$attrs"
+          :activity="shownActivity"
           :scene="tableScene"
           :match-context="matchContext"
           :labels="labels"
@@ -94,6 +95,8 @@ const props = defineProps({
     scene: { type: Object, default: null },
     /** Live: false pauses the stage's own clock. */
     playing: { type: Boolean, default: true },
+    /** Live: who the game waits for (PixiActivity); shown once the stage has no frame left to play. */
+    activity: { type: Object, default: null },
     matchContext: { type: Object, default: null },
     /** A preset name, a settings object or `{ preset, ...overrides }`. */
     settings: { type: [String, Object], default: 'spectator' },
@@ -309,6 +312,15 @@ const tableScene = computed(() => {
     const share = a && bar?.byPlayer ? bar.byPlayer[a.id] : undefined;
     if (!Number.isFinite(share)) return { ...scene, evaluation: null, evaluationSource: null };
     return { ...scene, evaluation: share, evaluationSource: bar.final ? 'result' : 'estimate' };
+});
+
+/** While delayed frames still play, the table is not waiting for anyone. */
+const shownActivity = computed(() => {
+    if (!props.activity || replay.value || openingOnScreen.value) return null;
+    // Read first: they tell when the director's last ready frame moves.
+    const frames = liveScenes.value.length;
+    if (directed.value && frames && liveFrame.value < (director.value?.readyFrame() ?? 0)) return null;
+    return props.activity;
 });
 
 const overlayPlayers = computed(() => {
