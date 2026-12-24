@@ -6,6 +6,13 @@ import { defaultBroadcastLabels } from './PixiBroadcastLabels.mjs';
  * defaults, which are the strings the renderer has always shown.
  */
 export const defaultPixiLabels = Object.freeze({
+    // Who a live table waits for (helpers/PixiActivity.mjs).
+    activity: Object.freeze({
+        computing: 'Le moteur calcule',
+        seconds: '{seconds} s',
+        thinking: '{name} réfléchit',
+        waiting: 'En attente…',
+    }),
     advance: 'Continuer',
     attackAll: 'Attaquer avec tout',
     autoPass: 'Auto-pass',
@@ -357,7 +364,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

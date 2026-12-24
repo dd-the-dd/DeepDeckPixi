@@ -5,6 +5,12 @@
  * a few keys); the defaults stay French.
  */
 export const pixiLabelsEn = Object.freeze({
+    activity: {
+        computing: 'Engine is computing',
+        seconds: '{seconds} s',
+        thinking: '{name} is thinking',
+        waiting: 'Waiting…',
+    },
     advance: 'Continue',
     attackAll: 'Attack with everything',
     autoPass: 'Auto-pass',

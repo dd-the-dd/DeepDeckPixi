@@ -510,6 +510,14 @@
       :style="label.style"
     >{{ label.text }}</span>
 
+    <PixiActivity
+      v-if="activity"
+      :activity="activity"
+      :labels="labels"
+      :scene="scene"
+      :view-mode="viewMode"
+    />
+
     <div v-if="promptVisible && layers.prompt" class="pixi-game-hint pixi-prompt" role="status">
       <template v-if="promptPhaseName">
         <span class="pixi-prompt-phase">{{ promptPhaseName }}</span> ·
@@ -1410,6 +1418,7 @@ import {
 } from '../helpers/PixiTableModes.mjs';
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
+import PixiActivity from './PixiActivity.vue';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
@@ -1445,6 +1454,13 @@ import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDra
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
+    // Live tables: who the game waits for, a player or the Engine (see
+    // helpers/PixiActivity.mjs). Null: nothing to say (a replay, a table still
+    // catching up with the game).
+    activity: {
+        default: null,
+        type: Object,
+    },
     // Arena-like stops: pass priority automatically outside your own main
     // phases while the stack is empty. The settings menu switches it off.
     autoPassStops: {

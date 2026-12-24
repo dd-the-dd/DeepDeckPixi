@@ -17,6 +17,8 @@ export const PixiGame: DefineComponent<{
     cardBackUrl?: string;
     /** Base URL of the mana symbol SVGs (`${base}R.svg`); defaults to Scryfall's. */
     manaSymbolBaseUrl?: string;
+    /** Live tables: who the game waits for ({@link pixiActivity}); null: nothing to say. */
+    activity?: PixiActivity | null;
     /** A directed broadcast: hides the interactive HUD, keeps the bottom overlay band free. */
     directed?: boolean;
     /** Broadcast camera on the board only: zoom and origin in canvas pixels. */
@@ -35,6 +37,22 @@ export const PixiGame: DefineComponent<{
      */
     visualPreferences?: Partial<PixiVisualPreferenceValues> | null;
 }>;
+
+/** The Engine's `activity`, beside its spectator frames; `waiting` when the Engine does not say. */
+export interface PixiActivity {
+    phase: 'computing' | 'awaitingDecision' | 'finished' | 'waiting';
+    /** The player who has a decision to answer (`awaitingDecision`). */
+    playerId?: string;
+    /** The same for as long as the phase lasts. */
+    startedAtUnixMs?: number;
+    /** Measured by the Engine when it answered. */
+    elapsedMs?: number;
+}
+export const PIXI_ACTIVITY_DELAY_MS: number;
+/** The `activity` prop from the Engine's field, or a neutral wait since `lastFrameAt` (`Date.now()`) without it. */
+export function pixiActivity(activity: unknown, lastFrameAt: number, now?: number): PixiActivity | null;
+export function pixiActivityKey(activity: PixiActivity | null): string;
+export function pixiActivityNotice(activity: PixiActivity | null, scene: Record<string, unknown> | null, viewMode: string): { kind: 'thinking' | 'computing' | 'waiting'; name: string; playerId: string | null } | null;
 
 /** A visual preference, declared once; the settings menu draws its control. */
 export interface PixiVisualPreference {
@@ -93,6 +111,8 @@ export interface PixiLabels {
      * French elision {de:name}.
      */
     broadcast: Record<string, string>;
+    /** Who a live table waits for; `{name}` in `thinking`, `{seconds}` in `seconds`. */
+    activity: { computing: string; seconds: string; thinking: string; waiting: string };
     advance: string;
     attackAll: string;
     clearAttackers: string;
@@ -201,7 +221,8 @@ export interface PixiStoryEntry {
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';
 
-export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'phases' | 'phaseSteps' | 'broadcast' | 'stackKinds' | 'table'>> & {
+export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'activity' | 'phases' | 'phaseSteps' | 'broadcast' | 'stackKinds' | 'table'>> & {
+    activity?: Partial<PixiLabels['activity']>;
     broadcast?: Record<string, string>;
     phases?: Partial<PixiLabels['phases']>;
     phaseSteps?: Partial<PixiLabels['phaseSteps']>;

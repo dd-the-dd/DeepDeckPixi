@@ -232,6 +232,24 @@ host's defaults; the viewer's choice wins.
   one step (an opponent's discard and a mill), which card came from where is a
   guess, marked `ambiguous`. `prefers-reduced-motion` turns the flights off.
 
+## Who the table waits for
+
+A live table takes an `activity` prop: the Engine's `activity`, sent beside the
+frames of `GET /game/sessions/<id>/spectator`. Once a wait passes one second,
+the table says "Robo is thinking" or "Engine is computing" with the seconds.
+
+```js
+h(PixiGame, { activity: pixiActivity(packet.activity, lastFrameAt), scene });
+```
+
+- An Engine without the field gives a neutral "Waiting…", counted from
+  `lastFrameAt` (`Date.now()` when the newest frame arrived).
+- Pass it only when the table shows the newest frame, null otherwise: a replay
+  or a table still playing buffered frames waits for no one.
+  `PixiBroadcastStage` takes the same prop and holds it back while its own
+  delayed frames play.
+- The viewer's own turn shows nothing. The texts are the `activity` labels.
+
 ## Sound
 
 The table plays original procedural music and effects (WebAudio, no samples, no network) when it gets a `sound` prop; without it, it stays silent. `PixiBroadcastStage` takes the same prop and adds its director's tension and stingers.
