@@ -235,6 +235,22 @@ describe('PixiBroadcastStage', () => {
         expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
     });
 
+    test('live broadcast: card images that arrive late also reach the buffered frames', async () => {
+        const card = (id, name, imageUrl = '') => ({ id, imageUrl, name, typeLine: 'Land' });
+        const table = (turn, imageUrl) => ({
+            players: [{ battlefield: [card('a1', 'Forest', imageUrl)], hand: [card('a2', 'Swamp')], id: 'a', life: 20, name: 'A' }, { battlefield: [], id: 'b', life: 20, name: 'B' }],
+            stack: [], turn,
+        });
+        const wrapper = mountStage({ bufferFrames: 3, scene: table(1), settings: 'broadcast' });
+        const shown = () => wrapper.findComponent(PixiGameStub).props('scene');
+        expect(shown().players[0].battlefield[0].imageUrl).toBe('');
+        await wrapper.setProps({ scene: table(2, '/forest.jpg') });
+        // Still the first, delayed frame, now with the image; an unknown one stays empty.
+        expect(shown().turn).toBe(1);
+        expect(shown().players[0].battlefield[0].imageUrl).toBe('/forest.jpg');
+        expect(shown().players[0].hand[0].imageUrl).toBe('');
+    });
+
     test('live: who the game waits for shows once the stage has no frame left to play', async () => {
         const all = scenes();
         const activity = { elapsedMs: 5000, phase: 'computing', startedAtUnixMs: 1 };

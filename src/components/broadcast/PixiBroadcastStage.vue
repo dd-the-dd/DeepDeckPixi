@@ -78,6 +78,7 @@ import { broadcastAudioCue } from '../../helpers/audio/matchCues.mjs';
 import PixiGame from '../PixiGamePrototype.vue';
 import BroadcastLayer from './BroadcastLayer.vue';
 import { preloadBroadcastImages } from './broadcastImages.mjs';
+import { createArtworkMemory } from '../../helpers/broadcast/lateArtwork.mjs';
 import { createBroadcastDirector } from '../../helpers/broadcast/director.mjs';
 import { resolveBroadcastSettings } from '../../helpers/broadcast/presets.mjs';
 import { pixiSeatColors, pixiSpectatorSeats } from '../../helpers/PixiTableModes.mjs';
@@ -156,6 +157,8 @@ const directed = computed(() => {
 const director = shallowRef(null);
 const liveScenes = shallowRef([]);
 const liveFrame = ref(0);
+/** Live: card images learnt from every scene received, for the buffered frames made before them. */
+const artwork = createArtworkMemory();
 /** Live: the next game's scenes, received while this one still plays. */
 let nextScenes = [];
 /** Live: when the last frame of a finished game came on screen. */
@@ -245,6 +248,7 @@ watch(() => props.scenes, () => {
 watch(() => props.scene, value => {
     const scene = toRaw(value);
     if (replay.value || !scene || scene === (nextScenes.at(-1) ?? liveScenes.value.at(-1))) return;
+    artwork.learn(scene);
     if (nextScenes.length) {
         // A game later still (a jump to live) replaces the one that was waiting.
         nextScenes = sameGame(nextScenes.at(-1), scene) ? [...nextScenes, scene] : [scene];
@@ -274,7 +278,8 @@ const displayScene = computed(() => {
     // Replay: the host's own rich scene when it passes one (the `scenes` it
     // gives the director may be lighter); otherwise the frame itself.
     if (replay.value) return props.scene ?? props.scenes?.[displayFrame.value] ?? null;
-    return liveScenes.value[displayFrame.value] ?? props.scene ?? null;
+    // Read after `liveScenes`: a new scene may bring the images this frame lacked.
+    return artwork.complete(toRaw(liveScenes.value[displayFrame.value] ?? props.scene ?? null));
 });
 
 /** Overlay players, with the table's own seat colours (seat a = the local
