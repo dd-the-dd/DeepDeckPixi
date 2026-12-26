@@ -26,6 +26,19 @@ function liveScene(controls = {}) {
 }
 
 describe('Pixi game controls', () => {
+    test('shows the match\'s own commands in the dock, the primary one where the pass button sits', async () => {
+        const actions = [{ id: 'keep:me:1', label: 'Keep 6', primary: true }, { id: 'mulligan:me:1', label: 'Mulligan' }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene: liveScene({ actions }), mode: 'play' } });
+        expect(wrapper.get('.pixi-actions .pixi-control-primary').text()).toBe('Keep 6');
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(false);
+        await wrapper.get('.pixi-actions .pixi-control-primary').trigger('click');
+        await wrapper.get('.pixi-actions-secondary .pixi-control-slot').trigger('click');
+        expect(wrapper.emitted('dock-action')).toEqual([[{ id: 'keep:me:1' }], [{ id: 'mulligan:me:1' }]]);
+        await wrapper.setProps({ scene: liveScene() });
+        expect(wrapper.find('.pixi-pass-priority').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
     test('exposes one extension host in the bottom-right actions, and releases it on unmount', async () => {
         const wrapper = mount(PixiGamePrototype, {props:{scene:liveScene(),mode:'replay'}});
         await wrapper.vm.$nextTick();

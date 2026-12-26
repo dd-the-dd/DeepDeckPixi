@@ -1,3 +1,4 @@
+import { PIXI_OPENING_HAND, defaultPixiMulliganLabels, pixiMulliganActions, pixiMulliganBottom } from './PixiMulligan.mjs';
 import {
     PIXI_SANDBOX_CHOICE_OPS,
     PIXI_SANDBOX_MANA_OPTION,
@@ -32,7 +33,7 @@ import { PIXI_CARD_TYPE_ORDER, pixiCardTypeCategory } from './PixiTableLayout.mj
  * the table back into an action. `PixiSandboxTable.vue` wires them together.
  */
 
-export const PIXI_SANDBOX_OPENING_HAND = 7;
+export const PIXI_SANDBOX_OPENING_HAND = PIXI_OPENING_HAND;
 export const PIXI_SANDBOX_STARTING_LIFE = 20;
 export const PIXI_SANDBOX_MAX_CARDS = 500;
 export const PIXI_SANDBOX_MAX_TOKEN_CHOICES = 15;
@@ -45,9 +46,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     statusOpening: 'Opening hand',
     statusBottom: 'Choose {count} to put on the bottom',
     statusTurn: 'Turn {turn}',
-    keep: 'Keep {count}',
-    putOnBottom: 'Put {count} on the bottom',
-    mulligan: 'Mulligan',
+    ...defaultPixiMulliganLabels,
     nextTurn: 'Pass turn',
     extraTurn: 'Extra turn',
     draw: 'Draw',
@@ -494,7 +493,7 @@ function homeZones(cards) {
 }
 
 /**
- * A fresh game of `deck` (`{ name, cards, tokens }`): the library shuffled with
+ * A fresh game of `deck` (`{ name, cards, tokens, freeMulligans }`): the library shuffled with
  * `seed`, seven cards in hand, nothing kept yet. A card's `zone` is `library`
  * (the default), `sideboard` or `command` (a commander or a companion).
  */
@@ -517,6 +516,8 @@ export function createPixiSandboxGame(deck, seed = 1, labels = defaultPixiSandbo
         seen: [],
         zones: { ...emptyZones(), library, ...homeZones(cards) },
         tokenChoices: pixiSandboxTokenChoices(deck?.tokens),
+        // Commander's first mulligan costs no card.
+        freeMulligans: Math.max(0, Math.floor(Number(deck?.freeMulligans) || 0)),
         mulligans: 0,
         toBottom: 0,
         kept: false,
@@ -1129,6 +1130,16 @@ function hintLabel(hint, card, labels) {
     }
 }
 
+function canMulligan(state) {
+    return !state.kept && state.toBottom === 0 && state.mulligans < PIXI_SANDBOX_OPENING_HAND;
+}
+
+/** Turn 1 starts once the kept hand has given its cards to the bottom. */
+function startIfReady(state, labels) {
+    if (state.toBottom > 0) return state;
+    return log({ ...state, kept: true, turn: 1 }, fill(labels.logKeep, { count: state.zones.hand.length }));
+}
+
 function reduceAction(state, action, labels) {
     switch (action?.type) {
     case 'restart': {
@@ -1163,21 +1174,21 @@ function reduceAction(state, action, labels) {
     case 'draw':
         return state.zones.library.length ? log(drawCards(state, 1), labels.logDraw) : log(state, labels.logEmpty);
     case 'mulligan': {
-        if (state.kept || state.mulligans >= PIXI_SANDBOX_OPENING_HAND) return state;
+        if (!canMulligan(state)) return state;
         const mulligans = state.mulligans + 1;
         const next = drawCards({
             ...shuffleLibrary({ ...state, zones: { ...state.zones, hand: [] } }, [...state.zones.library, ...state.zones.hand]),
             mulligans,
-            toBottom: Math.min(mulligans, PIXI_SANDBOX_OPENING_HAND),
         }, PIXI_SANDBOX_OPENING_HAND);
-        return log(next, fill(labels.logMulligan, { count: Math.max(0, PIXI_SANDBOX_OPENING_HAND - mulligans) }));
+        return log(next, fill(labels.logMulligan, { count: PIXI_SANDBOX_OPENING_HAND - pixiMulliganBottom(mulligans, state.freeMulligans) }));
     }
     case 'bottom':
         if (state.toBottom <= 0 || !state.zones.hand.includes(action.id)) return state;
-        return { ...moveCard(state, action.id, 'libraryBottom', labels), toBottom: state.toBottom - 1 };
+        return startIfReady({ ...moveCard(state, action.id, 'libraryBottom', labels), toBottom: state.toBottom - 1 }, labels);
     case 'keep':
+        // As in a match: keep first, then the cards for the bottom, then turn 1.
         if (state.kept || state.toBottom > 0) return state;
-        return log({ ...state, kept: true, turn: 1 }, fill(labels.logKeep, { count: state.zones.hand.length }));
+        return startIfReady({ ...state, toBottom: Math.min(state.zones.hand.length, pixiMulliganBottom(state.mulligans, state.freeMulligans)) }, labels);
     case 'move':
         return moveCard(state, action.id, action.to, labels);
     case 'tap': {
@@ -1435,17 +1446,11 @@ export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLab
             { id: 'draw', label: labels.draw, shortcut: 'D' },
             { id: 'untap-all', label: labels.untapAll, shortcut: 'U' },
         ]
-        : [
-            {
-                id: 'keep',
-                label: state.toBottom > 0
-                    ? fill(labels.putOnBottom, { count: state.toBottom })
-                    : fill(labels.keep, { count: state.zones.hand.length }),
-                primary: true,
-                disabled: state.toBottom > 0,
-            },
-            { id: 'mulligan', label: labels.mulligan, disabled: state.mulligans >= PIXI_SANDBOX_OPENING_HAND },
-        ];
+        : pixiMulliganActions({
+            bottom: state.toBottom || pixiMulliganBottom(state.mulligans, state.freeMulligans),
+            kept: state.toBottom > 0,
+            mulliganId: canMulligan(state) ? 'mulligan' : null,
+        }, labels);
     actions.push({ id: 'restart', label: labels.restart, shortcut: 'R' });
     return actions;
 }
@@ -1495,6 +1500,8 @@ export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGame
  * and for a manual step its text, the card's rules text and its hints.
  */
 function pixiSandboxGamePick(state, labels = defaultPixiSandboxGameLabels) {
+    // The cards for the bottom after a mulligan: the hand glows, a click sends one; the dock says how many.
+    if (state.toBottom > 0) return { zone: 'hand', step: `bottom:${state.toBottom}`, stop: null, destinations: [], matches: () => true, title: '' };
     const run = state.pending;
     const card = state.cards[run?.cardId];
     const step = runStep(state, run);
@@ -1742,6 +1749,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
         const pick = pixiSandboxGamePick(state);
         const id = String(event.cardId ?? '');
         if (!pick?.zone || !state.zones[pick.zone].includes(id) || !pick.matches(id)) return null;
+        if (state.toBottom > 0) return { type: 'bottom', id };
         return { type: 'pick', id, ...(event.to ? { to: String(event.to) } : {}) };
     }
     if (event?.kind === 'zone-action') {

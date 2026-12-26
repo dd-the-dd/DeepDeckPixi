@@ -130,7 +130,12 @@ pool.
 
 There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
-uses, the primary one where the pass button sits: Resolve while a spell is on
+uses, the primary one where the pass button sits. The opening hand is the same as
+in a match (`pixiMulliganActions`): Keep or Mulligan, then the cards for the
+bottom, then turn 1; `deck.freeMulligans` is 1 in Commander, and a host sends an
+Engine decision's commands with `scene.controls.actions:
+pixiMulliganDecisionActions(decision, { events, freeMulligans })` and receives
+`dock-action`. The primary one is Resolve while a spell is on
 the stack, Pass turn (untap, draw, the next turn) otherwise. Offers and the pick
 in progress sit above them. Life and the deck's tokens are in the seat's menu (click the
 portrait); pile operations in the pile's viewer. Menus are one floating layer
