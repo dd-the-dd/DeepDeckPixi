@@ -25,13 +25,17 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.get('.pixi-sandbox-notice').text()).toBe('Sandbox: no rules are enforced.');
 
         await buttons()[0].trigger('click');
+        expect(primary().text()).toBe('Garder 6');
+        await primary().trigger('click');
         expect(wrapper.vm.state.toBottom).toBe(1);
+        expect(primary().text()).toBe('Put 1 on the bottom');
+        expect(primary().attributes('disabled')).toBeDefined();
+        expect(wrapper.find('.pixi-sandbox-prompt').exists(), 'the dock says it all').toBe(false);
         const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
         const first = wrapper.vm.state.zones.hand[0];
-        game.vm.$emit('card-double-click', { card: { id: first }, zone: 'hand' });
+        game.vm.$emit('sandbox-pick', { cardId: first });
         await wrapper.vm.$nextTick();
         expect(wrapper.vm.state.toBottom).toBe(0);
-        await primary().trigger('click');
         expect(wrapper.vm.state.kept).toBe(true);
         expect(primary().text()).toBe('Pass turn');
 

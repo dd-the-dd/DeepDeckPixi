@@ -814,7 +814,7 @@
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
         <!-- A sandbox's offers (an ability its card just brought) and the pick a running ability waits for. -->
         <!-- A pick in an open viewer sits in that viewer, above its veil; here otherwise (a discard from the hand). -->
-        <div v-if="sandboxBar && ((sandboxBar.pick && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
+        <div v-if="sandboxBar && ((sandboxBar.pick?.title && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
           <template v-if="sandboxBar.pick">
             <p>{{ sandboxBar.pick.title }}</p>
             <!-- A manual step: what to do by hand, the card's rules text, and its hints in one click each. -->
@@ -862,7 +862,7 @@
         </div>
         <div class="pixi-actions-secondary">
           <button
-            v-for="action in sandboxCommands.secondary"
+            v-for="action in dockCommands.secondary"
             :key="action.id"
             type="button"
             class="pixi-control-slot"
@@ -940,7 +940,7 @@
             {{ labels.exitToMenu }}
           </button>
         </div>
-        <template v-if="isLiveGame && !sandboxBar">
+        <template v-if="isLiveGame && !sandboxBar && !dockCommands.primary">
           <button
             v-if="scene.controls?.showPassPriority"
             type="button"
@@ -963,15 +963,15 @@
           <span v-else class="pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
         </template>
         <button
-          v-else-if="sandboxCommands.primary"
+          v-else-if="dockCommands.primary"
           type="button"
           class="primary pixi-control-primary"
-          :disabled="sandboxCommands.primary.disabled"
-          :aria-keyshortcuts="sandboxCommands.primary.shortcut || undefined"
-          :title="sandboxCommands.primary.shortcut ? `${sandboxCommands.primary.label} · ${sandboxCommands.primary.shortcut}` : sandboxCommands.primary.label"
-          @click="emitSandboxAction(sandboxCommands.primary, $event)"
+          :disabled="dockCommands.primary.disabled"
+          :aria-keyshortcuts="dockCommands.primary.shortcut || undefined"
+          :title="dockCommands.primary.shortcut ? `${dockCommands.primary.label} · ${dockCommands.primary.shortcut}` : dockCommands.primary.label"
+          @click="emitSandboxAction(dockCommands.primary, $event)"
         >
-          {{ sandboxCommands.primary.label }}
+          {{ dockCommands.primary.label }}
         </button>
       </template>
     </div>
@@ -1442,6 +1442,7 @@ import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/b
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
+    pixiDockActions,
     pixiSandboxBar,
     pixiSandboxCardDrops,
     pixiSandboxCardMenu,
@@ -1581,6 +1582,7 @@ const emit = defineEmits([
     'exit',
     'player-click',
     'pass-priority',
+    'dock-action',
     'sandbox-action',
     'sandbox-card-action',
     'sandbox-zone-action',
@@ -1693,9 +1695,10 @@ const isLiveGame = computed(() => isPlay.value && Boolean(props.scene));
 const isReplay = computed(() => props.mode === 'replay');
 // A live seat keeps its ⚙ among its buttons; every other table has one in the dock.
 const liveSettings = computed(() => Boolean(layers.value.actions && isPlay.value));
-// A sandbox's commands in the dock a match uses: its primary one where Pass priority sits.
-const sandboxCommands = computed(() => {
-    const actions = sandboxBar.value?.actions ?? [];
+// The host's commands in the dock, its primary one where Pass priority sits: a
+// sandbox's, or a match's own (`controls.actions`: keep or mulligan).
+const dockCommands = computed(() => {
+    const actions = sandboxBar.value?.actions ?? (isLiveGame.value ? pixiDockActions(props.scene?.controls?.actions) : []);
     return { primary: actions.find(action => action.primary) ?? null, secondary: actions.filter(action => !action.primary) };
 });
 // The host opts into the game log and a decision host by sending `scene.log`.
@@ -4166,7 +4169,7 @@ async function emitSandboxAction(action, event) {
     if (action.disabled) return;
     closeSandboxMenu();
     if (!action.items) {
-        emit('sandbox-action', { id: action.id });
+        emit(sandboxBar.value ? 'sandbox-action' : 'dock-action', { id: action.id });
         return;
     }
     // An action with items opens them at its button.

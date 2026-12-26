@@ -84,7 +84,7 @@ describe('dropping a sandbox card', () => {
         expect(drop(state, one, `attach:${two}`).cards[one].attachedTo).toBe(two);
 
         const dealt = createPixiSandboxGame({ name: 'D', cards: [{ name: 'Sword', quantity: 20, typeLine: 'Artifact — Equipment' }] }, 3);
-        const mulligan = pixiSandboxGameReduce(dealt, { type: 'mulligan' });
+        const mulligan = pixiSandboxGameReduce(pixiSandboxGameReduce(dealt, { type: 'mulligan' }), { type: 'keep' });
         const first = mulligan.zones.hand[0];
         expect(pixiSandboxGameScene(mulligan).players[0].hand[0].drops.map(entry => entry.id)).toEqual(['libraryBottom']);
         expect(drop(mulligan, first, 'battlefield')).toBe(null);

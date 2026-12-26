@@ -52,18 +52,32 @@ describe('sandbox game', () => {
         expect(createPixiSandboxGame(deck, 8).zones.library).not.toEqual(state.zones.library);
     });
 
-    test('London mulligan: seven again, then the chosen cards to the bottom before keeping', () => {
+    test('London mulligan: seven again, keep, then the chosen cards to the bottom, then turn 1', () => {
         let state = play(createPixiSandboxGame(deck, 3), { type: 'mulligan' });
         expect(state.zones.hand).toHaveLength(7);
-        expect(state.toBottom).toBe(1);
-        expect(play(state, { type: 'keep' }).kept, 'not before the bottom').toBe(false);
         const bottom = state.zones.hand[2];
-        state = play(state, { type: 'bottom', id: bottom }, { type: 'keep' });
+        expect(play(state, { type: 'bottom', id: bottom }), 'keep first').toBe(state);
+        state = play(state, { type: 'keep' });
+        expect(state.toBottom).toBe(1);
+        expect(state.kept, 'not before the bottom').toBe(false);
+        expect(play(state, { type: 'mulligan' }), 'no mulligan once kept').toBe(state);
+        expect(pixiSandboxBar(pixiSandboxGameScene(state)).pick.pickable, 'the hand glows').toEqual(state.zones.hand);
+        expect(pixiSandboxGameAction(state, { kind: 'pick', cardId: bottom })).toEqual({ type: 'bottom', id: bottom });
+        state = play(state, { type: 'bottom', id: bottom });
         expect(state.zones.library.at(-1)).toBe(bottom);
         expect(state.zones.hand).toHaveLength(6);
         expect(state.kept).toBe(true);
         expect(state.turn).toBe(1);
         expect(play(state, { type: 'mulligan' }), 'no mulligan once kept').toBe(state);
+    });
+
+    test('Commander: the first mulligan is free', () => {
+        const free = createPixiSandboxGame({ ...deck, freeMulligans: 1 }, 3);
+        const state = play(free, { type: 'mulligan' }, { type: 'keep' });
+        expect(state.kept).toBe(true);
+        expect(state.zones.hand).toHaveLength(7);
+        expect(play(free, { type: 'mulligan' }, { type: 'mulligan' }, { type: 'keep' }).toBottom).toBe(1);
+        expect(play(state, { type: 'restart', seed: 4 }, { type: 'mulligan' }, { type: 'keep' }).kept, 'after a restart too').toBe(true);
     });
 
     test('draw, shuffle, next turn and the empty library', () => {
@@ -195,11 +209,11 @@ describe('sandbox game', () => {
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'tap', cardId: id }), 'no tap in hand').toBeNull();
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'move:exile', cardId: id })).toEqual({ type: 'move', id, to: 'exile' });
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'play', cardId: 'gone' })).toBeNull();
-        state = play(state, { type: 'mulligan' });
+        state = play(state, { type: 'mulligan' }, { type: 'keep' });
         const inHand = state.zones.hand[0];
         expect(pixiSandboxGameCardMenu(state, state.cards[inHand], 'hand').map(item => item.id)).toEqual(['bottom']);
         expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: inHand })).toEqual({ type: 'bottom', id: inHand });
-        state = play(state, { type: 'bottom', id: inHand }, { type: 'keep' }, { type: 'play', id: findIn(state, 'hand', 'Mountain') ?? state.zones.hand[1] });
+        state = play(state, { type: 'bottom', id: inHand }, { type: 'play', id: findIn(state, 'hand', 'Mountain') ?? state.zones.hand[1] });
         const permanent = state.zones.battlefield[0] ?? state.zones.stack[0];
         expect(pixiSandboxZoneOf(state, permanent)).toMatch(/battlefield|stack/u);
     });

@@ -34,6 +34,11 @@ function barItem(entry) {
     return items.length ? { ...action, items } : null;
 }
 
+/** The commands a host puts in the dock (`{ id, label, primary, disabled, shortcut, items }`), checked. */
+export function pixiDockActions(entries, max = PIXI_SANDBOX_MAX_ACTIONS) {
+    return (Array.isArray(entries) ? entries : []).map(barItem).filter(Boolean).slice(0, max);
+}
+
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
 
 /**
@@ -70,16 +75,12 @@ function sandboxPick(pick) {
 export function pixiSandboxBar(scene) {
     const sandbox = scene?.sandbox;
     if (!sandbox || typeof sandbox !== 'object') return null;
-    const list = (entries, max = PIXI_SANDBOX_MAX_ACTIONS) => (Array.isArray(entries) ? entries : [])
-        .map(barItem)
-        .filter(Boolean)
-        .slice(0, max);
     return {
-        actions: list(sandbox.actions),
+        actions: pixiDockActions(sandbox.actions),
         notice: text(sandbox.notice, 200),
-        offers: list(sandbox.offers, 5),
+        offers: pixiDockActions(sandbox.offers, 5),
         pick: sandboxPick(sandbox.pick),
-        playerMenu: list(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
+        playerMenu: pixiDockActions(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
     };
 }
 

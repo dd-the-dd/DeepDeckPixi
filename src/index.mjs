@@ -39,6 +39,7 @@ export * from './helpers/PixiTableLayout.mjs';
 export * from './helpers/PixiTableModes.mjs';
 export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/PixiStoryRail.mjs';
+export * from './helpers/PixiMulligan.mjs';
 export * from './helpers/PixiSandbox.mjs';
 export * from './helpers/PixiSandboxDrag.mjs';
 export * from './helpers/PixiSandboxGame.mjs';

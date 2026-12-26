@@ -537,6 +537,22 @@ export interface PixiSandboxBar {
 
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
 export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
+/** The commands a host puts in the table's dock (`scene.controls.actions`, or a sandbox's), checked. */
+export function pixiDockActions(entries: unknown, max?: number): PixiSandboxBar['actions'];
+export const PIXI_OPENING_HAND: number;
+export const defaultPixiMulliganLabels: Readonly<{ keep: string; mulligan: string; putOnBottom: string }>;
+/** How many cards go to the bottom once the hand is kept. */
+export function pixiMulliganBottom(mulligans: number, freeMulligans?: number): number;
+/** Keep and Mulligan, then "Put N on the bottom": the same dock commands in a match and in the playtest. */
+export function pixiMulliganActions(
+    step?: { bottom?: number; kept?: boolean; keepId?: string; mulliganId?: string | null },
+    labels?: Partial<Record<'keep' | 'mulligan' | 'putOnBottom', string>>,
+): PixiSandboxItem[];
+/** The same commands for an Engine `mulligan` or `mulliganBottom` decision, with its action ids; send them as `scene.controls.actions`. */
+export function pixiMulliganDecisionActions(
+    decision: Record<string, unknown> | null | undefined,
+    options?: { events?: Array<Record<string, unknown>>; freeMulligans?: number; labels?: Partial<Record<'keep' | 'mulligan' | 'putOnBottom', string>> },
+): PixiSandboxItem[];
 export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined): PixiSandboxBar | null;
 /** A seat's counters (`player.counters`), shown as chips beside its zones: storm, say. */
 export function pixiSeatCounters(player: Record<string, unknown> | null | undefined): Array<{ id: string; label: string; count: number }>;
@@ -795,6 +811,8 @@ export interface PixiSandboxDeck {
     name?: string;
     cards: PixiSandboxDeckCard[];
     tokens?: PixiSandboxDeckToken[];
+    /** Mulligans that put no card on the bottom: 1 in Commander. */
+    freeMulligans?: number;
 }
 
 export type PixiSandboxGameLabels = typeof defaultPixiSandboxGameLabels;
