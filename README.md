@@ -116,6 +116,13 @@ offered in one click, never run; a new turn clears the offers. The same goes for
 the upkeep, the draw step, a spell cast, a permanent that enters (landfall), and
 the card's own death or departure; a trigger that happened twice says "×2".
 
+A draw can be replaced by dredge. When the turn is passed (or any other draw is
+made: the Draw command, Draw N, an ability) and the graveyard holds a card whose rules
+text (`oracleText`) says "Dredge N", with N cards or more in the library, the draw waits: the
+dock asks to draw or to dredge, one button per different card. Dredging mills N and
+returns that card to the hand. Each card of a larger draw is asked on its own. The turn
+cannot be passed until the draw is answered. Without such a card nothing is asked.
+
 A spell without any projected step is offered "By hand": its rules text, and one
 card drawn or milled or one life more or less per click.
 

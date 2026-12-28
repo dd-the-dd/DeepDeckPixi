@@ -98,6 +98,13 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logKeep: 'Kept {count} cards. Turn 1.',
     logTurn: 'Turn {turn}: untapped and drew a card.',
     logExtraTurn: 'Extra turn (turn {turn}): untapped and drew a card.',
+    logTurnWaits: 'Turn {turn}: untapped.',
+    logExtraTurnWaits: 'Extra turn (turn {turn}): untapped.',
+    pickDredge: 'Draw a card, or dredge instead?',
+    pickDredgeMany: '{count} cards to draw, one at a time: draw, or dredge instead?',
+    dredge: 'Dredge {count}: {name}',
+    dredgeDraw: 'Draw a card',
+    logDredge: 'Dredged {name} instead of drawing.',
     logZoneMove: '{count} from {from} to {zone}: {names}.',
     logShuffleIn: 'Shuffled {count} from {from} into the library.',
     logLook: 'Looked at the top {count}: {names}.',
@@ -363,6 +370,15 @@ function stat(value) {
     return typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 8) : null;
 }
 
+/**
+ * The N of a card's own "Dredge N", read from its rules text: the keyword opens a
+ * line, alone or among other keywords. 0 for a card without it.
+ */
+export function pixiSandboxDredge(oracleText) {
+    const found = /^\s*(?:[a-z][a-z ]*, )*dredge (\d+)\b/imu.exec(typeof oracleText === 'string' ? oracleText : '');
+    return found ? Number(found[1]) : 0;
+}
+
 /** A card of the deck as the table keeps it: name, type, art and power/toughness only. */
 function sourceCard(card) {
     const name = text(card?.name);
@@ -387,6 +403,7 @@ function sourceCard(card) {
         colors: cardColors(card),
         linkedMana: Math.max(0, Math.min(LINKED_MANA_MAX, Math.floor(Number(card.linkedMana) || 0))),
         storm: card.storm === true,
+        dredge: pixiSandboxDredge(card.oracleText),
         oracleText,
     };
 }
@@ -462,6 +479,7 @@ function newCard(id, source, origin, token = false) {
         linkedMana: source.linkedMana ?? 0,
         exiledWith: null,
         storm: source.storm === true,
+        dredge: source.dredge ?? 0,
         oracleText: source.oracleText ?? '',
     };
 }
@@ -483,6 +501,48 @@ function drawCards(state, count) {
         ...state,
         zones: { ...state.zones, library: state.zones.library.slice(drawn.length), hand: [...state.zones.hand, ...drawn] },
     };
+}
+
+/** The graveyard cards that can replace a draw now, one per name: their N fits in the library. The largest N first. */
+function dredgeChoices(state) {
+    const byName = new Map();
+    for (const id of state.zones.graveyard) {
+        const card = state.cards[id];
+        if (card?.dredge > 0 && card.dredge <= state.zones.library.length) byName.set(card.name, id);
+    }
+    return [...byName.values()].sort((left, right) => state.cards[right].dredge - state.cards[left].dredge
+        || state.cards[left].name.localeCompare(state.cards[right].name));
+}
+
+/**
+ * Every draw once the game is under way: `draw` takes the cards at once, unless
+ * a card in the graveyard has dredge. Each card is then drawn on its own, and the
+ * next one waits for the player: draw it, or dredge. `resume` is what the table
+ * was already waiting for, asked again afterwards.
+ */
+function drawOrAsk(state, count, draw) {
+    if (count < 1 || !dredgeChoices(state).length) return draw(state);
+    const waiting = state.pending;
+    if (waiting?.op === 'dredge') return { ...state, pending: { ...waiting, count: waiting.count + count } };
+    return { ...state, pending: { op: 'dredge', zone: null, count, resume: waiting ?? null } };
+}
+
+/** The answer to one draw that waits: mill N and take the dredge card `id`, or draw without one. */
+function answerDraw(state, id, labels) {
+    const run = state.pending;
+    if (id != null && !dredgeChoices(state).includes(id)) return state;
+    const free = { ...state, pending: null };
+    let next;
+    if (id != null) {
+        const { dredge, name } = state.cards[id];
+        const milled = zoneMove(free, 'library', 'graveyard', dredge, labels);
+        next = log(moveCard(milled, id, 'hand', labels, true), fill(labels.logDredge, { name }));
+    } else next = state.zones.library.length ? log(drawCards(free, 1), labels.logDraw) : log(free, labels.logEmpty);
+    const left = run.count - 1;
+    next = drawOrAsk(next, left, current => zoneMove(current, 'library', 'hand', left, labels));
+    if (next.pending) return { ...next, pending: { ...run, count: left } };
+    // A draw of an ability goes on with its next step.
+    return run.cardId == null ? { ...next, pending: run.resume ?? null } : finishPick(next, run, labels);
 }
 
 function homeZones(cards) {
@@ -606,17 +666,21 @@ function zoneMove(state, from, to, count, labels) {
     return log(moved, fill(labels.logZoneMove, { count: ids.length, from: zoneName(from, labels), zone: zoneName(to, labels), names }));
 }
 
-/** The untap-and-draw of a new turn; `line` is the log template. */
-function takeTurn(state, labels, line) {
-    if (!state.kept) return state;
+/** The untap-and-draw of a new turn; `line` is the log template, `waits` the one when the draw waits for the player (dredge). */
+function takeTurn(state, labels, line, waits) {
+    // A draw still waiting for its answer is not skipped by passing the turn.
+    if (!state.kept || state.pending?.op === 'dredge') return state;
     const resolved = state.zones.stack.length
         ? { ...state, zones: { ...state.zones, stack: [], graveyard: [...state.zones.graveyard, ...state.zones.stack] } }
         : state;
     const untapped = untapAll(resolved);
     const turn = state.turn + 1;
-    const drawn = untapped.zones.library.length ? drawCards(untapped, 1) : untapped;
     // A new turn empties the mana pool and starts storm over.
-    return log({ ...drawn, turn, mana: {}, spellsThisTurn: 0 }, untapped.zones.library.length ? fill(line, { turn }) : labels.logEmpty);
+    const begun = { ...untapped, turn, mana: {}, spellsThisTurn: 0, pending: null };
+    const next = drawOrAsk(begun, 1, current => (current.zones.library.length
+        ? log(drawCards(current, 1), fill(line, { turn }))
+        : log(current, labels.logEmpty)));
+    return next.pending ? log(next, fill(waits, { turn })) : next;
 }
 
 function moveCard(state, id, to, labels, quiet = false) {
@@ -739,7 +803,9 @@ function withOffers(previous, next, action) {
     for (const id of next.zones.exile) {
         if (canPlayExiled(next, id) && (newTurn || !canPlayExiled(previous, id))) offer({ cardId: id, play: true });
     }
-    return { ...next, offers, later: newTurn ? [] : next.later, pending: sameTurn ? next.pending : null };
+    // A new turn drops what waited, but for its own draw.
+    const pending = sameTurn || next.pending?.op === 'dredge' ? next.pending : null;
+    return { ...next, offers, later: newTurn ? [] : next.later, pending };
 }
 
 /** An exiled card an ability lets the player play, this turn at least. */
@@ -858,7 +924,7 @@ const STEPS = Object.freeze({
         const count = amountOf(state, step);
         return log({ ...state, life: state.life + count }, fill(labels.logLifeGained, { count }));
     },
-    draw: (state, card, step, labels) => zoneMove(state, 'library', 'hand', amountOf(state, step), labels),
+    draw: (state, card, step, labels) => reduceAction(state, { type: 'zoneMove', from: 'library', to: 'hand', count: amountOf(state, step) }, labels),
     mill: (state, card, step, labels) => zoneMove(state, 'library', 'graveyard', step.count, labels),
     // "You may play them this turn" (or until the end of the next one): they are marked, and offered.
     exileTop: (state, card, step, labels) => {
@@ -1064,7 +1130,7 @@ function pick(state, action, labels) {
 }
 
 /**
- * The player's answer without a card: Done after a manual step, "none" (or
+ * The player's answer without a card: a plain draw rather than a dredge, Done after a manual step, "none" (or
  * "that is all") for a "may" choice, No to a "may" step and "as they lie" for
  * an order go on with the ability; a declined entry cost sends the
  * permanent to the graveyard; Stop on a search or a discard leaves the rest
@@ -1072,6 +1138,7 @@ function pick(state, action, labels) {
  */
 function stopPick(state, labels) {
     const run = state.pending;
+    if (run?.op === 'dredge') return answerDraw(state, null, labels);
     const card = state.cards[run?.cardId];
     if (!card) return state;
     const step = runStep(state, run);
@@ -1110,7 +1177,7 @@ function applyHint(state, card, hint, labels) {
     case 'life':
         return log({ ...state, life: state.life + hint.amount },
             fill(hint.amount > 0 ? labels.logLifeGained : labels.logLifeLost, { count: Math.abs(hint.amount) }));
-    case 'draw': return zoneMove(state, 'library', 'hand', hint.count, labels);
+    case 'draw': return reduceAction(state, { type: 'zoneMove', from: 'library', to: 'hand', count: hint.count }, labels);
     case 'mill': return zoneMove(state, 'library', 'graveyard', hint.count, labels);
     default: return state;
     }
@@ -1172,7 +1239,12 @@ function reduceAction(state, action, labels) {
     case 'shuffle':
         return log(shuffleLibrary(state), labels.logShuffle);
     case 'draw':
-        return state.zones.library.length ? log(drawCards(state, 1), labels.logDraw) : log(state, labels.logEmpty);
+        // While a draw waits (dredge), Draw is its plain answer.
+        if (state.pending?.op === 'dredge') return answerDraw(state, null, labels);
+        return drawOrAsk(state, 1, current => (current.zones.library.length ? log(drawCards(current, 1), labels.logDraw) : log(current, labels.logEmpty)));
+    // The waiting draw replaced by a dredge card of the graveyard.
+    case 'dredge':
+        return state.pending?.op === 'dredge' ? answerDraw(state, action.id ?? '', labels) : state;
     case 'mulligan': {
         if (!canMulligan(state)) return state;
         const mulligans = state.mulligans + 1;
@@ -1210,12 +1282,17 @@ function reduceAction(state, action, labels) {
     case 'untapAll':
         return untapAll(state);
     case 'nextTurn':
-        return takeTurn(state, labels, labels.logTurn);
+        return takeTurn(state, labels, labels.logTurn, labels.logTurnWaits);
     // In a goldfish an extra turn plays like the next one; the log says which it was.
     case 'extraTurn':
-        return takeTurn(state, labels, labels.logExtraTurn);
-    case 'zoneMove':
-        return zoneMove(state, action.from, action.to, action.count, labels);
+        return takeTurn(state, labels, labels.logExtraTurn, labels.logExtraTurnWaits);
+    case 'zoneMove': {
+        const move = current => zoneMove(current, action.from, action.to, action.count, labels);
+        // From the library to the hand is a draw.
+        return state.kept && action.from === 'library' && action.to === 'hand'
+            ? drawOrAsk(state, operationCount(action.count, state.zones.library.length), move)
+            : move(state);
+    }
     case 'look': {
         const taken = operationCount(action.count, state.zones.library.length);
         if (!taken) return state;
@@ -1280,7 +1357,7 @@ function reduceAction(state, action, labels) {
         const card = state.cards[run?.cardId];
         const hint = runStep(state, run)?.hints?.[action.index];
         if (run?.op !== 'manual' || !hint || run.done.includes(action.index)) return state;
-        return { ...applyHint(state, card, hint, labels), pending: { ...run, done: hint.repeat ? run.done : [...run.done, action.index] } };
+        return applyHint({ ...state, pending: { ...run, done: hint.repeat ? run.done : [...run.done, action.index] } }, card, hint, labels);
     }
     // One mana of a step that lets the player choose; the last one goes on with the ability.
     case 'pickMana': {
@@ -1438,11 +1515,13 @@ export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandbox
  */
 export function pixiSandboxGameActions(state, labels = defaultPixiSandboxGameLabels) {
     const stacked = state.zones.stack.length > 0;
+    // The turn does not pass over a draw that waits for its answer.
+    const disabled = state.pending?.op === 'dredge';
     const actions = state.kept
         ? [
             ...(stacked ? [{ id: 'resolve', label: labels.resolve, primary: true, shortcut: 'O' }] : []),
-            { id: 'next-turn', label: labels.nextTurn, primary: !stacked, shortcut: 'N' },
-            { id: 'extra-turn', label: labels.extraTurn, shortcut: 'X' },
+            { id: 'next-turn', label: labels.nextTurn, primary: !stacked, shortcut: 'N', disabled },
+            { id: 'extra-turn', label: labels.extraTurn, shortcut: 'X', disabled },
             { id: 'draw', label: labels.draw, shortcut: 'D' },
             { id: 'untap-all', label: labels.untapAll, shortcut: 'U' },
         ]
@@ -1503,6 +1582,16 @@ function pixiSandboxGamePick(state, labels = defaultPixiSandboxGameLabels) {
     // The cards for the bottom after a mulligan: the hand glows, a click sends one; the dock says how many.
     if (state.toBottom > 0) return { zone: 'hand', step: `bottom:${state.toBottom}`, stop: null, destinations: [], matches: () => true, title: '' };
     const run = state.pending;
+    // A draw that a graveyard card may replace: one button per dredge card, or draw.
+    if (run?.op === 'dredge') return {
+        zone: null,
+        step: `dredge:${state.turn}:${run.count}`,
+        title: fill(run.count > 1 ? labels.pickDredgeMany : labels.pickDredge, { count: run.count }),
+        stop: labels.dredgeDraw,
+        destinations: [],
+        hints: dredgeChoices(state).map(id => ({ id: `dredge:${id}`, label: fill(labels.dredge, { count: state.cards[id].dredge, name: state.cards[id].name }) })),
+        matches: () => false,
+    };
     const card = state.cards[run?.cardId];
     const step = runStep(state, run);
     if (!step) return null;
@@ -1728,6 +1817,8 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             dismiss: () => ({ type: 'dismiss' }),
             'pick-yes': () => (state.pending?.op === 'confirm' ? { type: 'confirm' } : null),
             'pick-stop': () => (state.pending ? { type: 'stopPick' } : null),
+            // `dredge:<cardId>`: only a card that can replace the draw that waits.
+            dredge: () => (state.pending?.op === 'dredge' && dredgeChoices(state).includes(argument) ? { type: 'dredge', id: argument } : null),
             // `hint:<index>`: one of a manual step's suggested actions.
             hint: () => (state.pending?.op === 'manual' && /^\d+$/u.test(argument ?? '') ? { type: 'hint', index: Number(argument) } : null),
             // `offer:<cardId>:<ability>`: only an ability still offered.

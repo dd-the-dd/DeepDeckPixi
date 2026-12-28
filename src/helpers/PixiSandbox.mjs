@@ -39,6 +39,7 @@ export function pixiDockActions(entries, max = PIXI_SANDBOX_MAX_ACTIONS) {
     return (Array.isArray(entries) ? entries : []).map(barItem).filter(Boolean).slice(0, max);
 }
 
+const MAX_PICK_HINTS = 12;
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
 
 /**
@@ -47,7 +48,8 @@ const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sidebo
  * card shows its own buttons, one tap sends it), or answer without a card (`stop`: Stop, Done, Choose none; empty when the
  * ability gives no such way out). `step` names the ability's step, so two in a
  * row in the same zone are two picks. A manual step has no zone: its `text`, the
- * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`).
+ * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`). A draw
+ * that dredge may replace has no zone either: a hint per dredge card, `stop` draws.
  */
 function sandboxPick(pick) {
     if (!pick || typeof pick !== 'object') return null;
@@ -57,7 +59,7 @@ function sandboxPick(pick) {
         destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
         detail: text(pick.detail, 1000),
         each: pick.each === true,
-        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, 6),
+        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, MAX_PICK_HINTS),
         pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
         step: text(pick.step, 80),
         stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',
