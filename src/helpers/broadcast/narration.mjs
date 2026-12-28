@@ -10,6 +10,7 @@ import {
     players,
     turnNumber,
 } from './facts.mjs';
+import { pixiSceneChoices } from '../PixiGameChoices.mjs';
 import { approximateUnblockedDamage, transitionHighlights } from './highlights.mjs';
 import { estimateMomentum, incomingPower } from './momentum.mjs';
 
@@ -71,6 +72,7 @@ export function narrateEvents(previous, next, events, { context = null, highligh
     };
 
     const entries = [];
+    let choices = null;
     events.forEach((event, index) => {
         const own = scored.filter(item => item.eventIndex === index);
         const line = describe(event);
@@ -130,13 +132,18 @@ export function narrateEvents(previous, next, events, { context = null, highligh
             };
         case 'cast': {
             if (!event.spell) return null;
-            const values = { card: event.card.name, player: name(event.playerId), target: event.target?.name ?? '' };
+            const values = { card: event.card.name, player: name(event.playerId), target: (event.targets?.length ? event.targets : [event.target]).map(entry => entry?.name).filter(Boolean).join(', ') };
             return {
                 detail: keyDetail(event.playerId, event.card.name),
                 text: event.target
                     ? say(text.castsOn, text.castsOnTerse, values)
                     : say(text.casts, text.castsTerse, values),
             };
+        }
+        case 'choice': {
+            const choice = (choices ??= pixiSceneChoices(previous, next, { labels: text }))
+                .find(entry => entry.sequence === Number(event.engineEvent.sequence));
+            return choice ? { cardName: choice.cardName, detail: null, imageUrl: choice.imageUrl, ref: choice.sequence, text: choice.text } : null;
         }
         case 'counter':
             return {

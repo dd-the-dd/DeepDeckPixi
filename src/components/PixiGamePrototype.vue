@@ -799,6 +799,9 @@
     >
     <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
       <img :src="domImageUrl(previewCard.imageUrl)" alt="" @error="retryImageOnce">
+      <p v-if="previewCard.choice" class="pixi-card-preview-note pixi-card-preview-choice">
+        {{ previewCard.choice }}
+      </p>
       <p v-if="previewCard.note" class="pixi-card-preview-note">
         <span aria-hidden="true">Zz</span>{{ previewCard.note }}
       </p>
@@ -1514,6 +1517,7 @@ import { groupStackItems } from '../helpers/cardGroups.mjs';
 import { PIXI_KEYWORD_GLYPHS, pixiKeywordRow, pixiKeywordSvg } from '../helpers/broadcast/keywords.mjs';
 import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planProgress.mjs';
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
+import { pixiCardChoiceText, pixiSceneChoices } from '../helpers/PixiGameChoices.mjs';
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
 import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
@@ -2423,6 +2427,16 @@ function createMarkerBadge(container, { area, note }, width, height) {
     container.addChild(badge);
     return badge;
 }
+// The name, type or colour a permanent chose as it entered, across its art.
+function createChoiceBadge(container, choice, width) {
+    const text = choice.length > 26 ? `${choice.slice(0, 25).trimEnd()}…` : choice;
+    const badge = badgeBox(container, text, { color: 0x101828, fill: 0xd9f0ff, stroke: 0x1570ef });
+    badge.label = 'card-choice';
+    // At most a little wider than the card, however far the table is.
+    badge.widestScale = (width * 1.12) / badge.width;
+    container.addChild(badge);
+    return badge;
+}
 function createSelectionOrderBadge(container, value, width, height) {
     const badge = new Container();
     const shadow = new Graphics();
@@ -2612,6 +2626,10 @@ function applyBadgeScale(view, scale) {
         badge.scale.set(factor);
         badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + (view.groupBadge?.visible ? 34 : 13) * factor + index * 22 * factor);
     });
+    if (view.choiceBadge) {
+        view.choiceBadge.scale.set(Math.min(factor, view.choiceBadge.widestScale));
+        view.choiceBadge.rotation = view.tapped ? -Math.PI / 2 : 0;
+    }
     // P/T and keywords never turn with a tapped card: they stay upright at
     // the bottom corners of what the viewer sees.
     const tapped = Boolean(view.tapped);
@@ -2806,6 +2824,8 @@ function showPreview(card, zone = '') {
             imageUrl: url,
             name: card.name ?? '',
             // A permanent's summoning sickness, as the host marks it.
+            choice: zone === 'battlefield' && !card.faceDown && choiceText(card)
+                ? labels.value.broadcast.choiceBadge.replace('{value}', choiceText(card)) : '',
             note: zone === 'battlefield' && !card.faceDown && pixiSummoningSick(card) ? labels.value.summoningSick : '',
         }
         : null;
@@ -2956,7 +2976,10 @@ function createCardView(model, options = {}) {
     if (!showsBack && options.sceneZone === 'battlefield' && model.summoningSick) {
         view.summoningSickBadge = createSummoningSickBadge(visual);
     }
-    if (view.keywordRow || view.summoningSickBadge) applyBadgeScale(view, 1);
+    if (!showsBack && options.sceneZone === 'battlefield' && model.choice) {
+        view.choiceBadge = createChoiceBadge(visual, model.choice, width);
+    }
+    if (view.keywordRow || view.summoningSickBadge || view.choiceBadge) applyBadgeScale(view, 1);
     if (options.interactive && options.sceneCard) {
         view.sceneCard = options.sceneCard;
         view.scenePlayer = options.scenePlayer;
@@ -3037,6 +3060,14 @@ function createCardView(model, options = {}) {
     return view;
 }
 
+// "Glimmerpost", "Elf", "blue": the values a permanent took as it entered.
+function choiceText(card) {
+    return pixiCardChoiceText(card, {
+        labels: labels.value,
+        playerName: id => activeScene.value.players?.find(player => player.id === id)?.name ?? '',
+    });
+}
+
 function sceneCardModel(card, sceneZone = '') {
     const raw = card.raw ?? card;
     const power = card.currentPower ?? raw.currentPower ?? card.power ?? raw.power;
@@ -3049,6 +3080,8 @@ function sceneCardModel(card, sceneZone = '') {
         actionable: Boolean(card.actionable),
         art: ['#344054', '#98a2b3'],
         castCost: card.castCost ?? raw.castCost ?? null,
+        // What the permanent named or chose as it entered, in words.
+        choice: card.faceDown ? '' : choiceText(card),
         commander: Boolean(card.commander),
         counters: card.counters ?? card.state?.counters ?? raw.state?.counters ?? raw.counters ?? {},
         // Effective keywords from the engine (null: none sent) and the ones
@@ -5056,6 +5089,7 @@ function rebuildStory(history) {
     for (let index = Math.max(1, history.length - STORY_REBUILD_FRAMES); index < history.length; index += 1) {
         const events = pixiSpectatorEvents(history[index - 1], history[index], { labels: labels.value.captions });
         entries = pixiAppendStory(entries, pixiStoryEntriesFromEvents(events, {
+            choices: pixiSceneChoices(history[index - 1], history[index], { labels: labels.value }),
             context,
             labels: labels.value.story,
             next: history[index],
@@ -5385,6 +5419,7 @@ function playCinematics(scene) {
     const key = (cinematicSerial += 1);
     if (layers.value.story && !storyHistoryJumped()) {
         storyEntries.value = pixiAppendStory(storyEntries.value, pixiStoryEntriesFromEvents(events, {
+            choices: pixiSceneChoices(previous, scene, { labels: labels.value }),
             context: pixiMatchContextReady(props.matchContext) ? props.matchContext : null,
             labels: labels.value.story,
             next: scene,

@@ -1,3 +1,4 @@
+import { pixiFreshEvents, pixiIsChoiceEvent } from '../PixiGameChoices.mjs';
 import { pixiSpectatorEvents } from '../PixiTableModes.mjs';
 import {
     battlefield,
@@ -31,7 +32,7 @@ import { zoneMoveEvents } from './zoneMoves.mjs';
  * completed with zone moves, combat declarations, counters, eliminations and
  * the end of the game. Pure: the same two scenes always give the same list.
  *
- * Event types: turnStart, land, enter, counter, leave, cast, move, attack,
+ * Event types: turnStart, land, enter, counter, leave, cast, choice, move, attack,
  * block, life, eliminated, gameOver. A `move` is a card moving between zones
  * off the battlefield (a draw, a mill, a discard; see zoneMoves.mjs). A `leave` with `by.playerId` different from the
  * card's controller is a removal.
@@ -227,8 +228,14 @@ export function transitionEvents(previous, next) {
             spell: ref.spell,
             stackId: ref.stackId,
             target: shown?.target ?? null,
+            targets: shown?.targets ?? [],
             type: 'cast',
         });
+    }
+
+    // What players chose meanwhile; the narrator words it in the broadcast's labels.
+    for (const event of pixiFreshEvents(previous, next)) {
+        if (pixiIsChoiceEvent(event)) events.push({ engineEvent: event, playerId: event.playerId ?? null, type: 'choice' });
     }
 
     events.push(...zoneMoveEvents(previous, next));
@@ -297,7 +304,7 @@ export function transitionEvents(previous, next) {
 
 /** Events that make a frame worth watching at normal speed. */
 export function isQuietEvent(event) {
-    if (event.type === 'turnStart' || event.type === 'land' || event.type === 'move') return true;
+    if (event.type === 'turnStart' || event.type === 'land' || event.type === 'move' || event.type === 'choice') return true;
     if (event.type === 'cast') return !event.spell;
     if (event.type === 'enter') return event.token && !event.creature;
     if (event.type === 'leave') return Boolean(event.card?.land) && !isRemoval(event);

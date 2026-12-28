@@ -1,7 +1,9 @@
 import { castCostChange, offeredCastCost } from './castCost.mjs';
 import { defaultEngineBaseUrl } from './EngineBaseUrl.mjs';
 import { pixiCardKeywords } from './broadcast/keywords.mjs';
+import { pixiChosenValues } from './PixiGameChoices.mjs';
 import { pixiPlayerMarkers } from './PixiPlayerMarkers.mjs';
+import { pixiTargetRefs } from './PixiTargetRefs.mjs';
 
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
 
@@ -982,7 +984,7 @@ export function gameSessionActionCardId(action = {}) {
         '';
 }
 
-function displayCard(instance, cardCatalog, actions, sourceZone = '', calculatedStats = {}) {
+function displayCard(instance, cardCatalog, actions, sourceZone = '', calculatedStats = {}, options = {}) {
     const definition = instance.definition ?? {};
     const isCommander = Boolean(definition.isCommander) || (definition.rules ?? []).some(rule => {
         return rule?.kind === 'rulesMarker' && rule?.text === 'Commander';
@@ -1029,9 +1031,11 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
     const { grantedKeywords, keywords } = pixiCardKeywords(effectiveStats, definition.rules ?? [], {
         faceIndex: showingBackFace ? 1 : 0,
     });
+    const chosenValues = options.battlefield ? pixiChosenValues(instance, options.chosenValues) : [];
     return {
         ...metadata,
         canonicalRules: definition.rules ?? [],
+        ...(chosenValues.length ? { chosenValues } : {}),
         currentPower: effectiveStats?.currentPower ?? null,
         currentToughness: effectiveStats?.currentToughness ?? null,
         grantedKeywords,
@@ -1098,9 +1102,9 @@ function engineCalculatedStats(view) {
     return view.state?.calculatedStats ?? {};
 }
 
-function battlefieldView(instances, cardCatalog, actions, calculatedStats = {}) {
+function battlefieldView(instances, cardCatalog, actions, calculatedStats = {}, chosenValues = null) {
     const cards = instances.map(instance => {
-        return displayCard(instance, cardCatalog, actions, '', calculatedStats);
+        return displayCard(instance, cardCatalog, actions, '', calculatedStats, { battlefield: true, chosenValues });
     });
     return {
         creatures: cards.filter(card => /\bcreature\b/iu.test(card.typeLine)),
@@ -1583,6 +1587,7 @@ export function projectGameSessionView(view, options = {}) {
                     cardCatalog,
                     actions,
                     engineCalculatedStats(view),
+                    view.chosenValues,
                 ),
                 commandZone,
                 exile,
@@ -1620,6 +1625,8 @@ export function projectGameSessionView(view, options = {}) {
                 ? `${item.card?.definition?.name ?? 'Ability'} - ${item.abilityKind}`
                 : item.card?.definition?.name ?? 'Spell',
             rulesText: abilityRulesText(item, item.card?.definition, card.oracleText),
+            // In the order chosen: cards, players or other stack objects, by id.
+            targets: pixiTargetRefs(item.targets),
             type: item.abilityKind ?? 'spell',
         };
     });

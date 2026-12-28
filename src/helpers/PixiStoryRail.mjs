@@ -26,8 +26,9 @@ function stackRulesText(item) {
  * Story entries for one transition. `events` is pixiSpectatorEvents'
  * result for (previous → next); `serial` makes ids unique. Each newly cast
  * spell or ability is one entry; life losses without a cast are another.
+ * `choices` are pixiSceneChoices' lines for the same transition.
  */
-export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}, next = null, serial = 0 } = {}) {
+export function pixiStoryEntriesFromEvents(events, { choices = [], context = null, labels = {}, next = null, serial = 0 } = {}) {
     const text = {
         abilityDetail: 'An ability waits on the stack; players can respond before it resolves.',
         casts: 'casts',
@@ -50,7 +51,8 @@ export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}
         const item = (next?.stack ?? []).find(candidate => candidate.id === card.id);
         const who = card.caster?.name ?? '';
         const verb = card.kind === 'spell' ? text.casts : text.uses;
-        const target = card.target?.name ? ` ${text.on} ${card.target.name}` : '';
+        const targets = (card.targets ?? [card.target]).map(entry => entry?.name).filter(Boolean).join(', ');
+        const target = targets ? ` ${text.on} ${targets}` : '';
         const rules = stackRulesText(item);
         const concept = card.kind === 'spell' ? text.spellDetail : text.abilityDetail;
         entries.push({
@@ -66,7 +68,21 @@ export function pixiStoryEntriesFromEvents(events, { context = null, labels = {}
             turn,
         });
     }
-    if (!entries.length) {
+    // Then what was chosen meanwhile (names, types, modes, cards), as said by pixiSceneChoices.
+    for (const choice of choices) {
+        const item = (next?.stack ?? []).find(candidate => candidate.id === choice.stackId);
+        entries.push({
+            cardName: choice.cardName,
+            detail: stackRulesText(item),
+            highlight: null,
+            id: `story-${serial}-choice-${choice.sequence}`,
+            imageUrl: choice.imageUrl,
+            playerId: choice.playerId,
+            text: choice.text,
+            turn,
+        });
+    }
+    if (!cast?.cards?.some(card => card.isNew)) {
         for (const delta of events?.lifeDeltas ?? []) {
             if (delta.delta >= 0) continue;
             entries.push({
