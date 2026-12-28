@@ -228,7 +228,7 @@ describe('sandbox game', () => {
         expect(scene.players).toHaveLength(1);
         expect(scene.players[0]).toEqual(expect.objectContaining({ local: true, life: 20, name: 'Orcs', handCount: 7 }));
         expect(scene.players[0].zones.map(zone => [zone.id, zone.count])).toEqual([
-            ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2], ['revealed', 0],
+            ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2], ['revealed', 0], ['free', 0],
         ]);
         expect(pixiSandboxBar(scene).actions.map(action => action.id), 'game commands only: the dock').toEqual(['keep', 'mulligan', 'restart']);
         expect(scene.status).toBe('Opening hand');

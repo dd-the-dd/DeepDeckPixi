@@ -220,16 +220,20 @@ export const PIXI_SOLO_MAX_HEIGHT = 520;
  * opponent's half too, with a bigger hand and bigger cards.
  *
  * `drawerWidth` is the width the open "Pile · journal" drawer covers on the
- * right; boards stop before it.
+ * right; boards stop before it. `topReserve` is the height a player alone
+ * keeps above the board (the sideboard's row).
  */
-export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth = 0 }) {
+export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth = 0, topReserve = 0 }) {
     const vw = width / 100;
     const vh = height / 100;
     const multi = opponentCount >= 2;
     const solo = opponentCount === 0 && height <= PIXI_SOLO_MAX_HEIGHT;
-    const creatureWidth = (solo ? 22 : multi ? 13.5 : 14.5) * vh;
-    const landWidth = (solo ? 17 : multi ? 9 : 9.5) * vh;
-    const localY0 = (solo ? 12 : 51) * vh;
+    const localY0 = solo ? Math.max(12 * vh, topReserve) : 51 * vh;
+    // Its cards shrink by what the reserve takes: the board still ends above the hand.
+    const soloCards = tall(22 * vh) + tall(17 * vh);
+    const fit = solo ? (soloCards - (localY0 - 12 * vh)) / soloCards : 1;
+    const creatureWidth = (solo ? 22 * fit : multi ? 13.5 : 14.5) * vh;
+    const landWidth = (solo ? 17 * fit : multi ? 9 : 9.5) * vh;
     const handWidth = (solo ? 22 : 13) * vh;
     const rightLimit = drawerWidth > 0 ? width - drawerWidth - vw : width;
     const localX0 = 14 * vw;

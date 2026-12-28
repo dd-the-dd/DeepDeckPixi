@@ -38,6 +38,7 @@ import {
     shuffled,
 } from './PixiSandboxRandom.mjs';
 import { pixiZoneFilters } from './PixiTableLayout.mjs';
+import { PIXI_SANDBOX_FREE, pixiSandboxPlace } from './PixiSandboxFree.mjs';
 
 /**
  * The sandbox game: a one-player playtest (a "goldfish") that the table runs by
@@ -154,6 +155,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     pickXCancel: 'Cancel',
     logResolve: '{name} resolved.',
     logMove: '{name} moved to {zone}.',
+    toFree: 'Set aside',
+    logSetAside: '{name} set aside.',
     logTokenGone: '{name} token left the battlefield.',
     logToken: 'Created a token: {name}.',
     logTokenCopy: 'Created a token copy of {name}.',
@@ -308,7 +311,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logLater: '{name}: offered at the next upkeep.',
 });
 
-const ZONES = ['library', 'hand', 'battlefield', 'stack', 'graveyard', 'exile', 'command', 'sideboard', 'revealed'];
+// `free` holds the cards set aside anywhere around the board: out of the game (PixiSandboxFree.mjs).
+const ZONES = ['library', 'hand', 'battlefield', 'stack', 'graveyard', 'exile', 'command', 'sideboard', 'revealed', PIXI_SANDBOX_FREE];
 const DESTINATIONS = [
     { to: 'battlefield', label: 'toBattlefield', shortcut: 'B' },
     { to: 'hand', label: 'toHand', shortcut: 'H' },
@@ -319,7 +323,7 @@ const DESTINATIONS = [
     { to: 'command', label: 'toCommand' },
     { to: 'sideboard', label: 'toSideboard' },
 ];
-const PLAYABLE_FROM = new Set(['hand', 'graveyard', 'exile', 'command', 'sideboard', 'library', 'revealed']);
+const PLAYABLE_FROM = new Set(['hand', 'graveyard', 'exile', 'command', 'sideboard', 'library', 'revealed', PIXI_SANDBOX_FREE]);
 // Whole-zone operations: a source zone, a destination, and how many cards.
 const ZONE_SOURCES = ['library', 'graveyard', 'exile', 'command', 'sideboard', 'revealed'];
 const ZONE_TARGETS = ['hand', 'battlefield', 'graveyard', 'exile', 'libraryTop', 'libraryBottom', 'libraryShuffle', 'command', 'sideboard'];
@@ -807,13 +811,13 @@ function moveCard(state, id, to, labels, quiet = false) {
     const from = pixiSandboxZoneOf(state, id);
     // A card that moves is no longer the one exiled with a permanent.
     const own = state.cards[id] && { ...state.cards[id], exiledWith: null };
-    // The face played is up on the stack and the battlefield only; so are the marks of its casting.
+    // The face played is up on the stack, on the battlefield and set aside only; so are the marks of its casting.
     const { copies: _copies, exileAfter: _after, ...plain } = own ?? {};
-    const card = own && (to === 'stack' ? own : to === 'battlefield' ? plain : pixiSandboxFrontUp(plain));
+    const card = own && (to === 'stack' ? own : ['battlefield', PIXI_SANDBOX_FREE].includes(to) ? plain : pixiSandboxFrontUp(plain));
     if (!from || !card || (!ZONES.includes(to) && to !== 'libraryTop' && to !== 'libraryBottom') || to === 'library') return state;
     const zones = withoutCard(state.zones, id);
-    // A token that leaves the battlefield stops existing.
-    if (card.token && to !== 'battlefield') {
+    // A token that leaves the battlefield stops existing, but for one only set aside.
+    if (card.token && to !== 'battlefield' && to !== PIXI_SANDBOX_FREE) {
         const { [id]: _gone, ...cards } = state.cards;
         const gone = from === 'battlefield' ? dropAttachments({ ...state, cards, zones }, id, labels) : { ...state, cards, zones };
         return log(gone, fill(labels.logTokenGone, { name: card.name }));
@@ -832,8 +836,8 @@ function moveCard(state, id, to, labels, quiet = false) {
     else zones[to] = [...zones[to], id];
     // A card put on top is a card the player knows is there.
     const seen = to === 'libraryTop' ? [...new Set([...state.seen ?? [], id])] : state.seen;
-    // Tapped or not is settled once the action is done (see settleEntering).
-    const entering = enteringPlay && card.entersTapped ? [...state.entering ?? [], id] : state.entering;
+    // Tapped or not is settled once the action is done (see settleEntering); a card put back from the free area did not enter.
+    const entering = enteringPlay && from !== PIXI_SANDBOX_FREE && card.entersTapped ? [...state.entering ?? [], id] : state.entering;
     const placed = { ...state, cards, seen, zones, ...(entering ? { entering } : {}) };
     const moved = leavingPlay ? dropAttachments(placed, id, labels) : placed;
     // Playing and resolving say so themselves: one line per action.
@@ -967,7 +971,8 @@ function withOffers(previous, next, answered) {
     }
     const gone = previous.zones.battlefield.filter(id => !next.zones.battlefield.includes(id));
     offerAll(gone.filter(id => next.zones.graveyard.includes(id)), 'dies');
-    offerAll(gone, 'leaves');
+    // Setting a permanent aside is not a move of the game.
+    offerAll(gone.filter(id => !next.zones[PIXI_SANDBOX_FREE].includes(id)), 'leaves');
     // Exiled cards that may be played: when they are exiled, and again each turn they still may.
     for (const id of next.zones.exile) {
         if (canPlayExiled(next, id) && (newTurn || !canPlayExiled(previous, id))) offer({ cardId: id, play: true });
@@ -1573,6 +1578,14 @@ function reduceAction(state, action, labels) {
         return startIfReady({ ...state, toBottom: Math.min(state.zones.hand.length, pixiMulliganBottom(state.mulligans, state.freeMulligans)) }, labels);
     case 'move':
         return moveCard(state, action.id, action.to, labels);
+    // Dropped around the board: it stays there, the last one dropped on top.
+    case 'setAside': {
+        const place = pixiSandboxPlace(action);
+        const from = pixiSandboxZoneOf(state, action.id);
+        if (!place || !from) return state;
+        const placed = updateCard(moveCard(state, action.id, PIXI_SANDBOX_FREE, labels, true), action.id, card => ({ ...card, place }));
+        return from === PIXI_SANDBOX_FREE ? placed : log(placed, fill(labels.logSetAside, { name: state.cards[action.id].name }));
+    }
     case 'tap': {
         if (pixiSandboxZoneOf(state, action.id) !== 'battlefield') return state;
         const card = state.cards[action.id];
@@ -1837,7 +1850,7 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
 /**
  * Where a card may be dragged: the zones of its menu, the battlefield (which
  * plays it, as its menu does) and, for an Equipment or an Aura in play, each
- * permanent it can go on.
+ * permanent it can go on; anywhere else, it is set aside.
  */
 export function pixiSandboxGameCardDrops(state, card, zone, labels = defaultPixiSandboxGameLabels) {
     const menu = pixiSandboxGameCardMenu(state, card, zone, labels);
@@ -1846,6 +1859,7 @@ export function pixiSandboxGameCardDrops(state, card, zone, labels = defaultPixi
     return [
         ...DESTINATIONS.filter(({ to }) => has(`move:${to}`)).map(({ label, to }) => ({ id: to, label: labels[label] })),
         ...menu.filter(item => item.id.startsWith('attach:')).map(item => ({ id: item.id, label: item.label, target: item.id.slice('attach:'.length) })),
+        ...(state.kept ? [{ id: PIXI_SANDBOX_FREE, label: labels.toFree, anywhere: true }] : []),
     ];
 }
 
@@ -2210,6 +2224,8 @@ function sceneCard(state, id, zone, labels) {
         tapActs: state.kept && zone === 'battlefield' && (card.tapped || manaOf(state, card).length <= 1),
         token: card.token,
         typeLine: card.typeLine,
+        // Set aside: where it lies, with none of the marks of a card in the game.
+        ...(zone === PIXI_SANDBOX_FREE ? { actionable: false, knownToViewer: false, place: card.place } : {}),
     };
 }
 
@@ -2221,6 +2237,7 @@ const TABLE_ZONES = [
     { id: 'sideboard', zone: 'sideboard' },
     // Cards revealed by an ability, face up until they are chosen or put away.
     { id: 'revealed', zone: 'revealed' },
+    { id: PIXI_SANDBOX_FREE, zone: PIXI_SANDBOX_FREE },
 ];
 
 /** The scene `PixiGame` draws for a sandbox game: one local player and the action bar. */
@@ -2328,7 +2345,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             restart: () => ({ type: 'restart', seed: seed() }),
             token: () => (/^\d+$/u.test(argument ?? '') ? { type: 'token', index: Number(argument) } : null),
             dismiss: () => ({ type: 'dismiss' }),
-            random: () => (state.kept && state.zones[argument]?.length ? { type: 'randomOpen', zone: argument } : null),
+            random: () => (state.kept && PIXI_SANDBOX_RANDOM_ZONES.includes(argument) && state.zones[argument].length ? { type: 'randomOpen', zone: argument } : null),
             'random-discard': () => (state.kept && state.zones.hand.length ? { type: 'randomPick', zone: 'hand', count: 1, discard: true } : null),
             'pick-yes': () => (state.pending?.op === 'confirm' ? { type: 'confirm' } : null),
             'pick-stop': () => (state.pending ? { type: 'stopPick' } : null),
@@ -2402,6 +2419,12 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
         if (!drop) return null;
         if (drop.target) return { type: 'attach', id, target: drop.target };
         if (zone === 'hand' && state.toBottom > 0) return { type: 'bottom', id };
+        if (drop.anywhere) {
+            const place = pixiSandboxPlace(event);
+            return place && { type: 'setAside', id, ...place };
+        }
+        // A permanent set aside is put back, not played; a spell is cast, for nothing.
+        if (zone === PIXI_SANDBOX_FREE && !pixiSandboxIsSpell(state.cards[id].typeLine)) return { type: 'move', id, to: drop.id };
         return drop.id === 'battlefield' && PLAYABLE_FROM.has(zone) ? { type: 'play', id } : { type: 'move', id, to: drop.id };
     }
     if (event.kind !== 'card-action') return null;

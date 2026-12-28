@@ -88,7 +88,38 @@ export interface PixiZoneListEntry { id: string; name: string; count: number; ca
 export const PIXI_ZONE_LIST_ZONES: readonly PixiZoneListZone[];
 /** The zone-list settings from the visual preferences. */
 export function pixiZoneListSettings(preferences: Partial<PixiVisualPreferenceValues> | null): PixiZoneListSettings;
-/** Whether a player's zone unrolls as a list: a sideboard for its owner only. */
+/** Whether the viewer may see a card's face. */
+export function pixiCardFaceShown(card: Record<string, unknown> | null | undefined): boolean;
+/** A box on the table, in its pixels. */
+export interface PixiTableBox { x0: number; x1: number; y0: number; y1: number }
+/** Where an unrolled zone lies, and the size and spacing of its cards; it scrolls when they need more. */
+export interface PixiBoardZonePlace {
+    cardHeight: number;
+    cardWidth: number;
+    direction: 'column' | 'row';
+    height: number;
+    step: number;
+    width: number;
+    x: number;
+    y: number;
+}
+/** The places of the local player's unrolled zones around the board; null for one without room. */
+export function pixiBoardZones(table: {
+    board: PixiTableBox;
+    boxes?: PixiTableBox[];
+    counts?: Partial<Record<PixiZoneListZone, number>>;
+    hand?: PixiTableBox | null;
+    height: number;
+    left?: number;
+    right?: number;
+    seat?: PixiTableBox | null;
+    top?: number;
+    width: number;
+}): Partial<Record<PixiZoneListZone, PixiBoardZonePlace | null>>;
+/** The width of a card laid around the board (an unrolled zone, the free area). */
+export function pixiAsideCardWidth(height: number, width?: number): number;
+/** The height a short table keeps above the board for its top row, starting at `top`. */
+export function pixiTopRowReserve(height: number, top: number): number;
 /** A player's marker (dungeon, initiative, monarch, city's blessing, the Ring), drawn as a card beside their permanents. */
 export interface PixiPlayerMarker {
     id: string;
@@ -102,6 +133,7 @@ export interface PixiPlayerMarker {
 export const PIXI_MARKER_MODIFIERS: readonly string[];
 export const PIXI_DUNGEONS: Readonly<Record<string, { name: string; imageUrl: string; rooms: Record<string, readonly [number, number, number, number]> }>>;
 export function pixiPlayerMarkers(ruleModifiers: unknown, playerId: string): PixiPlayerMarker[];
+/** Whether a player's zone unrolls: a sideboard for its owner only. */
 export function pixiZoneListed(settings: PixiZoneListSettings, player: { local?: boolean } | null, zoneId: string): boolean;
 /** A zone's known cards newest first, copies grouped; `hidden` counts what the viewer may not see. */
 export function pixiZoneListEntries(zone: { cards?: Record<string, unknown>[]; count?: number } | null): { entries: PixiZoneListEntry[]; total: number; hidden: number };
@@ -579,12 +611,26 @@ export function pixiFloatingMenuPlacement(
     viewport: { width: number; height: number },
     margin?: number,
 ): { left: number; top: number };
-/** Where a sandbox card may be dragged: a zone (`target` null) or another permanent (`target`, its card id). */
-export interface PixiSandboxDrop { id: string; label: string; target: string | null }
-/** A sandbox card's `drops`; the table emits `sandbox-drop` `{ cardId, to }` with the drop's id. */
+/**
+ * Where a sandbox card may be dragged: a zone (`target` null), another permanent (`target`, its card id),
+ * or `anywhere`: the free area, every place no other drop takes.
+ */
+export interface PixiSandboxDrop { id: string; label: string; target: string | null; anywhere?: true }
+/**
+ * A sandbox card's `drops`; the table emits `sandbox-drop` `{ cardId, to }` with the drop's id, and for the
+ * free area `x` and `y`, the card's centre in fractions of the table. The scene gives it back as the `place`
+ * of a card of the zone `free`.
+ */
 export function pixiSandboxCardDrops(scene: Record<string, unknown> | null | undefined, card: Record<string, unknown> | null | undefined): PixiSandboxDrop[];
 /** A table this short gives a player alone the whole height. */
 export const PIXI_SOLO_MAX_HEIGHT: number;
+/** The zone of the cards set aside around the board. */
+export const PIXI_SANDBOX_FREE: 'free';
+export function pixiSandboxPlace(point: { x?: unknown; y?: unknown } | null | undefined): PixiSandboxPoint | null;
+/** The centre, in pixels, of a card set at `place`: whole on the table, clear of `covers` on its right. */
+export function pixiSandboxFreeSpot(place: PixiSandboxPoint, card: { height: number; width: number }, table: { height: number; width: number }, covers?: PixiTableBox[]): PixiSandboxPoint;
+/** What a drop at a point means: the drop of the smallest box there, null when that box does not take the card, else `anywhere`. */
+export function pixiSandboxDropMeaning<B>(point: PixiSandboxPoint, boxes: B, drops: PixiSandboxDrop[], dropAt: (point: PixiSandboxPoint, boxes: B) => string | null): string | null;
 export const PIXI_SANDBOX_DRAG_DISTANCE: number;
 export const PIXI_SANDBOX_LONG_PRESS_MS: number;
 type PixiSandboxPoint = { x: number; y: number };
@@ -879,7 +925,7 @@ export type PixiSandboxGameState = Record<string, unknown> & {
     name: string;
     /** The cards whose place in the library the player learned; a shuffle forgets them. */
     seen: string[];
-    zones: Record<'library' | 'hand' | 'battlefield' | 'stack' | 'graveyard' | 'exile' | 'command' | 'sideboard' | 'revealed', string[]>;
+    zones: Record<'library' | 'hand' | 'battlefield' | 'stack' | 'graveyard' | 'exile' | 'command' | 'sideboard' | 'revealed' | 'free', string[]>;
     kept: boolean;
     turn: number;
     life: number;
@@ -889,8 +935,8 @@ export type PixiSandboxGameEvent =
     | { kind: 'action'; actionId: string }
     | { kind: 'card-action'; actionId: string; cardId: string }
     | { kind: 'card-double-click'; cardId: string }
-    /** A dragged card: `to` is one of its `drops`. */
-    | { kind: 'card-drop'; cardId: string; to: string }
+    /** A dragged card: `to` is one of its `drops`; `x` and `y` place it in the free area. */
+    | { kind: 'card-drop'; cardId: string; to: string; x?: number; y?: number }
     | { kind: 'zone-action'; actionId: string; count?: number };
 
 export const PIXI_SANDBOX_OPENING_HAND: number;

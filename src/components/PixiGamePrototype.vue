@@ -120,7 +120,7 @@
             class="pixi-orb-float"
           >{{ orbHits[player.id].delta > 0 ? '+' : '−' }}{{ Math.abs(orbHits[player.id].delta) }}</em></span>
         </button>
-        <!-- Zone lists: the public piles unrolled as names; a click on one is a click on its card. -->
+        <!-- Zone lists: an opponent's public piles unrolled as names (mine are the strips below). -->
         <div v-if="openZoneLists(player).length" class="pixi-zone-lists">
           <PixiZoneList
             v-for="chip in openZoneLists(player)"
@@ -279,6 +279,24 @@
         </div>
       </div>
     </template>
+
+    <!-- My piles unrolled as cards around the board. -->
+    <PixiZoneStrip
+      v-for="{ player, zone } in boardStrips.filter(strip => strip.count)"
+      :key="`strip-${zone.id}`"
+      :player="player"
+      :zone="zone"
+      :labels="labels"
+      :place="zonePlaces[zone.id]"
+      :highlight="!sandboxBar"
+      :back-url="magicCardBackUrl"
+      :image-url="domImageUrl"
+      :class="{ 'pixi-zone-strip-nowhere': zonePlaces[zone.id] === null }"
+      @hover="emitCardHover"
+      @leave="leaveCardHover"
+      @pick="(card, event) => pickZoneListCard(card, { player, zone }, event)"
+      @press="(card, event) => pressZoneCard(card, { player, zone }, event)"
+    />
 
     <!-- Spectators: each deck's identity, top three and plan, from the
          host's matchup context. Every block is a data-broadcast-slot. -->
@@ -727,6 +745,7 @@
         :data-controller="stackOwner(stackFocus)?.id"
         :data-card-id="stackFocus.card?.id"
         :title="[stackFocus.detail || stackFocus.name, stackOwner(stackFocus)?.title].filter(Boolean).join(' · ')"
+        @pointerdown="pressStackItem(stackFocus, $event)"
         @click="handleStackClick(stackFocus)"
       >
         <PixiCardArt :src="domImageUrl(stackFocus.imageUrl || magicCardBackUrl)" :name="stackFocus.name" :type-line="stackFocus.typeLine || stackKindLabel(stackFocus)" :mana-cost="stackFocus.manaCost || ''" />
@@ -747,6 +766,7 @@
           :data-controller="stackOwner(item)?.id"
           :data-card-id="item.card?.id"
           :title="[item.name, stackOwner(item)?.title].filter(Boolean).join(' · ')"
+          @pointerdown="pressStackItem(item, $event)"
           @click="handleStackClick(item)"
           @mouseenter="stackFocusId = item.id"
           @mouseleave="stackFocusId = null"
@@ -1332,15 +1352,26 @@
       </p>
     </div>
 
-    <!-- A dragged card: the zones it may go to, shown while it is held, and the card under the pointer. -->
+    <!-- A dragged card: the zones it may go to, each where it is on the table, the piles that are
+         only a number over the seat, and the card under the pointer. Around them is the free area. -->
     <div v-if="sandboxDrag" ref="sandboxDropLayer" class="pixi-sandbox-drops" aria-hidden="true">
       <span
-        v-for="drop in sandboxDrag.zones"
-        :key="drop.id"
+        v-for="(box, index) in sandboxDrag.boxes"
+        :key="index"
         class="pixi-sandbox-drop"
-        :class="{ over: sandboxDrag.over === drop.id }"
-        :data-drop="drop.id"
-      >{{ drop.label }}</span>
+        :class="{ over: box.label && sandboxDrag.over === box.id, shut: !box.label }"
+        :data-drop="box.id"
+        :style="box.style"
+      >{{ box.label }}</span>
+      <div v-if="sandboxDrag.piles.length" class="pixi-sandbox-piles" data-drop="" :style="sandboxDrag.pilesStyle">
+        <span
+          v-for="drop in sandboxDrag.piles"
+          :key="drop.id"
+          class="pixi-sandbox-drop"
+          :class="{ over: sandboxDrag.over === drop.id }"
+          :data-drop="drop.id"
+        >{{ drop.label }}</span>
+      </div>
       <span
         v-for="target in sandboxDrag.targets"
         :key="target.id"
@@ -1348,7 +1379,12 @@
         :class="{ over: sandboxDrag.over === target.id }"
         :style="target.style"
       />
-      <figure class="pixi-sandbox-ghost" :style="{ transform: `translate(${sandboxDrag.x}px, ${sandboxDrag.y}px) translate(-50%, -60%)` }">
+      <figure
+        class="pixi-sandbox-ghost"
+        :class="{ aside: sandboxDrag.aside }"
+        :data-label="sandboxDrag.aside"
+        :style="{ width: `${sandboxDrag.width}px`, transform: `translate(${sandboxDrag.x}px, ${sandboxDrag.y}px) translate(-50%, -60%)` }"
+      >
         <img v-if="sandboxDrag.imageUrl" :src="domImageUrl(sandboxDrag.imageUrl)" alt="" draggable="false">
         <figcaption v-else>
           {{ sandboxDrag.name }}
@@ -1456,6 +1492,8 @@ import PixiActivity from './PixiActivity.vue';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
+import PixiZoneStrip from './PixiZoneStrip.vue';
+import { usePixiBoardZones } from './usePixiBoardZones.mjs';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
@@ -1491,6 +1529,8 @@ import {
     pixiSeatCounters,
 } from '../helpers/PixiSandbox.mjs';
 import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDrag.mjs';
+import { PIXI_SANDBOX_FREE, pixiSandboxDropMeaning, pixiSandboxFreeSpot } from '../helpers/PixiSandboxFree.mjs';
+import { pixiAsideCardWidth, pixiTopRowReserve } from '../helpers/PixiBoardZones.mjs';
 
 const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
@@ -1646,6 +1686,7 @@ const pickDestination = ref('hand');
 // The card being dragged on a sandbox table: where it is, and where it may go.
 const sandboxDrag = ref(null);
 const sandboxDropLayer = ref(null);
+const drawerElement = ref(null);
 // The last press was a finger or a pen: a long press opens a card's menu, not the browser's.
 const sandboxTouch = ref(false);
 const visualSceneLatch = new VisualSceneLatch();
@@ -2046,6 +2087,7 @@ let opponentHandLayer = null;
 let handViews = [];
 let livePlayerViews = [];
 let linkedExileViews = [];
+let freeViews = [];
 let livePlayerAnchors = new Map();
 // The near (middle-facing) edge of each player's board, in screen pixels.
 let livePlayerBoardEdges = new Map();
@@ -3056,7 +3098,7 @@ function indexLiveSceneViews() {
             }
         }
     }
-    for (const view of linkedExileViews) {
+    for (const view of [...linkedExileViews, ...freeViews]) {
         if (view.cardId) {
             liveCardPositions.set(view.cardId, {
                 rotation: view.rotation,
@@ -3125,6 +3167,7 @@ function resetLiveSceneIndexes() {
     handViews = [];
     livePlayerViews = [];
     linkedExileViews = [];
+    freeViews = [];
     livePlayerAnchors = new Map();
 }
 function createLiveCardView(card, player, zone, indexedViews) {
@@ -3269,10 +3312,16 @@ function renderLiveScene() {
             return view;
         });
     });
+    // The cards set aside around the board (a playtest), the last one dropped on top.
+    freeViews = allPlayers.value.flatMap(player => freeZoneCards(player).map(card => {
+        const view = createLiveCardView(card, player, PIXI_SANDBOX_FREE, indexedViews);
+        cardLayer.addChild(view);
+        return view;
+    }));
     destroyStaleLiveViews(indexedViews);
     const currentIds = new Set([...livePlayerViews.flatMap(entry => [
         ...entry.permanentViews, ...entry.handViews, ...(entry.zoneViews ?? []),
-    ]), ...linkedExileViews].map(view => view.cardId));
+    ]), ...linkedExileViews, ...freeViews].map(view => view.cardId));
     for (const id of liveCardPositions.keys()) {
         if (!currentIds.has(id)) liveCardPositions.delete(id);
     }
@@ -3648,6 +3697,7 @@ function layoutScene() {
             drawerWidth: drawerCoverWidth(width),
             height,
             opponentCount: opponents.length,
+            topReserve: boardStrips.value.some(strip => strip.zone.id === 'sideboard' && strip.count) ? pixiTopRowReserve(height, TOP_ROW) : 0,
             width,
         });
     tableLayout.value = layout;
@@ -3703,8 +3753,78 @@ function layoutScene() {
             view.filters = out ? [eliminatedFilter()] : null;
         }
     }
+    layoutFreeViews(width, height);
     drawTable(layout, height, seatBoards);
     drawCombat();
+    measureBoardZones();
+}
+
+// Where a short table's top row starts: under the sandbox's notice.
+const TOP_ROW = 28;
+const freeZoneCards = player => (sandboxBar.value ? (player.zones ?? []).find(zone => zone.id === PIXI_SANDBOX_FREE)?.cards ?? [] : []);
+
+// The open stack-and-log drawer: the edge it slides to, and the height its lines take now.
+function drawerBox(width) {
+    const covered = drawerShown.value ? drawerCoverWidth(width) : 0;
+    if (!covered || !drawerElement.value) return [];
+    const { bottom, top } = drawerElement.value.getBoundingClientRect();
+    const table = tableRoot.value.getBoundingClientRect();
+    return [{ x0: width - covered - 8, x1: width, y0: top - table.top, y1: bottom - table.top }];
+}
+
+// A card set aside lies exactly where it was dropped, at once: it does not glide there.
+function layoutFreeViews(width, height) {
+    const size = pixiAsideCardWidth(height, width);
+    const cardSize = { height: size * (cardHeight / cardWidth), width: size };
+    freeViews.forEach((view, index) => {
+        const spot = pixiSandboxFreeSpot(view.sceneCard.place, cardSize, { height, width }, drawerBox(width));
+        placeLiveView(view, spot.x, spot.y, 0, cardSize.width / cardWidth, 500 + index);
+        if (view.hovered) return;
+        view.position.set(view.restX, view.restY);
+        view.rotation = 0;
+        view.scale.set(view.restScale);
+    });
+}
+
+const viewBox = view => ({
+    x0: view.restX - (cardWidth * view.restScale) / 2,
+    x1: view.restX + (cardWidth * view.restScale) / 2,
+    y0: view.restY - (cardHeight * view.restScale) / 2,
+    y1: view.restY + (cardHeight * view.restScale) / 2,
+});
+
+const boxAround = (xs, ys) => ({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+
+function localBoardBox() {
+    const quad = pixiBoardQuad(tableLayout.value.local.board);
+    return boxAround(quad.map(point => point.x), quad.map(point => point.y));
+}
+
+// The hand's cards at rest; an empty hand keeps the room of a few, to drop one there.
+function localHandBox(height) {
+    const { cardWidth: size, centerX } = tableLayout.value.local.hand;
+    const xs = handViews.filter(view => view.visible).map(view => view.restX);
+    const half = size * 0.6;
+    return { x0: Math.min(centerX - size, ...xs.map(x => x - half)), x1: Math.max(centerX + size, ...xs.map(x => x + half)), y0: height - size * 1.35, y1: height };
+}
+
+// What the canvas knows of the table around the board, for the unrolled zones (usePixiBoardZones.mjs).
+function boardZoneGeometry() {
+    if (!app || !boardStrips.value.length || !tableLayout.value || tableLayout.value.portrait) return null;
+    const { height, width } = app.screen;
+    const covered = drawerShown.value ? drawerCoverWidth(width) : 0;
+    const board = localBoardBox();
+    return {
+        board,
+        boxes: [...drawerBox(width), ...freeViews.map(viewBox)],
+        counts: Object.fromEntries(boardStrips.value.map(({ count, zone }) => [zone.id, count])),
+        hand: localHandBox(height),
+        height,
+        // The top row ends before the card preview and the stack's cards.
+        right: width - covered - width * 0.025 - Math.min(height * 0.32, width * 0.24),
+        ...(sandboxBar.value ? {} : { top: board.y0 }),
+        width,
+    };
 }
 
 function boardCenterAnchor(board) {
@@ -4063,9 +4183,27 @@ function zoneListed(player, zoneId) {
 
 // An empty pile takes no room.
 function openZoneLists(player) {
-    if (!layers.value.plates) return [];
+    if (!layers.value.plates || player.local) return [];
     return zoneChips(player).filter(chip => chip.count > 0 && zoneListed(player, chip.id));
 }
+
+// My piles, unrolled as cards around the board. A match on a narrow table has no margin for them;
+// a playtest keeps the empty ones too: a card can be dropped there.
+const boardStrips = computed(() => {
+    const player = displayPlayers.value.find(candidate => candidate.local);
+    if (!player || !layers.value.plates || portrait.value) return [];
+    if (!sandboxBar.value && tableHostSize.value.width && tableHostSize.value.width <= 700) return [];
+    return (player.zones ?? [])
+        .filter(zone => zoneListed(player, zone.id))
+        .map(zone => ({ count: Math.max(zone.cards?.length ?? 0, Number(zone.count) || 0), player, zone }))
+        .filter(strip => strip.count || sandboxBar.value);
+});
+const { measure: measureBoardZones, places: zonePlaces, seat: seatBox } = usePixiBoardZones({
+    busy: () => Boolean(sandboxDrag.value),
+    geometry: () => boardZoneGeometry(),
+    tableRoot,
+});
+watch(() => boardStrips.value.map(strip => `${strip.zone.id}:${strip.count > 0}`).join(), () => layoutScene(), { flush: 'post' });
 
 function seatCounters(player) {
     return pixiSeatCounters(player);
@@ -4329,14 +4467,14 @@ const sandboxGesture = pixiSandboxGesture({
         const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         sandboxDrag.value = {
             ...sandboxDrag.value,
-            over: sandboxDropUnder(point),
+            ...dropMeaning(subject, point),
             x: point.x - table.left,
             y: point.y - table.top,
         };
     },
     onDrop: (subject, point) => {
-        const to = sandboxDropUnder(point);
-        if (to) emit('sandbox-drop', { cardId: String(subject.card.id), to });
+        const { aside, over: to } = dropMeaning(subject, point);
+        if (to) emit('sandbox-drop', { cardId: String(subject.card.id), to, ...(aside ? asidePlace(point) : {}) });
     },
     onEnd: () => { sandboxDrag.value = null; },
     onLongPress: subject => {
@@ -4349,13 +4487,15 @@ const sandboxGesture = pixiSandboxGesture({
         previewCard.value = null;
         const table = tableRoot.value?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         sandboxDrag.value = {
+            aside: '',
             imageUrl: subject.card.imageUrl ?? '',
             name: subject.card.name ?? '',
             over: null,
             targets: subject.drops.filter(drop => drop.target).map(drop => ({ id: drop.id, style: sandboxTargetStyle(drop.target) })).filter(target => target.style),
+            width: pixiAsideCardWidth(table.height || 0, table.width),
             x: point.x - table.left,
             y: point.y - table.top,
-            zones: subject.drops.filter(drop => !drop.target),
+            ...dropBoxes(subject),
         };
     },
 });
@@ -4369,12 +4509,54 @@ function sandboxTargetStyle(cardId) {
     return { height: `${height}px`, left: `${corner.x}px`, top: `${corner.y}px`, width: `${width}px` };
 }
 
-function sandboxDropUnder(point) {
+const boxStyle = ({ x0, x1, y0, y1 }) => ({ height: px(y1 - y0), left: px(x0), top: px(y0), width: px(x1 - x0) });
+
+// Where a dragged card may go: the battlefield, the hand, the unrolled zones and the stack where they
+// are, the other piles over the seat. A box the card does not take (no label) still is not the free area.
+function dropBoxes({ drops, payload }) {
+    const zones = drops.filter(drop => !drop.target && !drop.anywhere);
+    const label = id => zones.find(drop => drop.id === id)?.label ?? '';
+    const boxes = [];
+    const add = (id, box) => boxes.push({ id, label: label(id), style: boxStyle(box) });
+    if (app && tableLayout.value) {
+        const { height } = app.screen;
+        add('battlefield', localBoardBox());
+        add('hand', localHandBox(height));
+        for (const { zone } of boardStrips.value) {
+            const place = zonePlaces.value[zone.id];
+            if (place) add(zone.id, { x0: place.x - 4, x1: place.x + place.width + 4, y0: place.y - 4, y1: place.y + place.height + 4 });
+        }
+        // The stack takes a card as the battlefield does: it is played.
+        const table = tableRoot.value.getBoundingClientRect();
+        const stack = payload.zone === 'stack' ? null : tableRoot.value.querySelector('.pixi-stack-showcase')?.getBoundingClientRect();
+        if (stack?.width) add('battlefield', { x0: stack.left - table.left, x1: stack.right - table.left, y0: stack.top - table.top, y1: stack.bottom - table.top });
+    }
+    return {
+        boxes,
+        piles: zones.filter(drop => !boxes.some(box => box.id === drop.id)),
+        pilesStyle: seatBox.value ? boxStyle(seatBox.value) : null,
+    };
+}
+
+// The zone under the pointer, or the free area around them all (`aside`, what the card says it does there).
+function dropMeaning(subject, point) {
+    const over = sandboxDropUnder(point, subject.drops);
+    return { aside: subject.drops.find(drop => drop.anywhere && drop.id === over)?.label ?? '', over };
+}
+
+// Where the held card's centre is (it hangs a little above the pointer), in fractions of the table.
+function asidePlace(point) {
+    const table = tableRoot.value.getBoundingClientRect();
+    const cardSize = pixiAsideCardWidth(table.height, table.width) * (cardHeight / cardWidth);
+    return { x: (point.x - table.left) / table.width, y: (point.y - table.top - cardSize * 0.1) / table.height };
+}
+
+function sandboxDropUnder(point, drops) {
     const zones = [...sandboxDropLayer.value?.querySelectorAll('[data-drop]') ?? []]
         .map(element => ({ box: element.getBoundingClientRect(), id: element.dataset.drop }));
     const targets = [...sandboxDropLayer.value?.querySelectorAll('.pixi-sandbox-drop-target') ?? []]
         .map((element, index) => ({ box: element.getBoundingClientRect(), id: sandboxDrag.value?.targets[index]?.id }));
-    return pixiSandboxDropAt(point, [...zones, ...targets]);
+    return pixiSandboxDropMeaning(point, [...zones, ...targets], drops, pixiSandboxDropAt);
 }
 
 function pressSandboxCard(card, payload, event) {
@@ -4395,6 +4577,13 @@ function pressSandboxView(view, event) {
     const press = event?.nativeEvent ?? event;
     if (!view.sceneCard || !Number.isFinite(press?.clientX)) return;
     pressSandboxCard(view.sceneCard, sandboxCardPayload(view), press);
+}
+
+// A card on the stack, shown beside the board.
+function pressStackItem(item, event) {
+    if (!item.card) return;
+    const player = allPlayers.value.find(entry => entry.local);
+    pressSandboxCard(item.card, { card: item.card.raw ?? item.card, player: player?.raw ?? player, zone: 'stack' }, event);
 }
 
 // A card of the open zone viewer.
@@ -5019,7 +5208,8 @@ function zoneAnchor(playerId, zoneId) {
     if (zoneId === 'hand' && player?.local) return { x: table.width / 2, y: table.height * 0.93 };
     const id = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(String(playerId)) : String(playerId);
     const seat = root.querySelector(`.pixi-player-hud[data-player-id="${id}"]`);
-    const element = seat?.querySelector(`.pixi-zone-chip[data-zone="${zoneId}"]`) ?? seat?.querySelector('.pixi-avatar') ?? seat;
+    const newest = [...root.querySelectorAll(`.pixi-zone-strip[data-zone="${zoneId}"][data-player-id="${id}"] > *`)].at(-1);
+    const element = newest ?? seat?.querySelector(`.pixi-zone-chip[data-zone="${zoneId}"]`) ?? seat?.querySelector('.pixi-avatar') ?? seat;
     const box = element?.getBoundingClientRect?.();
     if (!box || (!box.width && !box.height)) return null;
     return { x: box.left - table.left + box.width / 2, y: box.top - table.top + box.height / 2 };
@@ -5906,7 +6096,7 @@ button {
 .pixi-zone-chip.open { border-color: var(--gold-soft); color: var(--ink); outline: none; }
 .pixi-zone-chip.actionable { border-color: #59b3ff; box-shadow: 0 0 .8cqh rgb(89 179 255 / 45%); }
 
-/* Zone lists: above my seat, below an opponent's. */
+/* Zone lists, below an opponent's seat. */
 .pixi-zone-lists {
     position: absolute;
     left: 0;
@@ -5919,17 +6109,6 @@ button {
     pointer-events: auto;
 }
 
-/* Mine are always there: one column in the margin left of the battlefield (which
-   starts at 14cqw), beside the phase track when the table has one. */
-.pixi-player-hud-local .pixi-zone-lists {
-    bottom: calc(100% + .8cqh);
-    left: 6.4cqh;
-    flex-flow: column nowrap;
-    align-items: stretch;
-    width: calc(12cqw - 6.4cqh);
-    max-height: 48cqh;
-}
-.pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { left: 0; width: 12cqw; max-height: 62cqh; }
 .pixi-player-hud-opponent .pixi-zone-lists { top: calc(100% + .8cqh); align-items: flex-start; }
 
 /* The zone viewer's operations on the whole pile (sandbox). */
@@ -6573,8 +6752,12 @@ button {
     color: #f6dfa6;
 }
 
-/* Dragging a card: the battlefield in the middle, the hand along the bottom,
-   the other zones in a column on the left, each big enough for a thumb. */
+/* No room for this one: its chip still opens it. */
+.pixi-zone-strip-nowhere { display: none; }
+
+/* Dragging a card: each zone where it is, the other piles over the seat, the free area around them. */
+.pixi-sandbox-dragging .pixi-zone-viewer { opacity: 0; }
+.pixi-sandbox .pixi-stack-showcase button { touch-action: none; }
 /* A phone on its side is shorter than a match table's minimum: the hand must stay on screen. */
 .pixi-sandbox.pixi-game-prototype { min-height: 0; }
 .pixi-sandbox { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -6583,15 +6766,21 @@ button {
     position: absolute;
     z-index: 60;
     inset: 0;
-    display: grid;
-    grid-template: repeat(6, minmax(0, 1fr)) / minmax(110px, 18%) minmax(0, 1fr);
-    gap: 6px;
-    padding: 8px;
-    background: rgb(8 10 13 / 35%);
+    background: rgb(8 10 13 / 20%);
     pointer-events: none;
 }
+.pixi-sandbox-piles {
+    position: absolute;
+    bottom: 8px;
+    left: 8px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 4px;
+}
 .pixi-sandbox-drop {
-    grid-column: 1;
+    position: absolute;
+    box-sizing: border-box;
     display: grid;
     place-content: center;
     border: 2px dashed rgb(244 241 234 / 45%);
@@ -6602,12 +6791,27 @@ button {
     font-weight: 700;
     text-align: center;
 }
-.pixi-sandbox-drop[data-drop="battlefield"] { grid-area: 1 / 2 / 5 / 3; background: rgb(16 19 24 / 30%); }
-.pixi-sandbox-drop[data-drop="hand"] { grid-area: 5 / 2 / 7 / 3; background: rgb(16 19 24 / 55%); }
+.pixi-sandbox-piles .pixi-sandbox-drop { position: static; line-height: 1.1; background: #101318; }
+.pixi-sandbox-drop[data-drop="battlefield"] { background: rgb(16 19 24 / 30%); }
+.pixi-sandbox-drop[data-drop="hand"] { background: rgb(16 19 24 / 55%); }
+.pixi-sandbox-drop.shut { visibility: hidden; }
 .pixi-sandbox-drop.over { border-color: #e0b85c; border-style: solid; background: rgb(224 184 92 / 34%); }
 .pixi-sandbox-drop-target { position: absolute; border: 2px solid #59b3ff; border-radius: 6px; }
 .pixi-sandbox-drop-target.over { border-color: #e0b85c; background: rgb(224 184 92 / 34%); }
-.pixi-sandbox-ghost { position: absolute; top: 0; left: 0; width: clamp(64px, 15cqh, 120px); margin: 0; opacity: .9; }
+.pixi-sandbox-ghost { position: absolute; top: 0; left: 0; margin: 0; opacity: .9; }
+.pixi-sandbox-ghost.aside::after {
+    content: attr(data-label);
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #12161b;
+    color: #f4f1ea;
+    font-size: 12px;
+    white-space: nowrap;
+    transform: translate(-50%, 4px);
+}
 .pixi-sandbox-ghost img { display: block; width: 100%; border-radius: 5%; box-shadow: 0 8px 20px rgb(0 0 0 / 60%); }
 .pixi-sandbox-ghost figcaption { padding: 8px; border-radius: 6px; background: #12161b; color: #f4f1ea; font-size: 12px; }
 
@@ -6626,18 +6830,14 @@ button {
 }
 
 /* The layout places the seat's top inline: without it the box is as tall as what it holds,
-   so its lists (above the box) never cover its name, its mana or its chips. */
+   so nothing placed around the seat covers its name, its mana or its chips. */
 @container (min-width: 701px) {
     .pixi-sandbox .pixi-player-hud-local { top: auto !important; }
 }
 
-/* The hand takes the bottom middle there: the seat stays in the margin left of the battlefield,
-   its portrait and name in the corner, its chips on their own lines above, then its lists. */
-@container (min-width: 701px) and (max-height: 520px) {
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 30cqh; }
-}
-
-/* A window about as tall as wide: the hand comes as close to the seat. */
+/* A phone on its side, or a window about as tall as wide: the hand takes the bottom middle, so the
+   seat stays in the margin left of the battlefield, its portrait and name in the corner, its chips
+   on their own lines above. */
 @container ((min-width: 701px) and (max-height: 520px)) or ((min-width: 701px) and (max-aspect-ratio: 3/2)) {
     .pixi-sandbox .pixi-player-hud-local { --av: min(9.5cqh, 5cqw); flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
     .pixi-sandbox .pixi-player-hud-local .pixi-player-identity { display: contents; }
@@ -6681,28 +6881,8 @@ button {
     /* One seat and no opponent: the seat moves up under the notice, clear of the hand. */
     /* (The layout places the seat inline: these win over it here only.) */
     .pixi-sandbox .pixi-player-hud-local { top: 40px !important; bottom: auto !important; }
-    /* Its lists go under it, side by side, in the half of the table no opponent uses. */
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists {
-        top: calc(100% + 6px);
-        bottom: auto;
-        flex-flow: row nowrap;
-        align-items: flex-start;
-        width: calc(100cqw - 24px);
-        max-width: none;
-        max-height: 24cqh;
-    }
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-list { flex: 1 1 0; min-width: 0; max-height: 24cqh; }
-    /* A match this narrow has no margin for them: its piles open from the seat. */
-    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-lists { display: none; }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { display: flex; flex-wrap: wrap; }
     .pixi-sandbox .pixi-counter-inspector { top: calc(40px + 12cqh); }
-}
-
-/* A small phone on its side: narrow and short, the battlefield starts right under the
-   seat, so the lists stay a column in its left margin. */
-@container (max-width: 700px) and (max-height: 520px) {
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { flex-flow: column nowrap; width: 12cqw; max-height: 55cqh; }
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-list { flex: 0 1 auto; }
 }
 
 .pixi-zone-inspector {

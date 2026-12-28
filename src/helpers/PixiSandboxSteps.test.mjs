@@ -284,4 +284,25 @@ describe('enters tapped', () => {
         const fresh = play(play(start, { type: 'play', id, face: 0 }), { type: 'restart', seed: 2 });
         expect(fresh.cards[id].name).toBe('Slip');
     });
+
+    test('a card set aside comes back as it was: no question, its face kept, and no zone counts it', () => {
+        const start = game({ Crypt: { ...shock, at: 'battlefield' }, Triome: { typeLine: 'Land', entersTapped: true }, Slip: { typeLine: 'Instant', faces: [{ name: 'Slab', typeLine: 'Land' }] } });
+        const drag = (state, name, to, place = {}) => pixiSandboxGameReduce(state, pixiSandboxGameAction(state, { kind: 'card-drop', cardId: idOf(state, name), to, ...place }));
+        let state = drag(drag(start, 'Crypt', 'free', { x: 0.1, y: 0.1 }), 'Triome', 'free', { x: 0.2, y: 0.1 });
+        expect(state.zones.free).toHaveLength(2);
+        const back = pixiSandboxGameAction(state, { kind: 'card-drop', cardId: idOf(state, 'Crypt'), to: 'battlefield' });
+        expect(back).toEqual({ type: 'move', id: idOf(state, 'Crypt'), to: 'battlefield' });
+        // Neither the random pick nor the filter reads the free area.
+        const panel = pixiSandboxBar(pixiSandboxGameScene(click(state, 'random:hand'))).random;
+        expect(panel.zones.map(entry => entry.id)).toEqual(['hand', 'graveyard', 'library', 'exile', 'sideboard']);
+        expect(panel.cards).toHaveLength(state.zones.hand.length);
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'random:free' })).toBeNull();
+        state = drag(drag(state, 'Crypt', 'battlefield'), 'Triome', 'battlefield');
+        expect([state.pending, tapped(state, 'Crypt'), tapped(state, 'Triome'), state.life]).toEqual([null, false, false, 20]);
+        const id = idOf(state, 'Slip');
+        state = drag(play(state, { type: 'play', id, face: 0 }), 'Slab', 'free', { x: 0.5, y: 0.1 });
+        state = drag(state, 'Slab', 'battlefield');
+        expect(state.cards[id].name).toBe('Slab');
+        expect(drag(state, 'Slab', 'hand').cards[id].name).toBe('Slip');
+    });
 });
