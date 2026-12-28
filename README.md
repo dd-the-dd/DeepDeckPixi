@@ -188,7 +188,9 @@ plays it (taps it on the battlefield). A card can also be dragged: while it is
 held, the zones it may go to appear, and an Equipment or an Aura can be dropped
 on a permanent. On a touch screen one tap taps a permanent (or opens the menu of
 any other card) and a long press opens the menu. The command and menu letters work from the
-keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
+keyboard: a card's letters act on the card under the pointer, wherever it is shown (hand,
+battlefield, stack, lists, zone windows), found again at each press, so a still pointer
+acts on the card that slid under it. They do what its menu offers, nothing else. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 commands in the dock, its offers, its pick, the seat's menu and the cards' menus.

@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import {
     PIXI_SANDBOX_MAX_ACTIONS,
     pixiSandboxBar,
+    pixiSandboxCardAt,
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
     PIXI_SANDBOX_DOUBLE_TAP_MS,
@@ -10,6 +11,24 @@ import {
 } from './PixiSandbox.mjs';
 
 describe('sandbox table', () => {
+    test('the card at a point: read again each time, on the canvas or in the page, hidden by what covers it', () => {
+        const canvas = document.createElement('div');
+        const drawn = canvas.appendChild(document.createElement('canvas'));
+        const row = document.createElement('button');
+        row.dataset.cardId = 'g1';
+        const name = row.appendChild(document.createElement('span'));
+        const at = { x: 5, y: 5 };
+        // The hand closes up under a still pointer: the next card is there.
+        const views = [{ sceneCard: { id: 'a' } }, { sceneCard: { id: 'b' } }];
+        const table = element => ({ canvas, elementAt: () => element, hitTest: () => ({ parent: { parent: views[0] } }) });
+        expect(pixiSandboxCardAt(at, table(drawn)).view.sceneCard.id).toBe('a');
+        views.shift();
+        expect(pixiSandboxCardAt(at, table(drawn)).view.sceneCard.id).toBe('b');
+        expect(pixiSandboxCardAt(at, table(name))).toEqual({ id: 'g1' });
+        expect(pixiSandboxCardAt(at, table(document.createElement('div'))), 'a window over the canvas').toBeNull();
+        expect(pixiSandboxCardAt(null, table(drawn))).toBeNull();
+    });
+
     test('the hovered card takes its own menu letters; a real game and a disabled entry take none', () => {
         const sandbox = { sandbox: { actions: [{ id: 'draw', label: 'Draw', shortcut: 'D' }] }, players: [] };
         const card = { id: 'c1', menu: [

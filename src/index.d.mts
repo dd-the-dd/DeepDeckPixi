@@ -614,6 +614,15 @@ export function pixiSandboxTapper(
 /** The enabled entry with this one-letter shortcut, or null. */
 export function pixiSandboxShortcut<T extends PixiSandboxItem>(entries: T[] | null | undefined, key: string): T | null;
 
+/** Whether letters typed with the focus on this element are text. */
+export function pixiTypesText(element: Element | null | undefined): boolean;
+/** The card drawn at a page point now: in the page (`id`), or on the canvas (`view`). */
+export function pixiSandboxCardAt<V = unknown>(point: PixiSandboxPoint | null, table: {
+    canvas: Element | null;
+    elementAt: (point: PixiSandboxPoint) => Element | null;
+    hitTest: (point: PixiSandboxPoint) => V | null;
+}): { id: string } | { view: V } | null;
+
 /** A card of a sandbox deck. `zone`: `library` (default), `sideboard`, or `command` (commander, companion). */
 export interface PixiSandboxDeckCard {
     name: string;

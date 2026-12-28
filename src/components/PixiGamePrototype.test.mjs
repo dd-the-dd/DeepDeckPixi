@@ -1699,6 +1699,47 @@ describe('sandbox table', () => {
         wrapper.unmount();
     });
 
+    test('a letter acts on the card under the pointer in a zone window, again without moving it, never while typing', async () => {
+        const scene = sandboxScene();
+        const menu = [{ id: 'exile', label: 'Exile', shortcut: 'E' }];
+        const pile = ids => ids.map((id, index) => ({ id, name: `Card ${id}`, typeLine: index % 2 ? 'Land' : 'Instant', imageUrl: `https://img/${id}.jpg`, knownToViewer: true, menu }));
+        const withPile = ids => {
+            const next = structuredClone(scene);
+            Object.assign(next.players[0].zones[0], { cards: pile(ids), count: ids.length });
+            return next;
+        };
+        const ids = Array.from({ length: 9 }, (_, index) => `z${index}`);
+        const wrapper = mount(PixiGamePrototype, { props: { scene: withPile(ids) }, attachTo: document.body });
+        await nextTick();
+        await wrapper.vm.openKnownZone(wrapper.props('scene').players[0], wrapper.props('scene').players[0].zones[0]);
+        const press = (key, target = window) => target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+        const exiled = () => (wrapper.emitted('sandbox-card-action') ?? []).map(([event]) => [event.actionId, event.cardId, event.zone]);
+        press('e');
+        expect(exiled(), 'the pointer is nowhere').toEqual([]);
+        // The first card of the window lies under the pointer, whichever it is.
+        const { elementFromPoint } = document;
+        document.elementFromPoint = () => wrapper.element.querySelector('.pixi-zone-inspector-grid > button img');
+        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 200 }));
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('mouseenter');
+        expect(wrapper.get('.pixi-card-preview img').attributes('src')).toContain('z8');
+        press('e');
+        await wrapper.setProps({ scene: withPile(ids.slice(0, -1)) });
+        expect(wrapper.find('.pixi-card-preview').exists(), 'the card that left shows no more').toBe(false);
+        press('E');
+        expect(exiled()).toEqual([['exile', 'z8', 'graveyard'], ['exile', 'z7', 'graveyard']]);
+        // Typing is typing; a check box is not a field.
+        press('e', wrapper.get('.pixi-zone-filters input[type="search"]').element);
+        expect(exiled()).toHaveLength(2);
+        press('e', wrapper.get('.pixi-zone-filters input[type="checkbox"]').element);
+        expect(exiled()).toHaveLength(3);
+        // The pointer left the page.
+        document.dispatchEvent(new MouseEvent('pointerout', { relatedTarget: null }));
+        press('e');
+        expect(exiled()).toHaveLength(3);
+        document.elementFromPoint = elementFromPoint;
+        wrapper.unmount();
+    });
+
     test('a real game ignores the sandbox letters', async () => {
         const scene = sandboxScene();
         delete scene.sandbox;

@@ -586,6 +586,7 @@
             :style="stackOwnerStyle(item)"
             :title="stackOwner(item)?.title"
             :data-controller="stackOwner(item)?.id"
+            :data-card-id="item.card?.id"
             @click="handleStackClick(item)"
             @mouseenter="emitCardHover(item.card ?? item)"
             @mouseleave="leaveCardHover"
@@ -695,6 +696,7 @@
         :class="{ targetable: stackFocus.targetable, resolving: stackFocus === stackShowcase.top, controlled: Boolean(stackOwner(stackFocus)) }"
         :style="stackOwnerStyle(stackFocus)"
         :data-controller="stackOwner(stackFocus)?.id"
+        :data-card-id="stackFocus.card?.id"
         :title="[stackFocus.detail || stackFocus.name, stackOwner(stackFocus)?.title].filter(Boolean).join(' · ')"
         @click="handleStackClick(stackFocus)"
       >
@@ -714,6 +716,7 @@
           :class="{ targetable: item.targetable, controlled: Boolean(stackOwner(item)) }"
           :style="stackOwnerStyle(item)"
           :data-controller="stackOwner(item)?.id"
+          :data-card-id="item.card?.id"
           :title="[item.name, stackOwner(item)?.title].filter(Boolean).join(' · ')"
           @click="handleStackClick(item)"
           @mouseenter="stackFocusId = item.id"
@@ -1187,7 +1190,7 @@
         </div>
         <!-- Scry, surveil: each card with a button per place, one tap each. -->
         <div v-if="zoneSortCards.length" class="pixi-zone-sort">
-          <figure v-for="card in zoneSortCards" :key="card.id" @mouseenter="emitCardHover(card)" @mouseleave="leaveCardHover">
+          <figure v-for="card in zoneSortCards" :key="card.id" :data-card-id="card.id" @mouseenter="emitCardHover(card)" @mouseleave="leaveCardHover">
             <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
             <figcaption>{{ card.name }}</figcaption>
             <button
@@ -1270,6 +1273,7 @@
             v-for="{ card, top } in zoneCardsShown"
             :key="card.id"
             type="button"
+            :data-card-id="card.id"
             :class="{
               linked: card.linkedTo,
               out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
@@ -1445,11 +1449,13 @@ import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
     pixiDockActions,
     pixiSandboxBar,
+    pixiSandboxCardAt,
     pixiSandboxCardDrops,
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
     pixiSandboxShortcut,
     pixiSandboxTapper,
+    pixiTypesText,
     pixiSeatCounters,
 } from '../helpers/PixiSandbox.mjs';
 import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDrag.mjs';
@@ -2714,6 +2720,7 @@ function showPreview(card, zone = '') {
     const url = card && !card.faceDown
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
         : '';
+    previewedCardId = card ? String(card.id) : null;
     previewCard.value = props.cardPreview && url
         ? {
             imageUrl: url,
@@ -2877,7 +2884,6 @@ function createCardView(model, options = {}) {
         const taps = pixiSandboxTapper();
         view.on('pointerover', () => {
             view.hovered = true;
-            hoveredSandboxView = view;
             view.parent.sortableChildren = true;
             view.parent.zIndex = 100;
             view.zIndex = 1000;
@@ -2901,7 +2907,6 @@ function createCardView(model, options = {}) {
         });
         view.on('pointerout', () => {
             view.hovered = false;
-            if (hoveredSandboxView === view) hoveredSandboxView = null;
             view.parent.zIndex = view.parent.restZIndex ?? 0;
             view.zIndex = view.restZIndex ?? view.handIndex ?? 10;
             if (view.hoveredStatsBadge) {
@@ -3814,6 +3819,7 @@ function drawQuadrantAttack(source, rect, middleY, color) {
 }
 
 function updateAnimations() {
+    const moving = animatedViews.size > 0;
     const easing = Math.min(1, 0.17 * app.ticker.deltaTime);
     for (const view of animatedViews) {
         if (view.destroyed) {
@@ -3836,6 +3842,7 @@ function updateAnimations() {
             animatedViews.delete(view);
         }
     }
+    if (moving && !animatedViews.size) refreshSandboxHover();
     // Hand hover: a fixed 180 ms ease-out on the card image only.
     const now = performance.now();
     for (const view of hoverTweens) {
@@ -4216,8 +4223,7 @@ function chooseSandboxMenuEntry(entry) {
 // The sandbox's letters: the open menu's entries first, then the action bar's.
 function handleSandboxShortcut(event) {
     if (!sandboxBar.value || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-    const target = event.target;
-    if (target?.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName)) return;
+    if (pixiTypesText(event.target)) return;
     const menu = sandboxMenu.value;
     const entry = menu ? pixiSandboxShortcut(menu.items, event.key) : null;
     if (entry) {
@@ -4226,11 +4232,11 @@ function handleSandboxShortcut(event) {
         return;
     }
     // With the pointer on a card, its menu's letters act on that card, before the bar's.
-    const hovered = menu ? null : hoveredSandboxCard();
-    const cardEntry = pixiSandboxCardShortcut(props.scene, hovered?.sceneCard, event.key);
+    const hovered = menu ? null : cardUnderPointer();
+    const cardEntry = hovered && !answersPick(hovered) ? pixiSandboxCardShortcut(props.scene, hovered.card, event.key) : null;
     if (cardEntry) {
         event.preventDefault();
-        emitCardAction(cardEntry, sandboxCardPayload(hovered));
+        emitCardAction(cardEntry, hovered.payload);
         return;
     }
     const action = menu ? null : pixiSandboxShortcut(sandboxBar.value.actions, event.key);
@@ -4343,7 +4349,10 @@ function pressZoneCard(card, { player, zone }, event) {
     pressSandboxCard(card, { card: card.raw ?? card, player: player.raw ?? player, zone: zone.id }, event);
 }
 
-const moveSandboxPress = event => sandboxGesture.move(event.pointerId, { x: event.clientX, y: event.clientY });
+function moveSandboxPress(event) {
+    trackPointer(event);
+    sandboxGesture.move(event.pointerId, { x: event.clientX, y: event.clientY });
+}
 const cancelSandboxPress = () => sandboxGesture.cancel();
 function releaseSandboxPress(event) {
     const point = { x: event.clientX, y: event.clientY };
@@ -4352,12 +4361,72 @@ function releaseSandboxPress(event) {
     sandboxGesture.release(event.pointerId, point);
 }
 
-// The card under the pointer, if its view is still on the table.
-let hoveredSandboxView = null;
-function hoveredSandboxCard() {
-    const view = hoveredSandboxView;
-    if (!view || view.destroyed || !view.hovered || !view.sceneCard) return null;
-    return view;
+// Where the mouse is on the page (a finger leaves nothing behind), and the card its preview shows.
+let pointerAt = null;
+let previewedCardId = null;
+function trackPointer(event) {
+    pointerAt = event.pointerType === 'touch' ? null : { id: event.pointerId, x: event.clientX, y: event.clientY };
+}
+function forgetPointer(event) {
+    if (!event.relatedTarget) pointerAt = null;
+}
+
+function hitTestCanvas({ x, y }) {
+    const events = app?.renderer.events;
+    if (!events || !app.renderer.lastObjectRendered) return null;
+    const local = { x: 0, y: 0 };
+    events.mapPositionToPoint(local, x, y);
+    events.rootBoundary.rootTarget = app.renderer.lastObjectRendered;
+    return events.rootBoundary.hitTest(local.x, local.y);
+}
+
+// A card of the scene shown in the page, by its id: with its zone, as the canvas gives it.
+function sceneCardById(id) {
+    const wanted = card => String(card?.id) === id;
+    for (const player of allPlayers.value) {
+        for (const zone of [{ cards: player.hand, id: 'hand' }, { cards: player.battlefield, id: 'battlefield' }, ...player.zones ?? []]) {
+            const card = zone.cards?.find(wanted);
+            if (card) return { card, payload: { card: card.raw ?? card, player: player.raw ?? player, zone: zone.id } };
+        }
+    }
+    const card = (activeScene.value.stack ?? []).map(item => item.card).find(wanted);
+    const player = allPlayers.value.find(entry => entry.local);
+    return card ? { card, payload: { card: card.raw ?? card, player: player?.raw ?? player, zone: 'stack' } } : null;
+}
+
+// The card really under the pointer, wherever it is shown: read from what is drawn now, since
+// cards move under a pointer that does not.
+function cardUnderPointer() {
+    const found = pixiSandboxCardAt(pointerAt, {
+        canvas: canvasHost.value,
+        elementAt: ({ x, y }) => document.elementFromPoint(x, y),
+        hitTest: hitTestCanvas,
+    });
+    if (!found) return null;
+    return found.view ? { card: found.view.sceneCard, payload: sandboxCardPayload(found.view) } : sceneCardById(found.id);
+}
+
+// A click on this card answers what an ability asks: it opens no menu, so its letters do nothing.
+function answersPick({ card, payload }) {
+    const pick = sandboxBar.value?.pick;
+    return pick?.zone === payload.zone && (PICK_VIEWER_ZONES.includes(pick.zone) || pick.pickable.includes(String(card.id)));
+}
+
+// The table was redrawn, or its cards came to rest: the hover follows, and the preview of a card
+// that is no longer under a still pointer goes.
+function refreshSandboxHover() {
+    if (!sandboxBar.value || !pointerAt || sandboxDrag.value) return;
+    const under = cardUnderPointer();
+    const id = under ? String(under.card.id) : null;
+    // A card shown because the keyboard is on it stays.
+    const focused = document.activeElement?.closest?.('[data-card-id]')?.dataset.cardId ?? null;
+    if (previewCard.value && ![id, focused].includes(previewedCardId)) leaveCardHover();
+    // The browser tells the page's elements what the pointer is over; Pixi finds it once told where the pointer is.
+    if (app && canvasHost.value?.contains(document.elementFromPoint(pointerAt.x, pointerAt.y))) {
+        app.renderer.events.onPointerMove(new PointerEvent('pointermove', {
+            clientX: pointerAt.x, clientY: pointerAt.y, isPrimary: true, pointerId: pointerAt.id, pointerType: 'mouse',
+        }));
+    }
 }
 
 function sandboxCardPayload(view) {
@@ -4485,6 +4554,7 @@ function emitCardHover(card) {
 
 function leaveCardHover() {
     previewCard.value = null;
+    previewedCardId = null;
     emit('card-leave');
 }
 
@@ -4496,6 +4566,7 @@ watch(
         if (app) {
             renderLiveScene();
         }
+        refreshSandboxHover();
     },
     { deep: true, flush: 'post' },
 );
@@ -5217,6 +5288,7 @@ onMounted(async () => {
     window.addEventListener('pointerup', releaseSandboxPress);
     window.addEventListener('pointercancel', cancelSandboxPress);
     window.addEventListener('blur', cancelSandboxPress);
+    document.addEventListener('pointerout', forgetPointer);
     updateCompactViewport();
     if (import.meta.env.MODE === 'test') {
         return;
@@ -5250,6 +5322,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('pointerup', releaseSandboxPress);
     window.removeEventListener('pointercancel', cancelSandboxPress);
     window.removeEventListener('blur', cancelSandboxPress);
+    document.removeEventListener('pointerout', forgetPointer);
     sandboxGesture.cancel();
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;

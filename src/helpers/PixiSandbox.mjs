@@ -182,6 +182,28 @@ export function pixiSandboxShortcut(entries, key) {
     return (entries ?? []).find(entry => !entry.disabled && entry.shortcut?.toUpperCase() === wanted) ?? null;
 }
 
+/** A field the player types in, where letters are text: a check box or a button is not one. */
+export function pixiTypesText(element) {
+    if (!element) return false;
+    if (element.isContentEditable || ['SELECT', 'TEXTAREA'].includes(element.tagName)) return true;
+    return element.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'reset', 'submit'].includes(element.type);
+}
+
+/**
+ * The card drawn at `point` now, whatever moved since the pointer did: `{ id }` for one shown in the
+ * page (`data-card-id`), `{ view }` for one on the `canvas`, found by `hitTest`; null for none.
+ * What lies over the canvas hides its cards.
+ */
+export function pixiSandboxCardAt(point, { canvas, elementAt, hitTest }) {
+    const element = point ? elementAt(point) : null;
+    const shown = element?.closest?.('[data-card-id]');
+    if (shown) return { id: shown.dataset.cardId };
+    if (!element || !canvas?.contains(element)) return null;
+    let view = hitTest(point);
+    while (view && !view.sceneCard) view = view.parent;
+    return view ? { view } : null;
+}
+
 /**
  * The entry of a card's own menu whose shortcut is `key`: with the pointer on
  * the card, its letters act on it without opening the menu. Null in a real game.
