@@ -1,8 +1,9 @@
 /**
- * Zone lists: a player's public piles unrolled by their seat as a compact list
- * of card names, like a graveyard spread out on a real table. The local
- * player's are unrolled without a click; the others' when the viewer asks. One helper for every zone and every player, in a sandbox and
- * in a match alike: a list only ever names what the scene shows the viewer.
+ * Which of a player's public piles are unrolled, like a graveyard spread out on
+ * a real table: the local player's without a click, the others' when the viewer
+ * asks. The same rule in a sandbox and in a match. Mine are drawn as cards around
+ * the board (PixiZoneStrip.vue), an opponent's as a compact list of names
+ * (`pixiZoneListEntries`); neither shows more than the scene shows the viewer.
  * The viewer's choices live in the visual preferences (PixiVisualPreferences.mjs).
  */
 
@@ -34,7 +35,8 @@ export function pixiZoneListed(settings, player, zoneId, { sandbox = false } = {
     return Boolean(player.local) || settings.opponents === true;
 }
 
-function visible(card) {
+/** Whether the viewer may see a card's face: a face-down one is never named. */
+export function pixiCardFaceShown(card) {
     const name = typeof card?.name === 'string' ? card.name.trim() : '';
     return Boolean(name) && (!card.faceDown || Boolean(card.knownToViewer));
 }
@@ -54,7 +56,7 @@ export function pixiZoneListEntries(zone) {
     const entries = [];
     const byName = new Map();
     for (const card of [...cards].reverse()) {
-        if (!visible(card)) continue;
+        if (!pixiCardFaceShown(card)) continue;
         const name = card.name.trim();
         const entry = byName.get(name);
         if (entry) {

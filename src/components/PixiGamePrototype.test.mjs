@@ -1847,10 +1847,11 @@ describe('zone lists', () => {
     test('my piles are unrolled without a click, the opponent\'s when asked, never a hidden card; a chip opens the viewer', async () => {
         localStorage.clear();
         const wrapper = mount(PixiGamePrototype, { props: { scene: matchScene(), mode: 'play', visualPreferences: { zoneListOpponents: true } } });
-        const mine = seat(wrapper, 'me').get('.pixi-zone-list[data-zone="graveyard"]');
-        expect(mine.findAll('li').map(item => item.text())).toEqual(['Lightning Bolt×2', 'Brainstorm']);
-        expect(mine.get('.pixi-zone-list-count').text()).toBe('3');
-        expect(seat(wrapper, 'me').find('.pixi-zone-list[data-zone="sideboard"]').exists(), 'a match keeps it in its viewer').toBe(false);
+        // Mine are cards around the board, every copy, the newest last.
+        const mine = wrapper.get('.pixi-zone-strip[data-zone="graveyard"]');
+        expect(mine.findAll('button').map(card => card.attributes('aria-label'))).toEqual(['Lightning Bolt', 'Brainstorm', 'Lightning Bolt']);
+        expect(mine.attributes('aria-label')).toBe('Cimetière');
+        expect(wrapper.findAll('.pixi-zone-strip').map(strip => strip.attributes('data-zone')), 'a match keeps the sideboard in its viewer').toEqual(['graveyard']);
 
         const theirs = seat(wrapper, 'them').get('.pixi-zone-list[data-zone="exile"]');
         expect(theirs.text()).toContain('Swords to Plowshares');
@@ -1860,8 +1861,8 @@ describe('zone lists', () => {
         expect(seat(wrapper, 'them').find('.pixi-zone-list[data-zone="graveyard"]').exists(), 'an empty pile takes no room').toBe(false);
         expect(seat(wrapper, 'them').find('.pixi-zone-list[data-zone="sideboard"]').exists()).toBe(false);
 
-        // Hovering or tapping a name shows the card.
-        const bolt = mine.get('.pixi-zone-list-names button');
+        // Hovering or tapping a card shows it.
+        const bolt = mine.findAll('button').at(-1);
         await bolt.trigger('mouseenter');
         expect(wrapper.get('.pixi-card-preview img').attributes('src')).toContain('bolt.jpg');
         await bolt.trigger('mouseleave');
@@ -1871,29 +1872,30 @@ describe('zone lists', () => {
         expect(wrapper.emitted('card-hover').at(-1)[0].card.id).toBe('g3');
         expect(wrapper.emitted('card-click'), 'nothing to do with it').toBeUndefined();
 
-        // The chip, like the list's own button, opens the full viewer; the list stays.
+        // The chip, like an opponent's list, opens the full viewer; the cards stay.
         await seat(wrapper, 'me').get('.pixi-zone-chip[data-zone="graveyard"]').trigger('click');
         expect(wrapper.get('.pixi-zone-inspector').text()).toContain('Brainstorm');
         wrapper.vm.closeKnownZone();
         await wrapper.vm.$nextTick();
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
-        expect(seat(wrapper, 'me').find('.pixi-zone-list[data-zone="graveyard"]').exists()).toBe(true);
-        await mine.get('.pixi-zone-list-open').trigger('click');
+        expect(wrapper.find('.pixi-zone-strip[data-zone="graveyard"]').exists()).toBe(true);
+        await theirs.get('.pixi-zone-list-open').trigger('click');
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
         wrapper.unmount();
     });
 
-    test('the opponent\'s piles stay folded by default, and a card I may act on is played from my list', async () => {
+    test('the opponent\'s piles stay folded by default, and a card I may act on is played from my pile', async () => {
         localStorage.clear();
         const scene = matchScene();
         scene.players[0].zones[1].cards[0].actionable = true;
         const wrapper = mount(PixiGamePrototype, { props: { scene, mode: 'play' } });
-        expect(wrapper.findAll('.pixi-zone-list')).toHaveLength(1);
-        const bolt = seat(wrapper, 'me').get('.pixi-zone-list-names button');
-        expect(bolt.classes()).toContain('usable');
+        expect(wrapper.findAll('.pixi-zone-list')).toHaveLength(0);
+        const cards = wrapper.findAll('.pixi-zone-strip button');
+        expect(cards.map(card => card.classes().includes('usable'))).toEqual([true, false, false]);
+        const [bolt] = cards;
         await bolt.trigger('click');
         expect(wrapper.emitted('card-click')).toHaveLength(1);
-        expect(wrapper.emitted('card-click')[0][0], 'the copy the engine offers').toMatchObject({ card: { id: 'g1' }, zone: 'graveyard' });
+        expect(wrapper.emitted('card-click')[0][0], 'the very card clicked, in its zone').toMatchObject({ card: { id: 'g1' }, zone: 'graveyard' });
         wrapper.unmount();
     });
 
@@ -1902,7 +1904,8 @@ describe('zone lists', () => {
         const wrapper = mount(PixiGamePrototype, {
             props: { scene: matchScene(), mode: 'play', visualPreferences: { zoneListExile: false, zoneListOpponents: true } },
         });
-        expect(wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone'))).toEqual(['graveyard']);
+        const unrolled = () => wrapper.findAll('.pixi-zone-strip, .pixi-zone-list').map(list => list.attributes('data-zone')).sort();
+        expect(unrolled()).toEqual(['graveyard']);
         // Not listed: the exile chip opens the viewer, as every chip does.
         await seat(wrapper, 'them').get('.pixi-zone-chip[data-zone="exile"]').trigger('click');
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
@@ -1915,18 +1918,18 @@ describe('zone lists', () => {
         ]);
         expect(section.find('[data-preference="spectatorPresentation"]').exists(), 'spectators only').toBe(false);
         await section.get('[data-preference="zoneListExile"] input').setValue(true);
-        expect(wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone')).sort()).toEqual(['exile', 'graveyard']);
+        expect(unrolled()).toEqual(['exile', 'graveyard']);
         await section.get('[data-preference="zoneListOpponents"] input').setValue(false);
         expect(seat(wrapper, 'them').find('.pixi-zone-list').exists(), 'my piles only').toBe(false);
         await section.get('[data-preference="zoneListPinned"] input').setValue(false);
-        expect(wrapper.find('.pixi-zone-list').exists()).toBe(false);
+        expect(unrolled()).toEqual([]);
         expect(JSON.parse(localStorage.getItem('deepdeck-pixi:visual-preferences'))).toEqual({
             zoneListExile: true, zoneListOpponents: false, zoneListPinned: false,
         });
         wrapper.unmount();
 
         const again = mount(PixiGamePrototype, { props: { scene: matchScene(), mode: 'play', visualPreferences: { zoneListPinned: true } } });
-        expect(again.find('.pixi-zone-list').exists(), 'the saved choice wins over the host default').toBe(false);
+        expect(again.find('.pixi-zone-strip').exists(), 'the saved choice wins over the host default').toBe(false);
         again.unmount();
         localStorage.clear();
     });
@@ -2098,10 +2101,8 @@ describe('what the table\'s corners cover (stylesheet)', () => {
         wrapper.unmount();
     });
 
-    test('the sandbox seat is as tall as its content, so the lists above it never cover its chips', () => {
+    test('the sandbox seat is as tall as its content, so nothing placed around it covers its chips', () => {
         const short = style.slice(style.indexOf('@container (min-width: 701px) {'));
         expect(short.match(/\.pixi-sandbox \.pixi-player-hud-local \{([^}]*)\}/u)[1], 'over the top the layout gives inline').toContain('top: auto !important');
-        const lists = rules.find(rule => rule.selectors.includes('.pixi-player-hud-local .pixi-zone-lists'));
-        expect(lists.body).toContain('bottom: calc(100% + .8cqh)');
     });
 });
