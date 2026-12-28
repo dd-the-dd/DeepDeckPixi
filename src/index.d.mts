@@ -1168,3 +1168,31 @@ export function musicLayer(heuristic: AmbientLayer, tension: number | null | und
 export function tensionLayer(level: number): AmbientLayer;
 export function phaseForStep(step?: string): string | undefined;
 export function sceneLayer(scene: Record<string, unknown> | null | undefined): AmbientLayer;
+
+/** What players choose, in words (helpers/PixiGameChoices.mjs). */
+export type PixiChosenValue = { decisionId: string; value: string };
+export type PixiTargetRef = { id: string; kind: 'card' | 'player' | 'stack' };
+export type PixiChoiceNarrator = {
+    observe(event: Record<string, any>): void;
+    sentence(event: Record<string, any>): string | null;
+    castDetails(event: Record<string, any>, later?: readonly Record<string, any>[]): string;
+    modesSentence(event: Record<string, any>): string | null;
+};
+export function pixiChosenValues(instance: Record<string, any> | null | undefined, chosenValues?: Record<string, any> | null): PixiChosenValue[];
+export function pixiChoiceValueText(choice: PixiChosenValue | string, options?: { labels?: unknown; playerName?: (id: string) => string }): string;
+export function pixiCardChoiceText(card: Record<string, any> | null | undefined, options?: { labels?: unknown; playerName?: (id: string) => string }): string;
+export function pixiModeTexts(oracleText?: string | null): string[];
+export function pixiTargetRefs(targets: unknown): PixiTargetRef[];
+export function pixiChoiceNarrator(options?: {
+    cardNames?: Map<string, string>;
+    cardText?: (cardName: string) => string;
+    labels?: unknown;
+    localPlayerId?: string | null;
+    omniscient?: boolean;
+    playerNames?: Map<string, string>;
+}): PixiChoiceNarrator;
+export function pixiIsChoiceEvent(event: Record<string, any> | null | undefined): boolean;
+export function pixiFreshEvents(previous: unknown, next: unknown): Record<string, any>[];
+export function pixiSceneChoices(previous: unknown, next: unknown, options?: { labels?: unknown }): {
+    playerId: string | null; cardName: string; imageUrl: string; kind: string; sequence: number; stackId: string | null; text: string;
+}[];

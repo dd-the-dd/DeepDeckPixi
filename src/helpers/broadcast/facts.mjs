@@ -1,4 +1,5 @@
 import { defaultPixiLabels } from '../PixiLabels.mjs';
+import { pixiTargetRefs } from '../PixiTargetRefs.mjs';
 
 /**
  * Read-only accessors over a Pixi scene (the object the table receives:
@@ -155,10 +156,7 @@ export function stackIsSpell(item) {
 }
 
 export function stackTargetIds(item) {
-    const targets = item?.targets ?? item?.raw?.targets ?? item?.targetIds ?? [];
-    return (Array.isArray(targets) ? targets : [])
-        .map(target => (typeof target === 'string' ? target : target?.cardId ?? target?.playerId ?? target?.id))
-        .filter(Boolean);
+    return pixiTargetRefs(item?.targets ?? item?.raw?.targets ?? item?.targetIds).map(ref => ref.id);
 }
 
 export function stackOracle(item) {

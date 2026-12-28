@@ -69,6 +69,24 @@ describe('Pixi game controls', () => {
         expect(wrapper.find('.pixi-counter-inspector').exists()).toBe(false);
         wrapper.unmount();
     });
+    test('shows what a permanent chose as it entered: on the card, in its preview, and never on a face-down one', async () => {
+        const scene = liveScene();
+        const needle = { chosenValues: [{ decisionId: 'chosenCardName', value: 'Wasteland' }], id: 'needle', imageUrl: '/needle.jpg', name: 'Pithing Needle' };
+        const sun = { id: 'sun', name: 'Caged Sun', raw: { chosenValues: [{ decisionId: 'chosenColor', value: 'U' }] } };
+        const relic = { chosenValues: [{ decisionId: 'chosenPlayer', value: 'p1' }], id: 'relic', name: 'Relic' };
+        scene.players = [{ battlefield: [needle, sun, relic], hand: [], id: 'p1', life: 20, local: true, name: 'Pilot', zones: [] }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        const choice = card => wrapper.vm.sceneCardModel(card, 'battlefield').choice;
+        expect([needle, sun, relic, { id: 'x', name: 'Island' }, { ...needle, faceDown: true }].map(choice))
+            .toEqual(['Wasteland', 'bleu', 'Pilot', '', '']);
+        wrapper.vm.showPreview(needle, 'battlefield');
+        await nextTick();
+        expect(wrapper.get('.pixi-card-preview-choice').text()).toBe('Choix : Wasteland');
+        wrapper.vm.showPreview(needle, 'graveyard');
+        await nextTick();
+        expect(wrapper.find('.pixi-card-preview-choice').exists()).toBe(false);
+        wrapper.unmount();
+    });
     test('opens a graveyard or exile from its table pile and toggles it closed', async () => {
         const scene = liveScene();
         scene.players = [{

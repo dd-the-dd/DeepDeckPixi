@@ -1,4 +1,5 @@
 import { pixiBoardQuad } from './PixiTableLayout.mjs';
+import { pixiTargetRefs } from './PixiTargetRefs.mjs';
 
 /**
  * One table, two view modes. `player` is the seat of someone playing;
@@ -621,6 +622,23 @@ function findBattlefieldCard(scene, cardId) {
     return null;
 }
 
+/** What a stack object targets, as the scenes show it: a permanent, a player, a spell or a card in a pile. */
+function sceneTarget(scenes, id) {
+    for (const scene of scenes) {
+        const permanent = findBattlefieldCard(scene, id)?.card;
+        if (permanent) return { cardId: permanent.id, imageUrl: permanent.imageUrl ?? '', name: permanent.raw?.name ?? permanent.name ?? '' };
+        const player = (scene?.players ?? []).find(candidate => candidate.id === id);
+        if (player) return { name: player.name ?? '', playerId: player.id };
+        const item = (scene?.stack ?? []).find(candidate => candidate.id === id || candidate.card?.id === id);
+        if (item) return { imageUrl: item.imageUrl || item.card?.imageUrl || '', name: pixiStackItemName(item.name ?? item.card?.name ?? ''), stackId: item.id };
+        for (const owner of scene?.players ?? []) {
+            const card = (owner.zones ?? []).flatMap(zone => zone.cards ?? []).find(candidate => candidate.id === id && !candidate.faceDown);
+            if (card) return { imageUrl: card.imageUrl ?? '', name: card.name ?? '' };
+        }
+    }
+    return null;
+}
+
 function cardStats(card) {
     const raw = card?.raw ?? {};
     const power = card?.currentPower ?? raw.currentPower ?? card?.power ?? raw.power;
@@ -664,10 +682,7 @@ export function pixiStackController(item, players = []) {
 }
 
 function stackTargetIds(item) {
-    const targets = item?.targets ?? item?.raw?.targets ?? item?.targetIds ?? [];
-    return (Array.isArray(targets) ? targets : [])
-        .map(target => (typeof target === 'string' ? target : target?.cardId ?? target?.playerId ?? target?.id))
-        .filter(Boolean);
+    return pixiTargetRefs(item?.targets ?? item?.raw?.targets ?? item?.targetIds).map(ref => ref.id);
 }
 
 function cardDamage(card) {
@@ -799,9 +814,7 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
         stackCast = {
             cards: shown.map(item => {
                 const controllerId = stackController(item);
-                const targetId = stackTargetIds(item)[0] ?? null;
-                const targetCard = targetId ? findBattlefieldCard(next, targetId) : null;
-                const targetPlayer = targetId && !targetCard ? playerById(targetId) : null;
+                const targets = stackTargetIds(item).map(id => sceneTarget([next, previous], id)).filter(target => target?.name);
                 return {
                     caster: controllerId ? { id: controllerId, name: playerName(controllerId) } : null,
                     id: item.id,
@@ -810,9 +823,8 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
                     kind: stackKind(item),
                     name: pixiStackItemName(item.name ?? item.card?.name ?? ''),
                     side: controllerId ? sideOf(controllerId) : null,
-                    target: targetCard
-                        ? { cardId: targetCard.card.id, imageUrl: targetCard.card.imageUrl ?? '', name: targetCard.card.name ?? '' }
-                        : targetPlayer ? { name: targetPlayer.name ?? '', playerId: targetPlayer.id } : null,
+                    target: targets[0] ?? null,
+                    targets,
                 };
             }),
             hidden: Math.max(0, stack.length - shown.length),
@@ -891,7 +903,7 @@ export function pixiSpectatorEvents(previous, next, { labels = {} } = {}) {
     const newest = stackCast?.cards.at(-1);
     if (newest) {
         const who = newest.caster?.name ?? '';
-        const target = newest.target ? ` ${text.on} ${newest.target.name}` : '';
+        const target = newest.target ? ` ${text.on} ${newest.targets.map(entry => entry.name).join(', ')}` : '';
         caption = newest.kind === 'spell'
             ? { playerId: newest.caster?.id ?? null, side: newest.side, tag: text.spell, text: `${who ? `${who} ${text.casts} ` : ''}${newest.name}${target}` }
             : { playerId: newest.caster?.id ?? null, side: newest.side, tag: text.ability, text: `${newest.name}${target}` };
