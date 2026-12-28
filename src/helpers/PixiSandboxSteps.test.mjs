@@ -368,3 +368,48 @@ describe('enters tapped', () => {
         expect(drag(state, 'Slab', 'hand').cards[id].name).toBe('Slip');
     });
 });
+
+describe('triggers the table does not see happen are on the card\'s menu', () => {
+    const land = { types: ['Land'] };
+    const manabond = { typeLine: 'Enchantment', at: 'battlefield', abilities: [{ when: 'endStep', steps: [
+        { op: 'moveAll', from: 'hand', to: 'battlefield', filter: land, may: true, skip: 1 },
+        { op: 'moveAll', from: 'hand', to: 'graveyard' },
+    ] }] };
+    const cards = { Manabond: manabond, Maze: { typeLine: 'Land' }, Bear: { typeLine: 'Creature — Bear' } };
+    const menu = (state, name) => pixiSandboxGameCardMenu(state, state.cards[idOf(state, name)], pixiSandboxZoneOf(state, idOf(state, name)));
+    const run = state => play(state, { type: 'ability', id: idOf(state, 'Manabond'), ability: 0 });
+
+    test('an end step trigger puts the lands into play, then discards the rest', () => {
+        const start = game(cards);
+        expect(menu(start, 'Manabond')[0]).toEqual(expect.objectContaining({
+            label: 'End step: You may: All Land cards from Hand to Battlefield, Discard your hand', primary: true,
+        }));
+        expect(pixiSandboxGameOffers(start)).toEqual([]);
+        const asked = run(start);
+        expect(hints(asked)).toEqual(['Yes: All Land cards from Hand to Battlefield']);
+        const done = click(asked, 'pick-yes');
+        expect([zone(done, 'Maze'), zone(done, 'Bear'), done.zones.hand.length, done.pending]).toEqual(['battlefield', 'graveyard', 0, null]);
+        expect(done.zones.battlefield).toHaveLength(9);
+    });
+
+    test('declined, nothing moves and the hand is kept', () => {
+        const start = game(cards);
+        const no = click(run(start), 'pick-stop');
+        expect([no.zones.hand, no.zones.battlefield, no.pending]).toEqual([start.zones.hand, start.zones.battlefield, null]);
+    });
+
+    test('every timing says when, on the battlefield only', () => {
+        const draw = [{ op: 'draw', count: 1 }];
+        const label = (when, rest = {}) => {
+            const state = game({ Card: { typeLine: 'Enchantment', at: 'battlefield', abilities: [{ when, steps: draw, ...rest }] } });
+            const elsewhere = { ...state, zones: { ...state.zones, battlefield: [], graveyard: [idOf(state, 'Card')] } };
+            expect(menu(elsewhere, 'Card').map(entry => entry.id)).not.toContain('ability:0');
+            return menu(state, 'Card')[0].label;
+        };
+        expect(['mainPhase', 'combat', 'endStep', 'attacks', 'damage', 'trigger'].map(when => label(when))).toEqual([
+            'Main phase: Draw 1', 'Combat: Draw 1', 'End step: Draw 1', 'It attacks: Draw 1', 'It deals damage: Draw 1', 'When it triggers: Draw 1',
+        ]);
+        expect(label('chapter', { chapters: [1, 2] })).toBe('Chapter 1, 2: Draw 1');
+        expect(pixiSandboxAbilities({ abilities: [{ when: 'chapter', steps: draw }] })).toEqual([]);
+    });
+});

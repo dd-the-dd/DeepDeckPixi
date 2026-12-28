@@ -24,7 +24,11 @@ import { PIXI_FILTER_NUMBERS, pixiCardFacts, pixiHasSubtype, pixiHasType } from 
  * every time the permanent is played). Triggers the table offers and never runs:
  * `upkeep` and `drawStep` (each new turn), `cast` (a spell that fits the
  * ability's `filter`), `arrives` (a permanent that fits it enters, such as
- * landfall; `other`: not the card itself), `dies` and `leaves`.
+ * landfall; `other`: not the card itself), `dies` and `leaves`. Triggers only
+ * found on the card's menu, since the table does not see them happen:
+ * `mainPhase`, `combat` and `endStep` (their beginning), `attacks`, `damage`
+ * (dealt by the card), `chapter` (of a Saga, its `chapters`) and `trigger`
+ * (anything else the card's text says).
  */
 export const PIXI_SANDBOX_STEP_OPS = Object.freeze([
     'tap', 'sacrifice', 'loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'rest',
@@ -68,7 +72,8 @@ const REST_ORDERS = ['player', 'random'];
 /** What a manual step can suggest in one click, on the ability's own card or the player. */
 export const PIXI_SANDBOX_HINT_OPS = Object.freeze(['move', 'counter', 'tap', 'untap', 'token', 'life', 'draw', 'mill']);
 const HINT_DESTINATIONS = ['hand', 'battlefield', 'graveyard', 'exile', 'libraryTop', 'libraryBottom'];
-const TIMINGS = ['resolve', 'enters', 'activated', 'entering', 'upkeep', 'drawStep', 'cast', 'arrives', 'dies', 'leaves'];
+const TIMINGS = ['resolve', 'enters', 'activated', 'entering', 'upkeep', 'drawStep', 'cast', 'arrives', 'dies', 'leaves',
+    'mainPhase', 'combat', 'endStep', 'attacks', 'damage', 'chapter', 'trigger'];
 // Triggers that look at another card: what it must be.
 const WATCHING = new Set(['cast', 'arrives']);
 const MAX_ABILITIES = 8;
@@ -371,6 +376,11 @@ export function pixiSandboxAbilities(card) {
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
         if (filter) clean.filter = filter;
         if (ability.when === 'arrives' && ability.other === true) clean.other = true;
+        if (ability.when === 'chapter') {
+            const chapters = (Array.isArray(ability.chapters) ? ability.chapters : []).filter(chapter => Number.isInteger(chapter) && chapter > 0).slice(0, MAX_FILTERS);
+            if (!chapters.length) return [];
+            clean.chapters = chapters;
+        }
         return [clean];
     }).slice(0, MAX_ABILITIES);
 }
@@ -409,7 +419,7 @@ export function pixiSandboxStepLabel(step, labels) {
         reveal: 'effectReveal',
         choose: step.may ? 'stepMayChoose' : 'stepChoose',
         pick: acts[step.act] ?? pixiSandboxVerbStep(step) ?? (asksNone ? 'stepMayPick' : 'stepPick'),
-        moveAll: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardHand' : 'stepMoveAll',
+        moveAll: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardHand' : step.filter ? 'stepMoveAllOf' : 'stepMoveAll',
         revealUntil: 'stepRevealUntil',
         gainLife: 'stepGainLife',
         addMana: step.mana ? 'stepAddMana' : 'stepAddManaChoice',
@@ -437,12 +447,21 @@ export function pixiSandboxStepLabel(step, labels) {
         counter: () => step.counter,
         amount: () => (step.amount > 0 ? `+${step.amount}` : String(step.amount).replace('-', '−')),
         mana: () => step.mana,
+        kind: () => filterWords(step.filter, labels),
         per: () => labels[`per${capitalized(step.per)}`] ?? step.per,
         effect: () => pixiSandboxAbilityLabel(step, labels),
     };
     const label = String(labels[key] ?? step.op).replace(/\{(\w+)\}/gu, (match, name) => values[name]?.() ?? match);
     const asks = asksNone && !['stepMayChoose', 'stepMayPick'].includes(key);
     return asks ? String(labels.stepMay ?? '{effect}').replace('{effect}', () => label) : label;
+}
+
+/** What a filter keeps, in a few words: "Creature", "non-Land", "fitting" when it takes more than that to say. */
+function filterWords(filter, labels) {
+    const { types = [], subtypes = [], notTypes = [], notSubtypes = [], basic, permanent } = filter;
+    const simple = subtypes.length < 2 && !filter.any && !PIXI_FILTER_NUMBERS.some(key => filter[key]);
+    const said = [...(basic ? ['Basic'] : []), ...[...notTypes, ...notSubtypes].map(word => `non-${word}`), ...subtypes, ...types, ...(permanent ? ['permanent'] : [])];
+    return simple && said.length ? said.join(' ') : labels.fitting;
 }
 
 /** A token's name as the table shows it: "Eldrazi Spawn 0/1" when the card gives its stats. */
