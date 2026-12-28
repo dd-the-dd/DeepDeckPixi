@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import PixiSandboxTable from './PixiSandboxTable.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
 
@@ -316,24 +316,24 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
-    test('my graveyard is unrolled without a click, and a click on a name opens its card menu', async () => {
+    test('my graveyard is unrolled without a click, and a click on a card opens its menu', async () => {
         localStorage.clear();
         const cards = [...deck.cards, { name: 'Pyroblast', quantity: 2, zone: 'sideboard', typeLine: 'Instant' }];
         const wrapper = mount(PixiSandboxTable, { props: { deck: { ...deck, cards }, seed: 5 }, attachTo: document.body });
         const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
         game.vm.$emit('sandbox-action', { id: 'keep' });
         await wrapper.vm.$nextTick();
-        const lists = () => wrapper.findAll('.pixi-zone-list').map(list => list.attributes('data-zone'));
+        const lists = () => wrapper.findAll('.pixi-zone-strip').map(list => list.attributes('data-zone'));
         expect(lists(), 'an empty pile takes no room').toEqual(['sideboard']);
         const bolts = wrapper.vm.state.zones.library.filter(id => wrapper.vm.state.cards[id].name === 'Lightning Bolt').slice(0, 2);
         for (const cardId of bolts) game.vm.$emit('sandbox-card-action', { actionId: 'move:graveyard', cardId });
         await wrapper.vm.$nextTick();
         expect(lists()).toEqual(['graveyard', 'sideboard']);
 
-        // The two copies are one line; the menu acts on one of them.
-        const line = wrapper.get('.pixi-zone-list[data-zone="graveyard"] .pixi-zone-list-names button');
-        expect(line.text()).toBe('Lightning Bolt×2');
-        await line.trigger('click');
+        // Each copy is a card: the menu acts on the one clicked, the newest here.
+        const copies = wrapper.findAll('.pixi-zone-strip[data-zone="graveyard"] button');
+        expect(copies.map(card => card.attributes('data-card-id'))).toEqual(bolts);
+        await copies[1].trigger('click');
         const items = () => [...document.body.querySelectorAll('.pixi-floating-menu button')];
         expect(items().map(button => button.textContent.trim()))
             .toEqual(expect.arrayContaining(['PlayP', 'BattlefieldB', 'HandH', 'ExileE', 'Library top', 'Library bottom']));
@@ -343,7 +343,7 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.vm.state.zones.graveyard).toEqual([bolts[0]]);
         expect(wrapper.vm.state.zones.hand).toContain(bolts[1]);
 
-        // The chip opens the viewer and leaves the list alone.
+        // The chip opens the viewer and leaves the cards alone.
         await wrapper.get('.pixi-zone-chip[data-zone="graveyard"]').trigger('click');
         expect(wrapper.get('.pixi-zone-inspector').text()).toContain('Lightning Bolt');
         expect(lists()).toEqual(['graveyard', 'sideboard']);
@@ -430,7 +430,7 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
-    test('exiled cards to play are marked in their list and offered; mana is chosen in one tap', async () => {
+    test('exiled cards to play are marked in their pile and offered; mana is chosen in one tap', async () => {
         const spells = [
             { name: 'Impulse', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'exileTop', count: 1, play: 'turn' }] }] },
             { name: 'Manamorphose', quantity: 4, typeLine: 'Instant', abilities: [{ when: 'resolve', steps: [{ op: 'addMana', count: 1 }] }] },
@@ -449,7 +449,7 @@ describe('PixiSandboxTable', () => {
 
         await run('Impulse');
         const [exiled] = wrapper.vm.state.zones.exile;
-        expect(wrapper.get('.pixi-zone-list[data-zone="exile"] li button').classes()).toContain('usable');
+        expect(wrapper.get('.pixi-zone-strip[data-zone="exile"] button').classes()).toContain('usable');
         expect(prompt()[0].text()).toBe(`Play ${wrapper.vm.state.cards[exiled].name} from exile`);
         await prompt()[0].trigger('click');
         expect(wrapper.vm.state.zones.exile).toEqual([]);
@@ -489,7 +489,7 @@ describe('PixiSandboxTable', () => {
 
         wrapper.vm.choose({ kind: 'card-action', actionId: 'move:graveyard', cardId: troll });
         await wrapper.vm.$nextTick();
-        await wrapper.get('.pixi-zone-list[data-zone="graveyard"] h3, .pixi-zone-list[data-zone="graveyard"] button').trigger('click');
+        await wrapper.get('.pixi-zone-chip[data-zone="graveyard"]').trigger('click');
         await wrapper.vm.$nextTick();
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
         game.vm.$emit('sandbox-zone-action', { actionId: 'zone:library:hand', count: 2 });
@@ -498,5 +498,44 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
         expect(prompt()).toHaveLength(2);
         wrapper.unmount();
+    });
+
+    test('a card dragged off the board is set aside there, and a drop on the seat\'s piles goes to the pile', async () => {
+        localStorage.clear();
+        const wrapper = mount(PixiSandboxTable, { props: { deck, seed: 5 }, attachTo: document.body });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        const state = () => wrapper.vm.state;
+        game.vm.$emit('sandbox-action', { id: 'keep' });
+        const [one] = state().zones.library;
+        game.vm.$emit('sandbox-card-action', { actionId: 'move:graveyard', cardId: one });
+        await wrapper.vm.$nextTick();
+        const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+            const pile = this.dataset?.drop === 'exile';
+            const [left, top, width, height] = this.classList.contains('pixi-game-prototype') ? [0, 0, 1000, 800] : pile ? [10, 700, 90, 80] : [0, 0, 0, 0];
+            return { bottom: top + height, height, left, right: left + width, top, width, x: left, y: top };
+        });
+        try {
+            const pointer = (type, clientX, clientY) => new PointerEvent(type, { bubbles: true, button: 0, clientX, clientY, pointerId: 1, pointerType: 'mouse' });
+            const drag = async (x, y) => {
+                wrapper.get(`.pixi-zone-strip [data-card-id="${one}"]`).element.dispatchEvent(pointer('pointerdown', 40, 500));
+                window.dispatchEvent(pointer('pointermove', 200, 300));
+                await wrapper.vm.$nextTick();
+                window.dispatchEvent(pointer('pointermove', x, y));
+                await wrapper.vm.$nextTick();
+                const label = wrapper.get('.pixi-sandbox-ghost').attributes('data-label');
+                window.dispatchEvent(pointer('pointerup', x, y));
+                await wrapper.vm.$nextTick();
+                return label;
+            };
+            expect(await drag(50, 740)).toBe('');
+            expect(state().zones.exile).toEqual([one]);
+            expect(await drag(600, 200)).toBe('Set aside');
+            expect(state().zones.free).toEqual([one]);
+            expect(state().cards[one].place.x).toBe(0.6);
+            expect(state().cards[one].place.y, 'the centre of the held card, a little above the pointer').toBeCloseTo(0.234, 2);
+        } finally {
+            bounds.mockRestore();
+            wrapper.unmount();
+        }
     });
 });

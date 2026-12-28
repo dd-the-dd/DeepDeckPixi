@@ -189,11 +189,16 @@ h(PixiSandboxTable, {
 
 Each card opens a menu of what it can do where it stands; a double-click
 plays it (taps it on the battlefield). A card can also be dragged: while it is
-held, the zones it may go to appear, and an Equipment or an Aura can be dropped
-on a permanent. On a touch screen one tap taps a permanent (or opens the menu of
+held, the zones it may go to appear where they are (the piles that are only a
+number, over the seat), and an Equipment or an Aura can be dropped on a permanent.
+Everything else outside the battlefield is the **free area**: a card dropped there,
+from any zone, stays exactly there, set aside from the game (zone `free`, each card
+with its `place` in fractions of the table). It is not in play, costs nothing, triggers
+nothing and stays over the turns; it can be moved again or dragged to any zone (a
+permanent is put back, not cast). Restart clears it. On a touch screen one tap taps a permanent (or opens the menu of
 any other card) and a long press opens the menu. The command and menu letters work from the
 keyboard: a card's letters act on the card under the pointer, wherever it is shown (hand,
-battlefield, stack, lists, zone windows), found again at each press, so a still pointer
+battlefield, stack, unrolled zones, free area, zone windows), found again at each press, so a still pointer
 acts on the card that slid under it. They do what its menu offers, nothing else. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
@@ -241,19 +246,21 @@ saved on the device (`deepdeck-pixi:visual-preferences`) and are the same in a
 sandbox, a match and a spectated game. The `visualPreferences` prop gives the
 host's defaults; the viewer's choice wins.
 
-- **Zone lists** (`zoneListGraveyard`, `zoneListExile`, `zoneListSideboard`,
-  `zoneListOpponents`, `zoneListPinned`): the local player's graveyard and
-  exile, and in a sandbox their sideboard, are unrolled by their seat as compact
-  lists of card names with their counts, without a click, like a graveyard
-  spread out on a real table. A click or a tap on a name is a click on its card
-  in the viewer: its menu in a sandbox (on one copy when several are grouped),
-  the host's action in a match; hovering shows the card, and it can be dragged
-  out. A pile's chip always opens the viewer. An empty pile takes no room;
-  `zoneListPinned` off removes the lists, `zoneListOpponents` (off by default)
-  adds the opponents'. A face-down card is never named (the list only shows
-  what the scene shows the viewer). The lists sit in the margin left of the
-  battlefield, smaller on a phone on its side; a match on a table under 700px
-  wide has no room for them. Players' seats only.
+- **Unrolled zones** (`zoneListGraveyard`, `zoneListExile`, `zoneListSideboard`,
+  `zoneListOpponents`, `zoneListPinned`): the local player's graveyard and exile,
+  and in a sandbox their sideboard, lie around the board as real cards, like on a
+  real table: the graveyard in a column on the left, its titles showing and the
+  newest card whole; exile in a row at the bottom beside the hand; the sideboard
+  in a row along the top. They are the cards themselves: preview, click (the menu
+  in a sandbox, the host's action in a match), letters, drag. `pixiBoardZones`
+  places them in the room the seat, the hand, the dock and the cards set aside
+  leave: many cards tighten, then scroll; a full hand sends exile to its other
+  side, or over the graveyard; a zone without room keeps its chip. An empty pile takes
+  no room, and a pile's chip always opens the viewer. `zoneListPinned` off rolls
+  them all up. `zoneListOpponents` (off by default) adds the opponents' piles, as
+  lists of names under their seats: their half of the table has no room for the
+  cards. A face-down card only shows its back. A match on a table under 700px wide
+  has no margin for them. Players' seats only (and the Standard spectator view).
 - **Spectator presentation** (`spectatorPresentation`, spectators only):
   `artistic`, the default, is the broadcast view (scoreboard, story rail,
   cinematics); `standard` shows the table as a player sees it, without any

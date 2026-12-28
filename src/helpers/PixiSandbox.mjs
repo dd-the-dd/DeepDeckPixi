@@ -110,6 +110,7 @@ export function pixiSandboxCardMenu(scene, card) {
 /**
  * Where a card of a sandbox table may be dragged: its own `drops`, `{ id, label, target }`.
  * `target` is another permanent (an Equipment's creature); without one, `id` is a zone.
+ * `anywhere` is the free area: every place no other drop takes.
  */
 export function pixiSandboxCardDrops(scene, card) {
     if (!pixiSandboxBar(scene)) return [];
@@ -117,7 +118,7 @@ export function pixiSandboxCardDrops(scene, card) {
     return (Array.isArray(drops) ? drops : [])
         .map(entry => {
             const drop = item(entry);
-            return drop && { id: drop.id, label: drop.label, target: text(entry.target, 80) || null };
+            return drop && { id: drop.id, label: drop.label, target: text(entry.target, 80) || null, ...(entry.anywhere === true ? { anywhere: true } : {}) };
         })
         .filter(Boolean);
 }
