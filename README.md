@@ -155,7 +155,8 @@ There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
 uses, the primary one where the pass button sits. The opening hand is the same as
 in a match (`pixiMulliganActions`): Keep or Mulligan, then the cards for the
-bottom, then turn 1; `deck.freeMulligans` is 1 in Commander, and a host sends an
+bottom, then turn 1. Until then the state refuses every other action but Restart, and no
+card, pile or seat has a menu; `deck.freeMulligans` is 1 in Commander, and a host sends an
 Engine decision's commands with `scene.controls.actions:
 pixiMulliganDecisionActions(decision, { events, freeMulligans })` and receives
 `dock-action`. The primary one is Resolve while a spell is on

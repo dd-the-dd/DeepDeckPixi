@@ -797,11 +797,16 @@ function addTokens(state, sources, labels, line) {
     }, line);
 }
 
+// Until the opening hand is kept, and its cards for the bottom put back, the game has not begun: only these do anything.
+const OPENING_ACTIONS = new Set(['keep', 'mulligan', 'bottom', 'restart']);
+
 /**
  * Applies one action to a sandbox game and returns the new state. An action
- * that means nothing where the card stands returns the state unchanged.
+ * that means nothing where the card stands, or before the opening hand is
+ * kept, returns the state unchanged.
  */
 export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandboxGameLabels) {
+    if (!state.kept && !OPENING_ACTIONS.has(action?.type)) return state;
     const next = reduceAction(state, action, labels);
     return next === state ? state : withOffers(state, next, action);
 }
@@ -1499,7 +1504,8 @@ function pixiSandboxAbilityMenu(card, zone, labels) {
 
 /** The menu of a card where it stands: what the player may do with it. */
 export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiSandboxGameLabels) {
-    if (zone === 'hand' && state.toBottom > 0) return [{ id: 'bottom', label: labels.bottom, primary: true }];
+    // Before the opening hand is kept, a card only shows itself; then the cards for the bottom are chosen.
+    if (!state.kept) return zone === 'hand' && state.toBottom > 0 ? [{ id: 'bottom', label: labels.bottom, primary: true }] : [];
     const items = pixiSandboxAbilityMenu(card, zone, labels);
     if (zone === 'library') items.push({ id: 'tutor', label: labels.takeIt, primary: true });
     else if (PLAYABLE_FROM.has(zone)) {
@@ -1560,7 +1566,7 @@ export function pixiSandboxGameCardDrops(state, card, zone, labels = defaultPixi
  */
 export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandboxGameLabels) {
     const size = state.zones[zone]?.length ?? 0;
-    if (!ZONE_SOURCES.includes(zone) || !size) return [];
+    if (!state.kept || !ZONE_SOURCES.includes(zone) || !size) return [];
     if (zone === 'library') {
         return [
             ...LIBRARY_OPERATIONS.map(operation => ({
@@ -1630,6 +1636,7 @@ export function pixiSandboxGameOffers(state, labels = defaultPixiSandboxGameLabe
 
 /** The player's own menu (a click on the seat's portrait): life, the mana pool and the deck's tokens. */
 export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGameLabels) {
+    if (!state.kept) return [];
     return [
         { id: 'life:-1', label: labels.lifeDown },
         { id: 'life:+1', label: labels.lifeUp },
@@ -1765,7 +1772,7 @@ function sceneCard(state, id, zone, labels) {
     const raw = { id, name: card.name, token: card.token, typeLine: card.typeLine };
     if (card.power != null) Object.assign(raw, { power: card.power, toughness: card.toughness });
     return {
-        actionable: true,
+        actionable: state.kept,
         attachedTo: zone === 'battlefield' ? card.attachedTo ?? null : null,
         counters,
         // Where it may be dragged, and whether a touch opens its menu instead of its quick action.
@@ -1788,7 +1795,7 @@ function sceneCard(state, id, zone, labels) {
         tapped: card.tapped,
         targetable: false,
         // On a touch screen one tap taps a permanent; one with a choice of mana asks first.
-        tapActs: zone === 'battlefield' && (card.tapped || manaOf(state, card).length <= 1),
+        tapActs: state.kept && zone === 'battlefield' && (card.tapped || manaOf(state, card).length <= 1),
         token: card.token,
         typeLine: card.typeLine,
     };
@@ -1938,7 +1945,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
     const zone = pixiSandboxZoneOf(state, id);
     if (!zone || !state.cards[id]) return null;
     if (event.kind === 'card-double-click') {
-        if (zone === 'hand' && state.toBottom > 0) return { type: 'bottom', id };
+        if (!state.kept) return zone === 'hand' && state.toBottom > 0 ? { type: 'bottom', id } : null;
         if (zone === 'battlefield') return { type: 'tap', id };
         if (zone === 'stack') return { type: 'resolve', id };
         if (zone === 'library') return { type: 'tutor', id };

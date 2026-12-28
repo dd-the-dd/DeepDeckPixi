@@ -72,6 +72,42 @@ describe('sandbox game', () => {
         expect(play(state, { type: 'mulligan' }), 'no mulligan once kept').toBe(state);
     });
 
+    test('nothing is playable before the opening hand is kept and its cards for the bottom put back', () => {
+        const opening = createPixiSandboxGame({ ...deck, freeMulligans: 1 }, 3);
+        const closed = (state, handMenu) => {
+            const { sandbox, players: [seat] } = pixiSandboxGameScene(state);
+            const cards = [...seat.zones.flatMap(zone => zone.cards), ...seat.hand];
+            expect(seat.hand.map(card => card.menu.map(item => item.id))).toEqual(seat.hand.map(() => handMenu));
+            expect(seat.zones.flatMap(zone => [...zone.menu, ...zone.cards.flatMap(card => [...card.menu, ...card.drops])])).toEqual([]);
+            expect(cards.some(card => card.actionable || card.playable || card.tapActs), 'no hint that a card can be played').toBe(false);
+            expect([sandbox.playerMenu, sandbox.offers]).toEqual([[], []]);
+            const [id] = state.zones.hand;
+            const [boss] = state.zones.command;
+            for (const action of [
+                { type: 'play', id }, { type: 'play', id: boss }, { type: 'ability', id, ability: 0 }, { type: 'move', id, to: 'battlefield' },
+                { type: 'tap', id }, { type: 'draw' }, { type: 'nextTurn' }, { type: 'extraTurn' }, { type: 'untapAll' }, { type: 'shuffle' },
+                { type: 'look', count: 1 }, { type: 'zoneMove', from: 'library', to: 'hand', count: 1 }, { type: 'tutor', id: state.zones.library[0] },
+                { type: 'token', index: 0 }, { type: 'copyToken', id }, { type: 'life', delta: 1 },
+            ]) expect(play(state, action), action.type).toBe(state);
+            expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: boss })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: state.zones.library[0] })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'card-drop', cardId: id, to: 'battlefield' })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:hand', count: 1 })).toBeNull();
+        };
+        closed(opening, []);
+        expect(pixiSandboxGameAction(opening, { kind: 'card-double-click', cardId: opening.zones.hand[0] })).toBeNull();
+        // The free mulligan changes nothing to it.
+        closed(play(opening, { type: 'mulligan' }), []);
+        const owing = play(opening, { type: 'mulligan' }, { type: 'mulligan' }, { type: 'keep' });
+        closed(owing, ['bottom']);
+        for (const state of [play(opening, { type: 'keep' }), play(owing, { type: 'bottom', id: owing.zones.hand[0] })]) {
+            expect(state.kept).toBe(true);
+            expect(pixiSandboxGameScene(state).players[0].hand.every(card => card.menu.some(item => item.id === 'play') && card.drops.length)).toBe(true);
+            expect(play(state, { type: 'play', id: state.zones.command[0] }).zones.battlefield).toHaveLength(1);
+            expect(play(state, { type: 'nextTurn' }).turn).toBe(2);
+        }
+    });
+
     test('Commander: the first mulligan is free', () => {
         const free = createPixiSandboxGame({ ...deck, freeMulligans: 1 }, 3);
         const state = play(free, { type: 'mulligan' }, { type: 'keep' });
@@ -119,7 +155,7 @@ describe('sandbox game', () => {
     test('tap, untap, counters, and leaving play clears them', () => {
         let state = createPixiSandboxGame({ cards: [{ name: 'Orcish Bowmasters', quantity: 8, typeLine: 'Creature — Orc Archer' }] }, 1);
         const id = state.zones.hand[0];
-        state = play(state, { type: 'play', id }, { type: 'tap', id },
+        state = play(state, { type: 'keep' }, { type: 'play', id }, { type: 'tap', id },
             { type: 'counter', id, kind: 'plusOne', delta: 1 }, { type: 'counter', id, kind: 'plusOne', delta: 1 },
             { type: 'counter', id, kind: 'counters', delta: -1 });
         expect(state.cards[id]).toEqual(expect.objectContaining({ tapped: true, plusOne: 2, counters: 0 }));
@@ -133,7 +169,7 @@ describe('sandbox game', () => {
     });
 
     test('moves to every zone, the library top and bottom included', () => {
-        let state = createPixiSandboxGame(deck, 5);
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
         const [a, b, c] = state.zones.hand;
         state = play(state, { type: 'move', id: a, to: 'graveyard' }, { type: 'move', id: b, to: 'libraryTop' },
             { type: 'move', id: c, to: 'libraryBottom' });
@@ -151,7 +187,7 @@ describe('sandbox game', () => {
             { name: 'Orc Army', typeLine: 'Token Creature — Orc Army', power: '0', toughness: '0', imageUrl: 'https://img/orc.jpg', makers: ['Bitterblossom', 'Orcish Bowmasters'] },
             { name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, imageUrl: '', makers: [] },
         ]);
-        let state = createPixiSandboxGame(deck, 2);
+        let state = play(createPixiSandboxGame(deck, 2), { type: 'keep' });
         // The deck's tokens and life live in the seat's own menu, not in a bar.
         expect(pixiSandboxGameScene(state).sandbox.playerMenu).toEqual([
             { id: 'life:-1', label: 'Life −1' }, { id: 'life:+1', label: 'Life +1' },
@@ -195,13 +231,14 @@ describe('sandbox game', () => {
             ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2], ['revealed', 0],
         ]);
         expect(pixiSandboxBar(scene).actions.map(action => action.id), 'game commands only: the dock').toEqual(['keep', 'mulligan', 'restart']);
-        expect(scene.players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
         expect(scene.status).toBe('Opening hand');
+        expect(pixiSandboxGameScene(play(state, { type: 'keep' })).players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
         expect(JSON.parse(JSON.stringify(scene)), 'the scene is plain data').toEqual(scene);
     });
 
     test('maps the table events to actions, and only what the card offers where it stands', () => {
-        let state = createPixiSandboxGame(deck, 4);
+        const opening = createPixiSandboxGame(deck, 4);
+        let state = play(opening, { type: 'keep' });
         const id = state.zones.hand[0];
         expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'restart' }, () => 5)).toEqual({ type: 'restart', seed: 5 });
         expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'life:-1' })).toEqual({ type: 'life', delta: -1 });
@@ -210,7 +247,7 @@ describe('sandbox game', () => {
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'tap', cardId: id }), 'no tap in hand').toBeNull();
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'move:exile', cardId: id })).toEqual({ type: 'move', id, to: 'exile' });
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'play', cardId: 'gone' })).toBeNull();
-        state = play(state, { type: 'mulligan' }, { type: 'keep' });
+        state = play(opening, { type: 'mulligan' }, { type: 'keep' });
         const inHand = state.zones.hand[0];
         expect(pixiSandboxGameCardMenu(state, state.cards[inHand], 'hand').map(item => item.id)).toEqual(['bottom']);
         expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: inHand })).toEqual({ type: 'bottom', id: inHand });
