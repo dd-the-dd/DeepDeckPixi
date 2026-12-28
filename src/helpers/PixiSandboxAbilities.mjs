@@ -365,7 +365,8 @@ export function pixiSandboxAbilities(card) {
     return declared.flatMap(ability => {
         if (!TIMINGS.includes(ability?.when) || !Array.isArray(ability.steps)) return [];
         const compact = sandboxSteps(ability.steps);
-        if (!compact.some(step => !COST_OPS.has(step.op))) return [];
+        // A loyalty ability moves the counters even when all it does is left to the player.
+        if (!compact.some(step => step.op === 'loyalty' || !COST_OPS.has(step.op))) return [];
         const clean = { when: ability.when, steps: compact };
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
         if (filter) clean.filter = filter;
