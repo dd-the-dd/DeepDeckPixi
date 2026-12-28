@@ -880,7 +880,7 @@
               v-for="hint in sandboxBar.pick.hints"
               :key="hint.id"
               type="button"
-              class="suggested"
+              :class="{ suggested: !hint.quiet }"
               :disabled="hint.disabled"
               @click="emitSandboxAction(hint, $event)"
             >

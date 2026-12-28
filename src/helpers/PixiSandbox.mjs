@@ -26,10 +26,10 @@ function item(entry) {
     };
 }
 
-/** An answer of a pick says what it does: room for a whole effect. */
+/** An answer of a pick says what it does: room for a whole effect. A `quiet` one comes after the main one. */
 function hintItem(entry) {
     const hint = item(entry);
-    return hint && { ...hint, label: text(entry.label, 160) };
+    return hint && { ...hint, label: text(entry.label, 160), ...(entry.quiet === true ? { quiet: true } : {}) };
 }
 
 /** A bar action; one with `items` opens them as a menu (the deck's tokens, say). */

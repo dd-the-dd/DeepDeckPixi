@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
-    createPixiSandboxGame, pixiSandboxGameAction, pixiSandboxGameCardMenu, pixiSandboxGameOffers, pixiSandboxGameReduce, pixiSandboxGameScene, pixiSandboxZoneOf,
+    createPixiSandboxGame, defaultPixiSandboxGameLabels, pixiSandboxGameAction, pixiSandboxGameCardMenu, pixiSandboxGameOffers, pixiSandboxGameReduce, pixiSandboxGameScene, pixiSandboxZoneOf,
 } from './PixiSandboxGame.mjs';
 import { pixiSandboxAbilities, pixiSandboxSearchMatches } from './PixiSandboxAbilities.mjs';
 import { pixiSandboxBar } from './PixiSandbox.mjs';
+import { pixiSandboxVerbLabels, pixiSandboxVerbLabelsFr } from './PixiSandboxVerbs.mjs';
 
 /** A kept game of 40 Plains and `cards` (`{ name: { at, ...card } }`), each in its zone. */
 function game(cards, extra = {}) {
@@ -28,6 +29,67 @@ const pickOf = state => pixiSandboxBar(pixiSandboxGameScene(state)).pick;
 const hints = state => pickOf(state).hints.map(hint => hint.label);
 const zone = (state, name) => pixiSandboxZoneOf(state, idOf(state, name));
 const spell = (steps, rest = {}) => ({ typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps }], ...rest });
+
+describe('the verb of the card, and whose permanent it takes', () => {
+    const removal = (rest = {}) => spell([{ op: 'pick', from: 'battlefield', count: 1, to: 'graveyard', filter: { types: ['Creature'] }, may: true, anyone: true, verb: 'destroy', ...rest }, { op: 'gainLife', per: 'manaValue' }, { op: 'draw', count: 1 }]);
+    const bear = { typeLine: 'Creature — Bear', manaValue: 2, at: 'battlefield' };
+    const cast = (state, name = 'Doom') => offer(play(state, { type: 'play', id: idOf(state, name) }), name);
+
+    test('an opponent\'s permanent is the main answer; the rest of the spell goes on', () => {
+        const start = game({ Doom: removal(), Bear: bear });
+        const played = play(start, { type: 'play', id: idOf(start, 'Doom') });
+        expect(pixiSandboxGameOffers(played)[0].label).toBe('Doom: Destroy 1, Gain life equal to its mana value, Draw 1');
+        let state = cast(start);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ title: 'Doom: Destroy 1', stop: '', pickable: [idOf(state, 'Bear')] }));
+        expect(pickOf(state).hints.map(({ label, quiet }) => [label, quiet])).toEqual([['An opponent\'s permanent', undefined], ['Destroy one of mine', true]]);
+        expect(click(state, 'pick-stop'), 'no third way out').toEqual(state);
+        state = click(state, 'pick-theirs');
+        expect([state.pending, zone(state, 'Bear'), zone(state, 'Doom'), state.life]).toEqual([null, 'battlefield', 'graveyard', 20]);
+        expect(state.log).toEqual(expect.arrayContaining([
+            'Doom: Destroy 1 (an opponent\'s permanent).', 'Doom: Gain life equal to its mana value: by hand, that card is an opponent\'s.',
+        ]));
+        expect(state.zones.hand).toHaveLength(start.zones.hand.length);
+    });
+
+    test('one of mine: the second button, then the card, or the card at once', () => {
+        const start = cast(game({ Doom: removal(), Bear: bear }));
+        const asked = click(start, 'pick-mine');
+        expect([pickOf(asked).text, hints(asked)]).toEqual(['Choose it on the battlefield.', ['An opponent\'s permanent']]);
+        for (const state of [start, asked]) {
+            const done = play(state, pixiSandboxGameAction(state, { kind: 'pick', cardId: idOf(state, 'Bear') }));
+            expect([zone(done, 'Bear'), done.life]).toEqual(['graveyard', 22]);
+            expect(done.log).toContain('Bear: destroyed.');
+        }
+    });
+
+    test('no legal target of mine: a log line, no question', () => {
+        const state = cast(game({ Doom: removal() }));
+        expect([state.pending, zone(state, 'Doom')]).toEqual([null, 'graveyard']);
+        expect(state.log).toContain('Doom: Destroy 1, no target of mine.');
+    });
+
+    test('each verb has its words; without one, the destination, never a sacrifice', () => {
+        const words = { destroy: ['Destroy 1', 'Bear: destroyed.'], sacrifice: ['Sacrifice 1', 'Bear: sacrificed.'], exile: ['Exile 1', 'Bear: exiled.'], return: ['Return 1 to hand', 'Bear: returned to hand.'], odd: ['1 to Graveyard', 'Chose Bear: to Graveyard.'] };
+        for (const [verb, [label, said]] of Object.entries(words)) {
+            const start = game({ Doom: spell([{ op: 'pick', from: 'battlefield', count: 1, to: 'graveyard', verb }]), Bear: bear });
+            const played = play(start, { type: 'play', id: idOf(start, 'Doom') });
+            expect(pixiSandboxGameOffers(played)[0].label).toBe(`Doom: ${label}`);
+            expect(play(cast(start), { type: 'pick', id: idOf(start, 'Bear') }).log).toContain(said);
+        }
+        const own = { typeLine: 'Creature', at: 'battlefield', abilities: [{ when: 'activated', steps: [{ op: 'sacrifice', verb: 'destroy' }, { op: 'draw', count: 1 }] }] };
+        const state = game({ Wall: own });
+        expect(play(state, { type: 'ability', id: idOf(state, 'Wall'), ability: 0 }).log).toContain('Wall: destroyed.');
+    });
+
+    test('something that goes with it can still be declined, and French has every word', () => {
+        const state = cast(game({ Doom: removal({ skip: 2 }), Bear: bear }));
+        expect(pickOf(state).stop).toBe('Choose none');
+        expect(click(state, 'pick-stop').log).not.toContain('Drew 1.');
+        expect(Object.keys(pixiSandboxVerbLabels).filter(key => !pixiSandboxVerbLabelsFr[key])).toEqual([]);
+        const french = { ...defaultPixiSandboxGameLabels, ...pixiSandboxVerbLabelsFr };
+        expect(pixiSandboxGameScene(state, french).sandbox.pick.hints.map(hint => hint.label)).toEqual(['Un permanent adverse', 'Détruire un des miens']);
+    });
+});
 
 describe('random pick', () => {
     const bear = { typeLine: 'Creature — Bear', manaValue: 2, power: '2', toughness: '2' };

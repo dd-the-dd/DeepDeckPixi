@@ -570,7 +570,8 @@ export interface PixiSandboxBar {
         pickable: string[];
         text: string;
         detail: string;
-        hints: PixiSandboxItem[];
+        /** The answers; a `quiet` one comes after the main one. */
+        hints: Array<PixiSandboxItem & { quiet?: boolean }>;
     } | null;
     /**
      * The random pick, while its panel is open: the `zones` it can take from and the one shown, how
@@ -894,6 +895,14 @@ export interface PixiSandboxStep {
     /** `pick`: what happens to permanents that stay on the battlefield. */
     act?: 'tap' | 'untap' | 'counter';
     other?: boolean;
+    /** `pick` (and `sacrifice`, the card itself): the card's own word, on the buttons and in the log; without it, the destination. */
+    verb?: 'destroy' | 'exile' | 'sacrifice' | 'return';
+    /**
+     * `pick` on the battlefield, aimed at any player's permanent: "An opponent's permanent" is the
+     * first answer, one of the player's the second, and nothing is asked without a legal one. Send
+     * `may: true` with it: an older table then lets the player choose none.
+     */
+    anyone?: boolean;
     /** `pick`: part of a cost; a card exiled to pay does not stay under the permanent. */
     cost?: boolean;
     /** `counter`: its kind, `+1/+1` by default. */
@@ -942,6 +951,10 @@ export const PIXI_SANDBOX_PICK_ACTS: readonly string[];
 export const PIXI_SANDBOX_ALL_ZONES: readonly string[];
 export const PIXI_SANDBOX_SORT_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_HINT_OPS: readonly PixiSandboxHint['op'][];
+export const PIXI_SANDBOX_VERBS: readonly NonNullable<PixiSandboxStep['verb']>[];
+/** The words of `verb` and `anyone`, in English (the table's default) and in French, for `sandboxLabels`. */
+export const pixiSandboxVerbLabels: Readonly<Record<string, string>>;
+export const pixiSandboxVerbLabelsFr: Readonly<Record<string, string>>;
 export function pixiSandboxTokenName(step: Pick<PixiSandboxStep, 'token' | 'power' | 'toughness'>): string;
 export const PIXI_SANDBOX_MAX_STEP_COUNT: number;
 export function pixiSandboxAbilities(card: Record<string, unknown> | null | undefined): PixiSandboxAbility[];

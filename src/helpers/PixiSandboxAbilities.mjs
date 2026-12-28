@@ -1,3 +1,4 @@
+import { PIXI_SANDBOX_VERBS, pixiSandboxVerbStep } from './PixiSandboxVerbs.mjs';
 import { PIXI_FILTER_NUMBERS, pixiCardFacts, pixiHasSubtype, pixiHasType } from './PixiSandboxFilter.mjs';
 
 /**
@@ -233,6 +234,8 @@ function sandboxStep(step, depth = 0) {
             if (step.to === 'battlefield' && step.tapped === true) clean.tapped = true;
         } else return manualStep(step);
         if (step.other === true) clean.other = true;
+        // Aimed at any permanent: an opponent's, which is not on this table, or one of the player's.
+        if (step.anyone === true && step.from === 'battlefield' && clean.to) clean.anyone = true;
         // Paid, not kept: cards exiled as a cost do not stay with the permanent.
         if (step.cost === true) clean.cost = true;
     }
@@ -253,6 +256,7 @@ function sandboxStep(step, depth = 0) {
         if (!clean.filter) return manualStep(step);
     }
     if (op === 'exileTop' && PLAY_UNTIL.includes(step.play)) clean.play = step.play;
+    if (['pick', 'sacrifice'].includes(op) && !clean.act && PIXI_SANDBOX_VERBS.includes(step.verb)) clean.verb = step.verb;
     if (op === 'counter') clean.counter = text(step.counter, 20) || '+1/+1';
     if (op === 'move') {
         if (!PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to)) return manualStep(step);
@@ -390,9 +394,11 @@ export function pixiSandboxByHand() {
 /** The label of one step: "Mill 3", "Lose 1", "Search". Manual steps have none. */
 export function pixiSandboxStepLabel(step, labels) {
     const acts = { tap: 'stepTapOthers', untap: 'stepUntapOthers', counter: 'stepCounterOthers' };
+    // Aimed at any permanent, it can always miss the player's: that is no "you may", unless something goes with it.
+    const asksNone = step.may && !(step.anyone && !step.skip);
     const key = step.per ? { loseLife: 'stepLoseLifePer', gainLife: 'stepGainLifePer', draw: 'stepDrawPer', hit: step.by === 'life' ? 'stepHitLifePer' : 'stepHitPer' }[step.op] : {
         tap: 'stepTap',
-        sacrifice: 'stepSacrifice',
+        sacrifice: step.verb === 'destroy' ? 'stepDestroy' : 'stepSacrifice',
         loseLife: 'stepLoseLife',
         discard: 'stepDiscard',
         draw: 'effectDraw',
@@ -401,7 +407,7 @@ export function pixiSandboxStepLabel(step, labels) {
         look: 'effectLook',
         reveal: 'effectReveal',
         choose: step.may ? 'stepMayChoose' : 'stepChoose',
-        pick: acts[step.act] ?? (step.from === 'battlefield' && step.to === 'graveyard' ? 'stepSacrificeOthers' : step.may ? 'stepMayPick' : 'stepPick'),
+        pick: acts[step.act] ?? pixiSandboxVerbStep(step) ?? (asksNone ? 'stepMayPick' : 'stepPick'),
         moveAll: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardHand' : 'stepMoveAll',
         revealUntil: 'stepRevealUntil',
         gainLife: 'stepGainLife',
@@ -434,7 +440,7 @@ export function pixiSandboxStepLabel(step, labels) {
         effect: () => pixiSandboxAbilityLabel(step, labels),
     };
     const label = String(labels[key] ?? step.op).replace(/\{(\w+)\}/gu, (match, name) => values[name]?.() ?? match);
-    const asks = step.may && !['stepMayChoose', 'stepMayPick'].includes(key);
+    const asks = asksNone && !['stepMayChoose', 'stepMayPick'].includes(key);
     return asks ? String(labels.stepMay ?? '{effect}').replace('{effect}', () => label) : label;
 }
 

@@ -71,6 +71,7 @@ const sandboxDeck = {
         { name: 'Stomping Ground', quantity: 4, typeLine: 'Land — Mountain Forest', entersTapped: { life: 2 }, mana: ['{R}', '{G}'], oracleText: 'As Stomping Ground enters, you may pay 2 life. If you don’t, it enters tapped.' },
         { name: 'Arena of Glory', quantity: 2, typeLine: 'Land', mana: ['{R}'], entersTapped: { unless: { filter: { subtypes: ['Mountain'] }, count: 1 } }, oracleText: 'This land enters tapped unless you control a Mountain.' },
         { name: 'Sundering Eruption', quantity: 2, typeLine: 'Sorcery', manaCost: '{2}{R}', manaValue: 3, oracleText: 'Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle.',
+            abilities: [{ when: 'resolve', steps: [{ op: 'pick', from: 'battlefield', count: 1, filter: 'land', to: 'graveyard', verb: 'destroy', anyone: true, may: true }, { op: 'manual' }] }],
             faces: [{ name: 'Volcanic Fissure', typeLine: 'Land', mana: ['{R}'], entersTapped: { life: 3 }, oracleText: 'As this land enters, you may pay 3 life. If you don’t, it enters tapped.' }] },
         demoCard('solitude', 'Solitude', 'Creature — Elemental Incarnation', 2, { zone: 'sideboard' }),
     ],

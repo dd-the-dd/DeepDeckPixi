@@ -103,6 +103,10 @@ The steps that order cards are few, and shared by every card:
   sacrifice, imprint, a wish. With `act`, permanents are tapped, untapped or given
   counters where they are. `choose` is the same among revealed cards; with
   `filters` it takes one card of each ("a card of each type").
+  The step's `verb` (`destroy`, `exile`, `sacrifice`, `return`) is the word on the buttons and
+  in the log; without it they name the destination. With `anyone`, a removal aimed at any
+  permanent: "An opponent's permanent" is the main button, "Destroy one of mine" the second, and
+  nothing is asked when the player has no legal target.
 - `rest`: what is still revealed goes away, in the order the player picks
   (`order: 'player'`, one click to leave it as it lies), at random or as it lies.
 - `sort`: scry and surveil; each card shows a button per place, one tap each.

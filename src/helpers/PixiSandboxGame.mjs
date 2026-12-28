@@ -1,3 +1,4 @@
+import { pixiSandboxVerbLabels, pixiSandboxVerbLog, pixiSandboxVerbMine } from './PixiSandboxVerbs.mjs';
 import { PIXI_OPENING_HAND, defaultPixiMulliganLabels, pixiMulliganActions, pixiMulliganBottom } from './PixiMulligan.mjs';
 import {
     PIXI_SANDBOX_CHOICE_OPS,
@@ -73,6 +74,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     statusBottom: 'Choose {count} to put on the bottom',
     statusTurn: 'Turn {turn}',
     ...defaultPixiMulliganLabels,
+    ...pixiSandboxVerbLabels,
     nextTurn: 'Pass turn',
     extraTurn: 'Extra turn',
     draw: 'Draw',
@@ -179,7 +181,6 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     suggestion: '{card}: {effect}',
     dismiss: 'Dismiss',
     logTapped: '{name}: tapped.',
-    logSacrificed: '{name}: sacrificed.',
     logLifeLost: 'Lost {count} life.',
     logDiscarded: 'Discarded {name}.',
     logSearched: 'Searched the library: {name} to {zone}.',
@@ -238,7 +239,6 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     stepTapOthers: 'Tap {count}',
     stepUntapOthers: 'Untap {count}',
     stepCounterOthers: '{counter} counter on {count}',
-    stepSacrificeOthers: 'Sacrifice {count}',
     stepMoveAll: 'All {from} to {zone}',
     stepDiscardHand: 'Discard your hand',
     stepRevealUntil: 'Reveal until one fits',
@@ -1007,8 +1007,16 @@ function choosable(state, step, zone, picked = [], self = null) {
 /** "Choose N": among the cards of `zone`, one pick each, in order; with nothing to take, none is chosen. */
 function askCards(state, card, step, zone, labels) {
     const fitting = choosable(state, step, zone, [], card.id);
+    // Aimed at any permanent, with none of the player's to take: it was an opponent's, nothing to ask.
+    if (!fitting.length && step.anyone) return onTheirs(state, card, step, labels.logNoneOfMine, labels);
     if (!fitting.length) return { ...log(state, fill(labels.logChoseNothing, { name: card.name })), declined: true };
     return { ...state, lastPicked: [], pending: { op: step.op, zone, count: Math.min(step.count, fitting.length), picked: [] } };
+}
+
+/** What an ability takes is an opponent's: said, and remembered for a later step that would read that card. */
+function onTheirs(state, card, step, template, labels) {
+    const effect = pixiSandboxStepLabel({ ...step, may: false }, labels);
+    return log({ ...state, lastPicked: [{ theirs: true }] }, fill(template, { name: card.name, effect }));
 }
 
 /** A step's amount: its count, or a value of the cards the ability just picked ("its mana value"). */
@@ -1089,7 +1097,7 @@ const STEPS = Object.freeze({
         ? log(updateCard(state, card.id, current => ({ ...current, tapped: true })), fill(labels.logTapped, { name: card.name }))
         : state),
     sacrifice: (state, card, step, labels) => (pixiSandboxZoneOf(state, card.id) === 'battlefield'
-        ? log(moveCard(state, card.id, 'graveyard', labels, true), fill(labels.logSacrificed, { name: card.name }))
+        ? log(moveCard(state, card.id, 'graveyard', labels, true), fill(step.verb === 'destroy' ? labels.logDestroyed : labels.logSacrificed, { name: card.name }))
         : state),
     loseLife: (state, card, step, labels) => {
         const count = amountOf(state, step);
@@ -1248,6 +1256,11 @@ function runSteps(state, run, card, ability, labels) {
         }
         // The part by hand was done for every copy at once.
         if (step.op === 'manual' && run.copy?.done) continue;
+        // "Life equal to its mana value", of a card that is not on this table.
+        if (step.per && current.lastPicked.some(entry => entry.theirs)) {
+            current = log(current, fill(labels.logPerTheirs, { name: card.name, effect: pixiSandboxStepLabel({ ...step, may: false }, labels) }));
+            continue;
+        }
         // "You may": yes or no first, unless the step's own pick can be none.
         const asks = step.may && !PIXI_SANDBOX_CHOICE_OPS.includes(step.op) && !(run.agreed && index === run.from);
         const { declined, ...done } = asks
@@ -1380,7 +1393,7 @@ function pick(state, action, labels) {
             step.tapped
                 ? updateCard(moved, action.id, current => ({ ...current, tapped: true }))
                 : step.cost ? moved : keepWith(moved, source, action.id),
-            fill(labels.logChose, { name: card.name, zone: zoneName(step.to, labels) }),
+            fill(labels[pixiSandboxVerbLog(step)], { name: card.name, zone: zoneName(step.to, labels) }),
         );
         const picked = [...run.picked, action.id];
         const more = run.count > 1 && choosable(chosen, step, run.zone, picked, run.cardId).length > 0;
@@ -1421,7 +1434,7 @@ function stopPick(state, labels) {
     if (run.op === 'castFree') return finishPick(log(state, fill(labels.logCastFreeLeft, { name: card.name })), run, labels);
     if (run.op === 'manual') return finishPick(log(state, fill(labels.logManualDone, { name: card.name })), run, labels);
     if (PIXI_SANDBOX_CHOICE_OPS.includes(run.op)) {
-        if (!step?.may) return state;
+        if (!step?.may || (step.anyone && !step.skip && !run.picked.length)) return state;
         return run.picked.length
             ? finishPick(state, run, labels)
             : finishPick(log(state, fill(labels.logChoseNothing, { name: card.name })), run, labels, step.skip);
@@ -1709,6 +1722,15 @@ function reduceAction(state, action, labels) {
     }
     case 'pick':
         return pick(state, action, labels);
+    // A target of any controller: an opponent's, or one of the player's to click.
+    case 'pickTheirs': {
+        const run = state.pending;
+        const step = runStep(state, run);
+        if (!step?.anyone || run.op !== 'pick' || run.picked.length) return state;
+        return finishPick(onTheirs(state, state.cards[run.cardId], step, labels.logTheirs, labels), run, labels);
+    }
+    case 'pickMine':
+        return runStep(state, state.pending)?.anyone && state.pending.op === 'pick' ? { ...state, pending: { ...state.pending, mine: true } } : state;
     case 'stopPick':
         return stopPick(state, labels);
     // Yes to "you may": the step runs, then the rest.
@@ -2099,14 +2121,22 @@ function waitingPick(state, labels) {
     case 'pick': {
         const allowed = new Set(choosable(state, step, run.zone, run.picked, run.cardId));
         const kinds = (step.filters ?? []).map(filter => [...filter.types, ...filter.subtypes].join(' ')).filter(Boolean).join(', ');
+        // The opponent's first: it nearly always is. Then one of the player's, which can also be clicked at once.
+        const aims = step.anyone && !run.picked.length;
         return {
             ...base,
-            title: step.act
+            ...(aims ? {
+                hints: [
+                    { id: 'pick-theirs', label: labels.pickTheirs },
+                    ...(run.mine ? [] : [{ id: 'pick-mine', label: labels[pixiSandboxVerbMine(step)], quiet: true }]),
+                ],
+            } : {}),
+            title: step.act || step.verb
                 ? fill(labels.pickAct, { card: card.name, effect: pixiSandboxStepLabel({ ...step, count: run.count, may: false }, labels) })
                 : fill(run.op === 'pick' ? labels.pickFrom : labels.pickChoose,
                     { card: card.name, count: run.count, from: zoneName(run.zone, labels), zone: zoneName(step.to, labels) }),
-            stop: step.may ? (run.picked.length ? labels.pickEnough : labels.pickSkip) : null,
-            text: kinds ? fill(labels.pickKinds, { kinds }) : inLibrary && run.count + run.picked.length > 1 ? orderText : '',
+            stop: step.may && !(aims && !step.skip) ? (run.picked.length ? labels.pickEnough : labels.pickSkip) : null,
+            text: aims && run.mine ? labels.pickMineNow : kinds ? fill(labels.pickKinds, { kinds }) : inLibrary && run.count + run.picked.length > 1 ? orderText : '',
             matches: id => allowed.has(id),
         };
     }
@@ -2348,6 +2378,8 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             random: () => (state.kept && PIXI_SANDBOX_RANDOM_ZONES.includes(argument) && state.zones[argument].length ? { type: 'randomOpen', zone: argument } : null),
             'random-discard': () => (state.kept && state.zones.hand.length ? { type: 'randomPick', zone: 'hand', count: 1, discard: true } : null),
             'pick-yes': () => (state.pending?.op === 'confirm' ? { type: 'confirm' } : null),
+            'pick-theirs': () => (state.pending?.op === 'pick' ? { type: 'pickTheirs' } : null),
+            'pick-mine': () => (state.pending?.op === 'pick' ? { type: 'pickMine' } : null),
             'pick-stop': () => (state.pending ? { type: 'stopPick' } : null),
             // `dredge:<cardId>`: only a card that can replace the draw that waits.
             dredge: () => (state.pending?.op === 'dredge' && dredgeChoices(state).includes(argument) ? { type: 'dredge', id: argument } : null),
