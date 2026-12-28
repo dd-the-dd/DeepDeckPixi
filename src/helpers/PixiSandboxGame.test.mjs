@@ -1332,7 +1332,23 @@ describe('sandbox game: other zones, amounts, mana, exiled cards to play, trigge
             { op: 'draw', count: 1 },
         ] }] });
         expect(ability.steps).toEqual([{ op: 'manual' }, { op: 'draw', count: 1 }]);
-        expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'loyalty', amount: 1 }] }] }), 'only a cost').toEqual([]);
+        expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'loseLife', count: 1 }] }] }), 'only a cost').toEqual([]);
+    });
+
+    test('every loyalty ability is offered, at zero and by hand too', () => {
+        const kaito = {
+            name: 'Kaito', quantity: 1, loyalty: '4', typeLine: 'Legendary Planeswalker — Kaito',
+            abilities: [
+                { when: 'activated', steps: [{ op: 'loyalty', amount: 1 }, { op: 'manual', text: 'Create an emblem.' }] },
+                { when: 'activated', steps: [{ op: 'loyalty', amount: 0 }, { op: 'sort', count: 2, to: 'graveyard', who: 'self' }, { op: 'manual', text: 'Draw cards.' }] },
+            ],
+        };
+        let state = createPixiSandboxGame({ name: 'Walker', cards: [kaito, { name: 'Swamp', quantity: 30, typeLine: 'Basic Land — Swamp' }] }, 3);
+        state = pixiSandboxGameReduce(state, { type: 'keep' });
+        const id = Object.values(state.cards).find(card => card.name === 'Kaito').id;
+        state = play(state, { type: 'move', id, to: 'battlefield' });
+        const labels = pixiSandboxGameCardMenu(state, state.cards[id], 'battlefield').map(item => item.label);
+        expect(labels.slice(0, 2)).toEqual(['Loyalty +1, …', 'Loyalty 0, Surveil 2, …']);
     });
 });
 
