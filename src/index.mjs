@@ -18,6 +18,7 @@ export {
 } from './components/broadcast/broadcastModel.mjs';
 export { broadcastImageUrls, preloadBroadcastImages } from './components/broadcast/broadcastImages.mjs';
 export { default as BroadcastCardImage } from './components/broadcast/BroadcastCardImage.vue';
+export { default as PixiNumberField } from './components/PixiNumberField.vue';
 export { default as PixiMatchSound } from './components/PixiMatchSound.vue';
 export * from './helpers/attackAll.mjs';
 export * from './helpers/PixiActivity.mjs';

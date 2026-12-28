@@ -889,6 +889,19 @@
             >
               {{ hint.label }}
             </button>
+            <PixiNumberField
+              v-if="sandboxBar.pick.number"
+              :key="sandboxBar.pick.step"
+              v-model="pickNumber"
+              focused
+              shortcuts
+              label="X"
+              :labels="labels"
+              :action="sandboxBar.pick.number.action"
+              :minimum="sandboxBar.pick.number.minimum"
+              :maximum="sandboxBar.pick.number.maximum"
+              @confirm="count => emitSandboxAction({ id: `${sandboxBar.pick.number.id}:${count}` })"
+            />
             <div v-if="sandboxBar.pick.destinations.length && !sandboxBar.pick.each" class="pixi-sandbox-destinations">
               <button
                 v-for="destination in sandboxBar.pick.destinations"
@@ -1288,25 +1301,16 @@
           role="group"
           :aria-label="labels.zoneOperations"
         >
-          <div v-if="inspectedZone.zone.menu.some(item => item.counted)" class="pixi-zone-ops-count">
-            <button type="button" :aria-label="labels.zoneCountLess" :disabled="zoneOperationCount <= 1" @click="stepZoneCount(-1)">
-              −
-            </button>
-            <label>
-              {{ labels.zoneCount }}
-              <input
-                v-model.number="zoneOperationCount"
-                type="number"
-                min="1"
-                :max="inspectedZoneSize"
-                inputmode="numeric"
-                @change="zoneOperationCount = zoneCountNow"
-              >
-            </label>
-            <button type="button" :aria-label="labels.zoneCountMore" :disabled="zoneOperationCount >= inspectedZoneSize" @click="stepZoneCount(1)">
-              +
-            </button>
-          </div>
+          <PixiNumberField
+            v-if="inspectedZone.zone.menu.some(item => item.counted)"
+            v-model="zoneOperationCount"
+            class="pixi-zone-ops-count"
+            clamp
+            :labels="labels"
+            :label="labels.zoneCount"
+            :minimum="1"
+            :maximum="inspectedZoneSize"
+          />
           <button
             v-for="item in inspectedZone.zone.menu"
             :key="item.id"
@@ -1522,6 +1526,7 @@ import { usePixiBoardZones } from './usePixiBoardZones.mjs';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
+import PixiNumberField from './PixiNumberField.vue';
 import PixiRandomPick from './PixiRandomPick.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
 import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
@@ -1763,6 +1768,8 @@ const zoneGrid = ref(null);
 const zoneFilter = ref([]);
 const zoneSearch = ref('');
 const zoneOperationCount = ref(1);
+// The number typed for a pick that asks for one: an X starts at all the pool pays.
+const pickNumber = ref(0);
 const savedVisualPreferences = ref(loadPixiVisualPreferences());
 const visualPreferences = computed(() => resolvePixiVisualPreferences(savedVisualPreferences.value, props.visualPreferences));
 const zoneListSettings = computed(() => pixiZoneListSettings(visualPreferences.value));
@@ -4331,10 +4338,6 @@ function zoneOperationLabel(item) {
     return String(item.label ?? '').replace('{count}', String(zoneCountNow.value));
 }
 
-function stepZoneCount(delta) {
-    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, zoneCountNow.value + delta));
-}
-
 // A sandbox zone operation (`zone.menu`): the host applies it to its game.
 function emitZoneAction({ player, zone }, item) {
     if (item.disabled) return;
@@ -4411,6 +4414,7 @@ async function openKnownZone(player, zone) {
 // mode; the viewer closes once the pick is made. A next step in the same zone is a new pick.
 const PICK_VIEWER_ZONES = ['library', 'revealed', 'graveyard', 'exile', 'sideboard'];
 watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?.step ?? ''], ([zone, step], [previous]) => {
+    pickNumber.value = sandboxBar.value?.pick?.number?.maximum ?? 0;
     const me = allPlayers.value.find(player => player.local);
     if (!me) return;
     if (PICK_VIEWER_ZONES.includes(zone)) {
@@ -6232,9 +6236,7 @@ button {
     cursor: pointer;
 }
 
-.pixi-zone-ops input { width: 4em; cursor: text; }
-.pixi-zone-ops-count,
-.pixi-zone-ops-count label { display: inline-flex; align-items: center; gap: .6cqh; }
+.pixi-zone-ops input { cursor: text; }
 .pixi-zone-ops button:disabled { opacity: .45; cursor: default; }
 
 

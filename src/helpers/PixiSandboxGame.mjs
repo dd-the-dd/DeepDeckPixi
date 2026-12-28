@@ -24,7 +24,6 @@ import {
     pixiSandboxMaxX,
     pixiSandboxPay,
 } from './PixiSandboxMana.mjs';
-import { PIXI_SANDBOX_MAX_PICK_HINTS } from './PixiSandbox.mjs';
 import { pixiSandboxEnterAnswers, pixiSandboxEntersTapped } from './PixiSandboxEnter.mjs';
 import { PIXI_SANDBOX_MAX_FACES, pixiSandboxFaceUp, pixiSandboxFrontUp } from './PixiSandboxFaces.mjs';
 import { pixiNextCopy, pixiStormCopies } from './PixiSandboxStorm.mjs';
@@ -2097,8 +2096,7 @@ function waitingPick(state, labels) {
         title: fill(labels.pickX, { card: card.name }),
         stop: labels.pickXCancel,
         destinations: [],
-        hints: Array.from({ length: run.count + 1 }, (_, x) => ({ id: `pick-x:${x}`, label: fill(labels.pickXValue, { count: x }) }))
-            .slice(-PIXI_SANDBOX_MAX_PICK_HINTS),
+        number: { id: 'pick-x', action: labels.pickXValue, minimum: 0, maximum: run.count },
         matches: () => false,
     };
     const step = runStep(state, run);

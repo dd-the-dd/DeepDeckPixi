@@ -444,6 +444,28 @@ describe('GameSessionClient', () => {
         expect(unchanged.players[0].zones.hand[0].castCost).toBeUndefined();
     });
 
+    test('Feature: a seat told only its playable cards sees which, and what the opened one asks.', () => {
+        const base = sessionView();
+        const [card] = base.state.players[0].hand;
+        const [action] = base.decision.options.filter(option => option.cardInstanceId === card.instanceId);
+        const pass = { id: 'pass', kind: 'passPriority', playerId: 'player-1' };
+        const told = (playableCards, options) => projectGameSessionView({
+            ...base, decision: { ...base.decision, options }, playableCards,
+        });
+        const cards = [{ cardInstanceId: card.instanceId, castCost: '{5}{U}' }];
+        const closed = told({ cards }, [pass]);
+        const [shown] = closed.players[0].zones.hand;
+        expect(shown.actionState).toEqual({ actionable: true, actions: [], opens: true, options: [] });
+        expect(shown.castCost.text).toBe('5U');
+        expect([closed.opened, closed.directActions.map(option => option.id)]).toEqual([null, ['pass']]);
+
+        const numbers = [{ actionIds: [action.id], decisionId: 'xValue', minimum: 0 }];
+        const { opened, players } = told({ cards, opened: { cardInstanceId: card.instanceId, numbers }, refusal: 'illegalNumber' }, [action, pass]);
+        expect(opened).toEqual({ actions: [action], cardInstanceId: card.instanceId, choices: {}, numbers, refusal: 'illegalNumber' });
+        expect(players[0].zones.hand[0].actionState).toMatchObject({ actionable: true, options: [expect.objectContaining({ id: action.id })] });
+        expect(projectGameSessionView(base).opened).toBeNull();
+    });
+
     test('Feature: a privately known top library card is projected face up.', () => {
         const base = sessionView();
         const knownTop = {
