@@ -179,7 +179,36 @@
               {{ labelValue(damage.commanderName, damage.amount) }}
             </span>
           </div>
-          <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
+          <!-- A pool the player corrects by hand (sandbox): every kind of mana, always there. -->
+          <div v-if="manaCounters(player).length" class="pixi-mana-counters" role="group" :aria-label="labels.manaPool">
+            <span
+              v-for="counter in manaCounters(player)"
+              :key="counter.symbol"
+              class="pixi-mana-counter"
+              :class="{ none: !counter.amount }"
+              :data-mana="counter.symbol"
+            >
+              <img :src="counter.url" :alt="counter.name" :title="counter.name" draggable="false">
+              <b>{{ counter.amount }}</b>
+              <button
+                type="button"
+                class="up"
+                :disabled="counter.disabled"
+                :aria-label="counter.add"
+                :title="counter.add"
+                @click="emit('sandbox-action', { id: counter.addId })"
+              >▴</button>
+              <button
+                type="button"
+                class="down"
+                :disabled="counter.disabled || !counter.amount"
+                :aria-label="counter.remove"
+                :title="counter.remove"
+                @click="emit('sandbox-action', { id: counter.removeId })"
+              >▾</button>
+            </span>
+          </div>
+          <div v-else-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
             <img
               v-for="icon in manaIcons(player).icons"
               :key="icon.key"
@@ -586,6 +615,7 @@
             :style="stackOwnerStyle(item)"
             :title="stackOwner(item)?.title"
             :data-controller="stackOwner(item)?.id"
+            :data-card-id="item.card?.id"
             @click="handleStackClick(item)"
             @mouseenter="emitCardHover(item.card ?? item)"
             @mouseleave="leaveCardHover"
@@ -695,6 +725,7 @@
         :class="{ targetable: stackFocus.targetable, resolving: stackFocus === stackShowcase.top, controlled: Boolean(stackOwner(stackFocus)) }"
         :style="stackOwnerStyle(stackFocus)"
         :data-controller="stackOwner(stackFocus)?.id"
+        :data-card-id="stackFocus.card?.id"
         :title="[stackFocus.detail || stackFocus.name, stackOwner(stackFocus)?.title].filter(Boolean).join(' · ')"
         @click="handleStackClick(stackFocus)"
       >
@@ -714,6 +745,7 @@
           :class="{ targetable: item.targetable, controlled: Boolean(stackOwner(item)) }"
           :style="stackOwnerStyle(item)"
           :data-controller="stackOwner(item)?.id"
+          :data-card-id="item.card?.id"
           :title="[item.name, stackOwner(item)?.title].filter(Boolean).join(' · ')"
           @click="handleStackClick(item)"
           @mouseenter="stackFocusId = item.id"
@@ -1148,9 +1180,9 @@
       <div
         ref="zoneInspectorElement"
         class="pixi-zone-inspector"
-        :class="inspectedZone.player.local
+        :class="[inspectedZone.player.local
           ? 'pixi-zone-inspector-local'
-          : 'pixi-zone-inspector-opponent'"
+          : 'pixi-zone-inspector-opponent', { 'pixi-zone-closed': zoneClosed }]"
         role="dialog"
         aria-modal="true"
         :aria-label="zoneTitle(inspectedZone)"
@@ -1187,7 +1219,7 @@
         </div>
         <!-- Scry, surveil: each card with a button per place, one tap each. -->
         <div v-if="zoneSortCards.length" class="pixi-zone-sort">
-          <figure v-for="card in zoneSortCards" :key="card.id" @mouseenter="emitCardHover(card)" @mouseleave="leaveCardHover">
+          <figure v-for="card in zoneSortCards" :key="card.id" :data-card-id="card.id" @mouseenter="emitCardHover(card)" @mouseleave="leaveCardHover">
             <img :src="domImageUrl(card.imageUrl || magicCardBackUrl)" :alt="card.name" @error="retryImageOnce">
             <figcaption>{{ card.name }}</figcaption>
             <button
@@ -1220,6 +1252,7 @@
                 min="1"
                 :max="inspectedZoneSize"
                 inputmode="numeric"
+                @change="zoneOperationCount = zoneCountNow"
               >
             </label>
             <button type="button" :aria-label="labels.zoneCountMore" :disabled="zoneOperationCount >= inspectedZoneSize" @click="stepZoneCount(1)">
@@ -1236,7 +1269,7 @@
             {{ zoneOperationLabel(item) }}
           </button>
         </div>
-        <div v-if="!zoneSortCards.length && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
+        <div v-if="!zoneSortCards.length && zoneShows === 'all' && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
           <template v-if="zoneFilters.length">
             <button
               type="button"
@@ -1264,11 +1297,12 @@
             :aria-label="labels.zoneSearch"
           >
         </div>
-        <div v-if="!zoneSortCards.length" ref="zoneGrid" class="pixi-zone-inspector-grid">
+        <div v-if="!zoneSortCards.length && !zoneClosed" ref="zoneGrid" class="pixi-zone-inspector-grid">
           <button
             v-for="{ card, top } in zoneCardsShown"
             :key="card.id"
             type="button"
+            :data-card-id="card.id"
             :class="{
               linked: card.linkedTo,
               out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
@@ -1293,7 +1327,7 @@
             {{ labels.zoneEmpty }}
           </p>
         </div>
-        <p class="pixi-zone-hint">
+        <p v-if="!zoneClosed" class="pixi-zone-hint">
           {{ zoneHint(inspectedZone.zone) }}
         </p>
       </div>
@@ -1373,6 +1407,7 @@ import {
     pixiHandFanB,
     pixiHandHoverLift,
     pixiManaIcons,
+    pixiManaSymbolUrl,
     pixiOpponentHandFan,
     pixiPassLabel,
     pixiPermanentGroups,
@@ -1444,11 +1479,13 @@ import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
     pixiDockActions,
     pixiSandboxBar,
+    pixiSandboxCardAt,
     pixiSandboxCardDrops,
     pixiSandboxCardMenu,
     pixiSandboxCardShortcut,
     pixiSandboxShortcut,
     pixiSandboxTapper,
+    pixiTypesText,
     pixiSeatCounters,
 } from '../helpers/PixiSandbox.mjs';
 import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDrag.mjs';
@@ -1859,6 +1896,23 @@ const inspectedZone = computed(() => {
     return player && zone ? { player, zone } : null;
 });
 const inspectedZoneSize = computed(() => Math.max(1, Number(inspectedZone.value?.zone.count ?? inspectedZone.value?.zone.cards?.length ?? 0)));
+// How many cards an operation takes, whatever is typed: 1 to the size of the pile.
+const zoneCountNow = computed(() => Math.max(1, Math.min(inspectedZoneSize.value, Math.floor(Number(zoneOperationCount.value) || 1))));
+// A pile that lies face down (`closed`, a sandbox library) shows no card, nor names one, until an operation
+// turns some up (`shows`): the `top` ones just looked at, by id, or `all` of them. An ability's pick shows it all.
+const zoneTurnedUp = ref(null);
+const zoneShows = computed(() => {
+    if (!inspectedZone.value?.zone.closed || zonePick(inspectedZone.value)) return 'all';
+    if (zoneTurnedUp.value !== 'all' && !zoneLookedAt.value.length) return 'none';
+    return zoneTurnedUp.value === 'all' ? 'all' : 'top';
+});
+// The cards looked at that are still on top: one taken, put away or shuffled is face down again.
+const zoneLookedAt = computed(() => {
+    const zone = inspectedZone.value?.zone;
+    return Array.isArray(zoneTurnedUp.value)
+        ? (zone?.cards ?? []).slice(0, zone.knownTop ?? 0).filter(card => zoneTurnedUp.value.includes(String(card.id))) : [];
+});
+const zoneClosed = computed(() => zoneShows.value === 'none');
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
 // A checked type whose last card left the zone no longer filters it.
 const zoneTypes = computed(() => zoneCheckedTypes.value.filter(type => zoneFilters.value.some(filter => filter.type === type)));
@@ -1868,17 +1922,17 @@ const zoneSearchable = computed(() => (inspectedZone.value?.zone.cards ?? []).le
 /**
  * The cards of the open viewer, filtered. A pile lists its oldest card first and
  * reads newest first; a zone with an `order` reads as it is given: `top-first`
- * from its top, `sorted` (a sandbox library) with its `knownTop` first cards
- * numbered from the top. The cards an ability asks for come first in the latter.
+ * from its top. The cards of a library are numbered from the top, and those an
+ * ability asks for come first.
  */
 const zoneCardsShown = computed(() => {
     const zone = inspectedZone.value?.zone;
-    if (!zone) return [];
-    const sorted = zone.order === 'sorted';
+    if (!zone || zoneClosed.value) return [];
+    if (zoneShows.value === 'top') return zoneLookedAt.value.map(card => ({ card, top: zone.cards.indexOf(card) + 1 }));
     const cards = (zone.order ? zone.cards : [...zone.cards].reverse())
-        .map((card, index) => ({ card, top: sorted && index < (zone.knownTop ?? 0) ? index + 1 : 0 }))
+        .map((card, index) => ({ card, top: zone.closed ? index + 1 : 0 }))
         .filter(({ card }) => pixiZoneCardShown(card, { search: zoneSearchable.value ? zoneSearch.value : '', types: zoneTypes.value }));
-    if (!sorted || !zonePick(inspectedZone.value)) return cards;
+    if (!zone.closed || !zonePick(inspectedZone.value)) return cards;
     const wanted = new Set(sandboxBar.value.pick.pickable);
     return [...cards.filter(({ card }) => wanted.has(String(card.id))), ...cards.filter(({ card }) => !wanted.has(String(card.id)))];
 });
@@ -1887,12 +1941,6 @@ const zoneSortCards = computed(() => {
     const pick = sandboxBar.value?.pick;
     if (!pick?.each || !zonePick(inspectedZone.value)) return [];
     return inspectedZone.value.zone.cards.filter(card => pick.pickable.includes(String(card.id)));
-});
-// The top of the library was just looked at: those cards show, whatever the filters.
-watch(() => [inspectedZoneKey.value, inspectedZone.value?.zone.knownTop ?? 0], ([key, known], [previousKey, previous]) => {
-    if (key !== previousKey || known <= previous) return;
-    resetZoneFilters();
-    if (zoneGrid.value) zoneGrid.value.scrollTop = 0;
 });
 const displayStackItems = computed(() => groupStackItems((activeScene.value.stack ?? [])
     .map(item => (item?.name ? { ...item, name: pixiStackItemName(item.name) } : item))));
@@ -2702,6 +2750,7 @@ function showPreview(card, zone = '') {
     const url = card && !card.faceDown
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
         : '';
+    previewedCardId = card ? String(card.id) : null;
     previewCard.value = props.cardPreview && url
         ? {
             imageUrl: url,
@@ -2865,7 +2914,6 @@ function createCardView(model, options = {}) {
         const taps = pixiSandboxTapper();
         view.on('pointerover', () => {
             view.hovered = true;
-            hoveredSandboxView = view;
             view.parent.sortableChildren = true;
             view.parent.zIndex = 100;
             view.zIndex = 1000;
@@ -2889,7 +2937,6 @@ function createCardView(model, options = {}) {
         });
         view.on('pointerout', () => {
             view.hovered = false;
-            if (hoveredSandboxView === view) hoveredSandboxView = null;
             view.parent.zIndex = view.parent.restZIndex ?? 0;
             view.zIndex = view.restZIndex ?? view.handIndex ?? 10;
             if (view.hoveredStatsBadge) {
@@ -3802,6 +3849,7 @@ function drawQuadrantAttack(source, rect, middleY, color) {
 }
 
 function updateAnimations() {
+    const moving = animatedViews.size > 0;
     const easing = Math.min(1, 0.17 * app.ticker.deltaTime);
     for (const view of animatedViews) {
         if (view.destroyed) {
@@ -3824,6 +3872,7 @@ function updateAnimations() {
             animatedViews.delete(view);
         }
     }
+    if (moving && !animatedViews.size) refreshSandboxHover();
     // Hand hover: a fixed 180 ms ease-out on the card image only.
     const now = performance.now();
     for (const view of hoverTweens) {
@@ -3942,6 +3991,24 @@ function manaIcons(player) {
     };
 }
 
+// The seat's pool as counters with arrows, when its scene gives them (`manaCounters`). An Engine owns
+// the pool of a real match: there it only shows.
+function manaCounters(player) {
+    if (!sandboxBar.value || !player?.local || !Array.isArray(player.manaCounters)) return [];
+    const { manaAdd, manaColors, manaRemove } = labels.value;
+    const base = props.manaSymbolBaseUrl || SCRYFALL_MANA_SYMBOLS;
+    return player.manaCounters.map(counter => {
+        const name = manaColors?.[counter.symbol] ?? counter.symbol;
+        return {
+            ...counter,
+            name,
+            add: String(manaAdd ?? '').replace('{color}', name),
+            remove: String(manaRemove ?? '').replace('{color}', name),
+            url: pixiManaSymbolUrl(counter.symbol).replace(SCRYFALL_MANA_SYMBOLS, base),
+        };
+    });
+}
+
 function handCount(player) {
     return Number(player?.handCount ?? player?.hand?.length ?? 0);
 }
@@ -3972,7 +4039,8 @@ function zoneChips(player) {
             count,
             id,
             label: shortLabels[id],
-            openable: id === 'library' ? known : true,
+            // A pile that lies face down opens on what can be done with it.
+            openable: zone?.closed ? Boolean(zone.menu?.length) : id === 'library' ? known : true,
             zone: zone ?? { cards: [], count: 0, id },
         }];
     });
@@ -4015,19 +4083,24 @@ function setVisualPreference({ key, value }) {
 }
 
 function zoneOperationLabel(item) {
-    return String(item.label ?? '').replace('{count}', String(zoneOperationCount.value || 1));
+    return String(item.label ?? '').replace('{count}', String(zoneCountNow.value));
 }
 
 function stepZoneCount(delta) {
-    const count = Math.floor(Number(zoneOperationCount.value) || 1) + delta;
-    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, count));
+    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, zoneCountNow.value + delta));
 }
 
 // A sandbox zone operation (`zone.menu`): the host applies it to its game.
 function emitZoneAction({ player, zone }, item) {
     if (item.disabled) return;
-    const size = Number(zone.count ?? zone.cards?.length ?? 0);
-    const count = Math.max(1, Math.min(Math.max(1, size), Math.floor(Number(zoneOperationCount.value) || 1)));
+    const count = zoneCountNow.value;
+    if (item.shows) {
+        resetZoneFilters();
+        if (zoneGrid.value) zoneGrid.value.scrollTop = 0;
+        zoneTurnedUp.value = item.shows === 'all' ? 'all' : zone.cards.slice(0, count).map(card => String(card.id));
+        // Search only turns the cards up: the host has nothing to do.
+        if (item.shows === 'all') return;
+    }
     emit('sandbox-zone-action', {
         actionId: item.id,
         count,
@@ -4049,7 +4122,6 @@ function isZoneOpen(player, zoneId) {
 }
 
 function zoneHint(zone) {
-    if (zone.order === 'sorted') return labels.value.zoneHintSorted;
     return zone.order === 'top-first' ? labels.value.zoneHintTop : labels.value.zoneHint;
 }
 
@@ -4086,6 +4158,8 @@ async function openKnownZone(player, zone) {
         zone.id,
     );
     resetZoneFilters();
+    zoneTurnedUp.value = null;
+    zoneOperationCount.value = 1;
     if (!inspectedZoneKey.value) {
         leaveCardHover();
         return;
@@ -4103,6 +4177,7 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
     if (PICK_VIEWER_ZONES.includes(zone)) {
         inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, zone);
         resetZoneFilters();
+        zoneTurnedUp.value = null;
         pickDestination.value = 'hand';
         nextTick(() => zoneInspectorElement.value?.focus());
     } else if (PICK_VIEWER_ZONES.includes(previous) || (step && !zone)) {
@@ -4196,8 +4271,7 @@ function chooseSandboxMenuEntry(entry) {
 // The sandbox's letters: the open menu's entries first, then the action bar's.
 function handleSandboxShortcut(event) {
     if (!sandboxBar.value || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-    const target = event.target;
-    if (target?.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName)) return;
+    if (pixiTypesText(event.target)) return;
     const menu = sandboxMenu.value;
     const entry = menu ? pixiSandboxShortcut(menu.items, event.key) : null;
     if (entry) {
@@ -4206,11 +4280,11 @@ function handleSandboxShortcut(event) {
         return;
     }
     // With the pointer on a card, its menu's letters act on that card, before the bar's.
-    const hovered = menu ? null : hoveredSandboxCard();
-    const cardEntry = pixiSandboxCardShortcut(props.scene, hovered?.sceneCard, event.key);
+    const hovered = menu ? null : cardUnderPointer();
+    const cardEntry = hovered && !answersPick(hovered) ? pixiSandboxCardShortcut(props.scene, hovered.card, event.key) : null;
     if (cardEntry) {
         event.preventDefault();
-        emitCardAction(cardEntry, sandboxCardPayload(hovered));
+        emitCardAction(cardEntry, hovered.payload);
         return;
     }
     const action = menu ? null : pixiSandboxShortcut(sandboxBar.value.actions, event.key);
@@ -4323,7 +4397,10 @@ function pressZoneCard(card, { player, zone }, event) {
     pressSandboxCard(card, { card: card.raw ?? card, player: player.raw ?? player, zone: zone.id }, event);
 }
 
-const moveSandboxPress = event => sandboxGesture.move(event.pointerId, { x: event.clientX, y: event.clientY });
+function moveSandboxPress(event) {
+    trackPointer(event);
+    sandboxGesture.move(event.pointerId, { x: event.clientX, y: event.clientY });
+}
 const cancelSandboxPress = () => sandboxGesture.cancel();
 function releaseSandboxPress(event) {
     const point = { x: event.clientX, y: event.clientY };
@@ -4332,12 +4409,72 @@ function releaseSandboxPress(event) {
     sandboxGesture.release(event.pointerId, point);
 }
 
-// The card under the pointer, if its view is still on the table.
-let hoveredSandboxView = null;
-function hoveredSandboxCard() {
-    const view = hoveredSandboxView;
-    if (!view || view.destroyed || !view.hovered || !view.sceneCard) return null;
-    return view;
+// Where the mouse is on the page (a finger leaves nothing behind), and the card its preview shows.
+let pointerAt = null;
+let previewedCardId = null;
+function trackPointer(event) {
+    pointerAt = event.pointerType === 'touch' ? null : { id: event.pointerId, x: event.clientX, y: event.clientY };
+}
+function forgetPointer(event) {
+    if (!event.relatedTarget) pointerAt = null;
+}
+
+function hitTestCanvas({ x, y }) {
+    const events = app?.renderer.events;
+    if (!events || !app.renderer.lastObjectRendered) return null;
+    const local = { x: 0, y: 0 };
+    events.mapPositionToPoint(local, x, y);
+    events.rootBoundary.rootTarget = app.renderer.lastObjectRendered;
+    return events.rootBoundary.hitTest(local.x, local.y);
+}
+
+// A card of the scene shown in the page, by its id: with its zone, as the canvas gives it.
+function sceneCardById(id) {
+    const wanted = card => String(card?.id) === id;
+    for (const player of allPlayers.value) {
+        for (const zone of [{ cards: player.hand, id: 'hand' }, { cards: player.battlefield, id: 'battlefield' }, ...player.zones ?? []]) {
+            const card = zone.cards?.find(wanted);
+            if (card) return { card, payload: { card: card.raw ?? card, player: player.raw ?? player, zone: zone.id } };
+        }
+    }
+    const card = (activeScene.value.stack ?? []).map(item => item.card).find(wanted);
+    const player = allPlayers.value.find(entry => entry.local);
+    return card ? { card, payload: { card: card.raw ?? card, player: player?.raw ?? player, zone: 'stack' } } : null;
+}
+
+// The card really under the pointer, wherever it is shown: read from what is drawn now, since
+// cards move under a pointer that does not.
+function cardUnderPointer() {
+    const found = pixiSandboxCardAt(pointerAt, {
+        canvas: canvasHost.value,
+        elementAt: ({ x, y }) => document.elementFromPoint(x, y),
+        hitTest: hitTestCanvas,
+    });
+    if (!found) return null;
+    return found.view ? { card: found.view.sceneCard, payload: sandboxCardPayload(found.view) } : sceneCardById(found.id);
+}
+
+// A click on this card answers what an ability asks: it opens no menu, so its letters do nothing.
+function answersPick({ card, payload }) {
+    const pick = sandboxBar.value?.pick;
+    return pick?.zone === payload.zone && (PICK_VIEWER_ZONES.includes(pick.zone) || pick.pickable.includes(String(card.id)));
+}
+
+// The table was redrawn, or its cards came to rest: the hover follows, and the preview of a card
+// that is no longer under a still pointer goes.
+function refreshSandboxHover() {
+    if (!sandboxBar.value || !pointerAt || sandboxDrag.value) return;
+    const under = cardUnderPointer();
+    const id = under ? String(under.card.id) : null;
+    // A card shown because the keyboard is on it stays.
+    const focused = document.activeElement?.closest?.('[data-card-id]')?.dataset.cardId ?? null;
+    if (previewCard.value && ![id, focused].includes(previewedCardId)) leaveCardHover();
+    // The browser tells the page's elements what the pointer is over; Pixi finds it once told where the pointer is.
+    if (app && canvasHost.value?.contains(document.elementFromPoint(pointerAt.x, pointerAt.y))) {
+        app.renderer.events.onPointerMove(new PointerEvent('pointermove', {
+            clientX: pointerAt.x, clientY: pointerAt.y, isPrimary: true, pointerId: pointerAt.id, pointerType: 'mouse',
+        }));
+    }
 }
 
 function sandboxCardPayload(view) {
@@ -4465,6 +4602,7 @@ function emitCardHover(card) {
 
 function leaveCardHover() {
     previewCard.value = null;
+    previewedCardId = null;
     emit('card-leave');
 }
 
@@ -4476,6 +4614,7 @@ watch(
         if (app) {
             renderLiveScene();
         }
+        refreshSandboxHover();
     },
     { deep: true, flush: 'post' },
 );
@@ -5197,6 +5336,7 @@ onMounted(async () => {
     window.addEventListener('pointerup', releaseSandboxPress);
     window.addEventListener('pointercancel', cancelSandboxPress);
     window.addEventListener('blur', cancelSandboxPress);
+    document.addEventListener('pointerout', forgetPointer);
     updateCompactViewport();
     if (import.meta.env.MODE === 'test') {
         return;
@@ -5230,6 +5370,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('pointerup', releaseSandboxPress);
     window.removeEventListener('pointercancel', cancelSandboxPress);
     window.removeEventListener('blur', cancelSandboxPress);
+    document.removeEventListener('pointerout', forgetPointer);
     sandboxGesture.cancel();
     window.clearTimeout(mobileFocusTimer);
     mobileFocusTimer = null;
@@ -5690,6 +5831,46 @@ button {
     height: 2.4cqh;
     filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%));
 }
+
+/* Symbol and number, with the two arrows beside them. */
+.pixi-mana-counters {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: .5cqh .8cqh;
+    width: max-content;
+}
+
+.pixi-mana-counter {
+    display: grid;
+    grid-template-columns: max(16px, 2.4cqh) 2ch max(20px, 2.4cqh);
+    align-items: center;
+    column-gap: .4cqh;
+    font-size: max(12px, 1.7cqh);
+    font-variant-numeric: tabular-nums;
+}
+
+.pixi-mana-counter img { grid-row: 1 / 3; width: 100%; filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%)); }
+.pixi-mana-counter b { grid-row: 1 / 3; text-align: center; }
+.pixi-mana-counter.none img { opacity: .4; }
+.pixi-mana-counter.none b { color: var(--muted); }
+
+.pixi-mana-counter button {
+    grid-column: 3;
+    height: max(15px, 1.8cqh);
+    padding: 0;
+    border: 1px solid var(--line);
+    background: rgb(0 0 0 / 35%);
+    color: inherit;
+    font-size: max(11px, 1.4cqh);
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.pixi-mana-counter .up { border-radius: 4px 4px 0 0; }
+.pixi-mana-counter .down { border-top: 0; border-radius: 0 0 4px 4px; }
+.pixi-mana-counter button:hover:not(:disabled) { background: rgb(255 255 255 / 18%); }
+.pixi-mana-counter button:disabled { opacity: .35; cursor: default; }
 
 .pixi-zone-chips {
     display: flex;
@@ -6439,17 +6620,32 @@ button {
     .pixi-sandbox .pixi-actions { bottom: 8px; gap: 6px; max-width: 42cqw; }
 }
 
+/* The layout places the seat's top inline: without it the box is as tall as what it holds,
+   so its lists (above the box) never cover its name, its mana or its chips. */
+@container (min-width: 701px) {
+    .pixi-sandbox .pixi-player-hud-local { top: auto !important; }
+}
+
 /* The hand takes the bottom middle there: the seat stays in the margin left of the battlefield,
    its portrait and name in the corner, its chips on their own lines above, then its lists. */
 @container (min-width: 701px) and (max-height: 520px) {
-    /* The layout places the seat's top inline: without it the box is as tall as what it holds,
-       so its lists (above the box) never cover its chips. */
-    .pixi-sandbox .pixi-player-hud-local { top: auto !important; flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 30cqh; }
+}
+
+/* A window about as tall as wide: the hand comes as close to the seat. */
+@container ((min-width: 701px) and (max-height: 520px)) or ((min-width: 701px) and (max-aspect-ratio: 3/2)) {
+    .pixi-sandbox .pixi-player-hud-local { --av: min(9.5cqh, 5cqw); flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
     .pixi-sandbox .pixi-player-hud-local .pixi-player-identity { display: contents; }
     .pixi-sandbox .pixi-player-hud-local .pixi-plate { flex: 1 1 0; width: auto; min-width: 0; }
     .pixi-sandbox .pixi-player-hud-local .pixi-mana-pool { flex: 0 0 100%; flex-wrap: wrap; }
+    /* Two rows of three; each arrow as wide as its counter, over and under it. */
+    .pixi-sandbox .pixi-mana-counters { flex: 0 0 100%; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .pixi-sandbox .pixi-mana-counter { grid-template-columns: 1fr 1fr; column-gap: 1px; font-size: 12px; }
+    .pixi-sandbox .pixi-mana-counter img { grid-row: 2; width: 14px; justify-self: end; }
+    .pixi-sandbox .pixi-mana-counter b { grid-row: 2; }
+    .pixi-sandbox .pixi-mana-counter button { grid-column: 1 / -1; height: 24px; font-size: 14px; }
+    .pixi-sandbox .pixi-mana-counter .down { grid-row: 3; border-top: 1px solid var(--line); }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { flex: 0 0 100%; }
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 42cqh; }
 }
 
 /* A narrow sandbox table (a phone): the notice on one line, and the seat
@@ -6517,6 +6713,10 @@ button {
     box-shadow: 0 3cqh 6cqh rgb(0 0 0 / 70%);
     outline: none;
 }
+
+/* A pile face down: only what can be done with it, in a small window. */
+.pixi-zone-inspector.pixi-zone-closed { width: auto; max-width: min(78cqw, 720px); }
+.pixi-zone-closed .pixi-zone-ops button { min-height: 34px; }
 
 .pixi-zone-inspector > header {
     display: flex;
@@ -6634,6 +6834,8 @@ button {
     .pixi-zone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
     .pixi-zone-ops > *,
     .pixi-zone-filters > * { flex: none; white-space: nowrap; }
+    /* Without cards there is room for every button. */
+    .pixi-zone-closed .pixi-zone-ops { flex-wrap: wrap; overflow: visible; }
     .pixi-zone-inspector-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
     .pixi-zone-hint { display: none; }
 }

@@ -72,6 +72,42 @@ describe('sandbox game', () => {
         expect(play(state, { type: 'mulligan' }), 'no mulligan once kept').toBe(state);
     });
 
+    test('nothing is playable before the opening hand is kept and its cards for the bottom put back', () => {
+        const opening = createPixiSandboxGame({ ...deck, freeMulligans: 1 }, 3);
+        const closed = (state, handMenu) => {
+            const { sandbox, players: [seat] } = pixiSandboxGameScene(state);
+            const cards = [...seat.zones.flatMap(zone => zone.cards), ...seat.hand];
+            expect(seat.hand.map(card => card.menu.map(item => item.id))).toEqual(seat.hand.map(() => handMenu));
+            expect(seat.zones.flatMap(zone => [...zone.menu, ...zone.cards.flatMap(card => [...card.menu, ...card.drops])])).toEqual([]);
+            expect(cards.some(card => card.actionable || card.playable || card.tapActs), 'no hint that a card can be played').toBe(false);
+            expect([sandbox.playerMenu, sandbox.offers]).toEqual([[], []]);
+            const [id] = state.zones.hand;
+            const [boss] = state.zones.command;
+            for (const action of [
+                { type: 'play', id }, { type: 'play', id: boss }, { type: 'ability', id, ability: 0 }, { type: 'move', id, to: 'battlefield' },
+                { type: 'tap', id }, { type: 'draw' }, { type: 'nextTurn' }, { type: 'extraTurn' }, { type: 'untapAll' }, { type: 'shuffle' },
+                { type: 'look', count: 1 }, { type: 'zoneMove', from: 'library', to: 'hand', count: 1 }, { type: 'tutor', id: state.zones.library[0] },
+                { type: 'token', index: 0 }, { type: 'copyToken', id }, { type: 'life', delta: 1 },
+            ]) expect(play(state, action), action.type).toBe(state);
+            expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: boss })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: state.zones.library[0] })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'card-drop', cardId: id, to: 'battlefield' })).toBeNull();
+            expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:hand', count: 1 })).toBeNull();
+        };
+        closed(opening, []);
+        expect(pixiSandboxGameAction(opening, { kind: 'card-double-click', cardId: opening.zones.hand[0] })).toBeNull();
+        // The free mulligan changes nothing to it.
+        closed(play(opening, { type: 'mulligan' }), []);
+        const owing = play(opening, { type: 'mulligan' }, { type: 'mulligan' }, { type: 'keep' });
+        closed(owing, ['bottom']);
+        for (const state of [play(opening, { type: 'keep' }), play(owing, { type: 'bottom', id: owing.zones.hand[0] })]) {
+            expect(state.kept).toBe(true);
+            expect(pixiSandboxGameScene(state).players[0].hand.every(card => card.menu.some(item => item.id === 'play') && card.drops.length)).toBe(true);
+            expect(play(state, { type: 'play', id: state.zones.command[0] }).zones.battlefield).toHaveLength(1);
+            expect(play(state, { type: 'nextTurn' }).turn).toBe(2);
+        }
+    });
+
     test('Commander: the first mulligan is free', () => {
         const free = createPixiSandboxGame({ ...deck, freeMulligans: 1 }, 3);
         const state = play(free, { type: 'mulligan' }, { type: 'keep' });
@@ -119,7 +155,7 @@ describe('sandbox game', () => {
     test('tap, untap, counters, and leaving play clears them', () => {
         let state = createPixiSandboxGame({ cards: [{ name: 'Orcish Bowmasters', quantity: 8, typeLine: 'Creature — Orc Archer' }] }, 1);
         const id = state.zones.hand[0];
-        state = play(state, { type: 'play', id }, { type: 'tap', id },
+        state = play(state, { type: 'keep' }, { type: 'play', id }, { type: 'tap', id },
             { type: 'counter', id, kind: 'plusOne', delta: 1 }, { type: 'counter', id, kind: 'plusOne', delta: 1 },
             { type: 'counter', id, kind: 'counters', delta: -1 });
         expect(state.cards[id]).toEqual(expect.objectContaining({ tapped: true, plusOne: 2, counters: 0 }));
@@ -133,7 +169,7 @@ describe('sandbox game', () => {
     });
 
     test('moves to every zone, the library top and bottom included', () => {
-        let state = createPixiSandboxGame(deck, 5);
+        let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
         const [a, b, c] = state.zones.hand;
         state = play(state, { type: 'move', id: a, to: 'graveyard' }, { type: 'move', id: b, to: 'libraryTop' },
             { type: 'move', id: c, to: 'libraryBottom' });
@@ -151,7 +187,7 @@ describe('sandbox game', () => {
             { name: 'Orc Army', typeLine: 'Token Creature — Orc Army', power: '0', toughness: '0', imageUrl: 'https://img/orc.jpg', makers: ['Bitterblossom', 'Orcish Bowmasters'] },
             { name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, imageUrl: '', makers: [] },
         ]);
-        let state = createPixiSandboxGame(deck, 2);
+        let state = play(createPixiSandboxGame(deck, 2), { type: 'keep' });
         // The deck's tokens and life live in the seat's own menu, not in a bar.
         expect(pixiSandboxGameScene(state).sandbox.playerMenu).toEqual([
             { id: 'life:-1', label: 'Life −1' }, { id: 'life:+1', label: 'Life +1' },
@@ -195,13 +231,14 @@ describe('sandbox game', () => {
             ['library', 53], ['graveyard', 0], ['exile', 0], ['commandZone', 1], ['sideboard', 2], ['revealed', 0],
         ]);
         expect(pixiSandboxBar(scene).actions.map(action => action.id), 'game commands only: the dock').toEqual(['keep', 'mulligan', 'restart']);
-        expect(scene.players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
         expect(scene.status).toBe('Opening hand');
+        expect(pixiSandboxGameScene(play(state, { type: 'keep' })).players[0].hand.every(card => card.menu[0].id === 'play')).toBe(true);
         expect(JSON.parse(JSON.stringify(scene)), 'the scene is plain data').toEqual(scene);
     });
 
     test('maps the table events to actions, and only what the card offers where it stands', () => {
-        let state = createPixiSandboxGame(deck, 4);
+        const opening = createPixiSandboxGame(deck, 4);
+        let state = play(opening, { type: 'keep' });
         const id = state.zones.hand[0];
         expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'restart' }, () => 5)).toEqual({ type: 'restart', seed: 5 });
         expect(pixiSandboxGameAction(state, { kind: 'action', actionId: 'life:-1' })).toEqual({ type: 'life', delta: -1 });
@@ -210,7 +247,7 @@ describe('sandbox game', () => {
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'tap', cardId: id }), 'no tap in hand').toBeNull();
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'move:exile', cardId: id })).toEqual({ type: 'move', id, to: 'exile' });
         expect(pixiSandboxGameAction(state, { kind: 'card-action', actionId: 'play', cardId: 'gone' })).toBeNull();
-        state = play(state, { type: 'mulligan' }, { type: 'keep' });
+        state = play(opening, { type: 'mulligan' }, { type: 'keep' });
         const inHand = state.zones.hand[0];
         expect(pixiSandboxGameCardMenu(state, state.cards[inHand], 'hand').map(item => item.id)).toEqual(['bottom']);
         expect(pixiSandboxGameAction(state, { kind: 'card-double-click', cardId: inHand })).toEqual({ type: 'bottom', id: inHand });
@@ -286,22 +323,19 @@ describe('sandbox game', () => {
         expect(state.zones.library[0]).toBe(second);
     });
 
-    test('the library shows by type and name, never in its order, but for the top cards the player knows', () => {
+    test('the library lies face down, in its real order, and the table knows which top cards the player saw', () => {
         let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
         const view = current => pixiSandboxGameScene(current).players[0].zones.find(zone => zone.id === 'library');
-        const names = current => view(current).cards.map(card => card.name);
-        const byType = list => ['Mountain', 'Orcish Bowmasters', 'Lightning Bolt'].flatMap(name => list.filter(entry => entry === name));
         expect(view(state).knownTop).toBe(0);
-        expect(names(state), 'lands, creatures, then instants').toEqual(byType(names(state)));
-        expect(view(state).cards.map(card => card.id)).not.toEqual(state.zones.library);
+        expect(view(state)).toEqual(expect.objectContaining({ closed: true, order: 'top-first' }));
+        expect(view(state).cards.map(card => card.id)).toEqual(state.zones.library);
         expect(view(play(state, { type: 'draw' })).knownTop, 'drawing tells nothing about the next one').toBe(0);
 
-        // Looking at the top shows those cards first, in their order; the others stay sorted.
+        // Looking at the top.
         const [first, second, third] = state.zones.library;
         state = play(state, { type: 'look', count: 3 });
         expect(view(state).knownTop).toBe(3);
         expect(view(state).cards.slice(0, 3).map(card => card.id)).toEqual([first, second, third]);
-        expect(names(state).slice(3)).toEqual(byType(names(state).slice(3)));
 
         // What the player knows follows the cards: one drawn, one to the bottom, one back on top.
         state = play(state, { type: 'draw' });
@@ -344,7 +378,9 @@ describe('sandbox game', () => {
             ['zone:library:look', 'Look at the top {count}', true],
             ['zone:library:libraryBottom', 'Put the top {count} on the bottom', true],
             ['zone:library:shuffle', 'Shuffle', false],
+            ['zone:library:search', 'Search', false],
         ]);
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:search' }), 'the table opens it').toBeNull();
         expect(pixiSandboxGameZoneMenu(state, 'graveyard'), 'an empty pile has no menu').toEqual([]);
         expect(pixiSandboxGameZoneMenu(state, 'sideboard').map(item => item.label)).toEqual([
             'All to Hand', 'All to Graveyard', 'All to Exile', 'All to Library bottom', 'Shuffle all into the library',
@@ -360,7 +396,6 @@ describe('sandbox game', () => {
 
         const player = pixiSandboxGameScene(state).players[0];
         const library = player.zones.find(zone => zone.id === 'library');
-        expect(library.order).toBe('sorted');
         expect(library.menu.map(item => item.id)).toContain('zone:library:graveyard');
         expect(player.zones.find(zone => zone.id === 'graveyard').menu).toEqual([]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }));
@@ -1414,5 +1449,184 @@ describe('sandbox game: dredge replaces a draw', () => {
         state = click(state, 'pick-stop');
         expect([state.pending.op, state.pending.done, state.zones.hand.length]).toEqual(['manual', [0], 1]);
         expect(click(state, 'pick-stop').zones.graveyard).toContain(job);
+    });
+});
+
+describe('sandbox game: casting pays from the mana pool', () => {
+    const ruby = { typeLine: 'Artifact', manaCost: '{2}', costChanges: [{ amount: -1, colors: ['R'] }] };
+    // The named cards in hand (seven at most), the others where the entry says, turn 1.
+    const game = (cards, mana = {}) => {
+        const sources = Object.entries(cards).map(([name, card]) => ({ name, quantity: 1, typeLine: 'Instant', ...card }));
+        const state = play(createPixiSandboxGame({ cards: sources }, 1), { type: 'keep' });
+        const zones = { ...state.zones, library: [], hand: [] };
+        for (const id of [...state.zones.library, ...state.zones.hand]) zones[cards[state.cards[id].name].at ?? 'hand'].push(id);
+        zones.battlefield ??= [];
+        return { ...state, zones, mana };
+    };
+    const idOf = (state, name) => Object.values(state.cards).find(card => card.name === name).id;
+    const cast = (state, name, extra = {}) => play(state, { type: 'play', id: idOf(state, name), ...extra });
+    const zoneOfCard = (state, name) => pixiSandboxZoneOf(state, idOf(state, name));
+
+    test('the exact cost leaves the pool, and the log says what was paid', () => {
+        const state = cast(game({ Bolt: { manaCost: '{R}' } }, { R: 1, U: 1 }), 'Bolt');
+        expect(state.mana).toEqual({ U: 1 });
+        expect(zoneOfCard(state, 'Bolt')).toBe('stack');
+        expect(state.log.at(-1)).toBe('Cast Bolt. Paid {R}.');
+    });
+
+    test('the pool shows as six counters, corrected by hand after the keep, and a cast pays from it', () => {
+        const deck = { cards: [{ name: 'Bolt', quantity: 8, typeLine: 'Instant', manaCost: '{R}' }] };
+        const press = (state, actionId) => {
+            const action = pixiSandboxGameAction(state, { kind: 'action', actionId });
+            return action ? play(state, action) : state;
+        };
+        const counters = state => pixiSandboxGameScene(state).players[0].manaCounters;
+        const opening = createPixiSandboxGame(deck, 1);
+        expect(counters(opening).map(({ amount, disabled, symbol }) => [symbol, amount, disabled]))
+            .toEqual(['W', 'U', 'B', 'R', 'G', 'C'].map(symbol => [symbol, 0, true]));
+        expect(press(opening, 'add-mana:R')).toBe(opening);
+        expect(play(opening, { type: 'changeMana', symbol: 'R', delta: 1 })).toBe(opening);
+
+        let state = play(opening, { type: 'keep' });
+        const lines = state.log.length;
+        expect(press(state, 'remove-mana:R'), 'never below 0').toBe(state);
+        expect(play(state, { type: 'changeMana', symbol: 'R', delta: -1 })).toBe(state);
+        expect(press(state, 'add-mana:X')).toBe(state);
+        for (const id of ['add-mana:R', 'add-mana:R', 'add-mana:G', 'add-mana:C', 'remove-mana:C']) state = press(state, id);
+        expect(state.mana).toEqual({ R: 2, G: 1 });
+        expect(counters(state).map(({ amount }) => amount)).toEqual([0, 0, 0, 2, 1, 0]);
+        expect(state.log.slice(lines), 'one line for the clicks in a row').toEqual(['Mana pool changed by hand: +2 {R}, +1 {G}.']);
+
+        state = play(state, { type: 'play', id: state.zones.hand[0] });
+        expect(state.mana).toEqual({ R: 1, G: 1 });
+        state = press(state, 'remove-mana:G');
+        expect(state.log.slice(lines + 1)).toEqual(['Cast Bolt. Paid {R}.', 'Mana pool changed by hand: −1 {G}.']);
+        // Clicks that cancel out leave no line.
+        expect(press(state, 'add-mana:G').log).toHaveLength(lines + 2);
+        expect(play(state, { type: 'nextTurn' }).mana).toEqual({});
+    });
+
+    test('what is missing also shows by the turn, until something else happens', () => {
+        const state = cast(game({ Bolt: { manaCost: '{R}' } }), 'Bolt');
+        expect(pixiSandboxGameScene(state).status).toBe('Turn 1 · Bolt: Played without paying, missing {R}.');
+        expect(pixiSandboxGameScene(play(state, { type: 'resolve' })).status).toBe('Turn 1');
+    });
+
+    test('generic mana is paid with what the rest of the hand needs least', () => {
+        const cards = { Bear: { typeLine: 'Creature', manaCost: '{1}{G}' }, Counter: { manaCost: '{U}{U}' } };
+        expect(cast(game(cards, { G: 2, U: 2 }), 'Bear').mana).toEqual({ U: 2 });
+        expect(cast(game(cards, { G: 1, U: 2, R: 1 }), 'Bear').mana).toEqual({ U: 2 });
+        expect(cast(game(cards, { G: 1, U: 2, C: 1 }), 'Bear').mana, 'colourless first').toEqual({ U: 2 });
+        expect(cast(game({ ...cards, Mind: { manaCost: '{C}' } }, { G: 1, W: 1, C: 1 }), 'Bear').mana, '{C} is a need too').toEqual({ C: 1 });
+    });
+
+    test('short of mana, the card is played, the pool is left alone and the log says what is missing', () => {
+        let state = cast(game({ Bolt: { manaCost: '{2}{R}' } }, { U: 1 }), 'Bolt');
+        expect(zoneOfCard(state, 'Bolt')).toBe('stack');
+        expect(state.mana).toEqual({ U: 1 });
+        expect(state.log.at(-1)).toBe('Cast Bolt. Played without paying, missing {1}{R}.');
+        state = cast(game({ Bear: { typeLine: 'Creature', manaCost: '{1}{G}' } }), 'Bear');
+        expect(zoneOfCard(state, 'Bear')).toBe('battlefield');
+        expect(state.log.at(-1)).toBe('Played Bear. Played without paying, missing {1}{G}.');
+    });
+
+    test('hybrid, two or a colour, Phyrexian, snow and {C}', () => {
+        const paying = (manaCost, mana) => {
+            const state = cast(game({ Spell: { manaCost }, Counter: { manaCost: '{U}' } }, mana), 'Spell');
+            return [state.mana, state.log.at(-1)];
+        };
+        expect(paying('{W/U}', { W: 1, U: 1 }), 'keeps the blue').toEqual([{ U: 1 }, 'Cast Spell. Paid {W}.']);
+        expect(paying('{2/W}', { W: 1, R: 2 })[0], 'the fewest').toEqual({ R: 2 });
+        expect(paying('{2/W}', { R: 2 })[0]).toEqual({});
+        expect(paying('{U/P}', { U: 1 })).toEqual([{}, 'Cast Spell. Paid {U}.']);
+        expect(paying('{1}{U/P}', { R: 1 })).toEqual([{}, 'Cast Spell. Paid {R}. {U/P} left to pay with life.']);
+        expect(paying('{S}', { R: 1 })[0]).toEqual({});
+        expect(paying('{C}', { R: 1 })).toEqual([{ R: 1 }, 'Cast Spell. Played without paying, missing {C}.']);
+        expect(paying('{1}{R} // {5}{U}', { R: 2 })[0], 'the front face').toEqual({});
+        expect(paying('{0}', { R: 1 })).toEqual([{ R: 1 }, 'Cast Spell.']);
+    });
+
+    test('X is chosen up to the mana available, then the card is played as asked', () => {
+        const blaze = { manaCost: '{X}{R}', typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'mill', count: 1 }] }] };
+        const start = game({ Blaze: blaze, Other: { at: 'library' } }, { R: 2, U: 2 });
+        const asked = cast(start, 'Blaze');
+        const { pick } = pixiSandboxBar(pixiSandboxGameScene(asked));
+        expect(zoneOfCard(asked, 'Blaze'), 'nothing moved yet').toBe('hand');
+        expect(pick.title).toBe('Blaze: choose X');
+        expect(pick.hints.map(hint => hint.label)).toEqual(['X = 0', 'X = 1', 'X = 2', 'X = 3']);
+        expect(play(asked, { type: 'pickX', x: 4 }), 'no more than the pool').toBe(asked);
+        const done = play(asked, pixiSandboxGameAction(asked, { kind: 'action', actionId: 'pick-x:2' }));
+        expect(done.mana).toEqual({ R: 1 });
+        expect(done.pending).toBeNull();
+        expect(zoneOfCard(done, 'Blaze')).toBe('stack');
+        expect(done.spellsThisTurn).toBe(1);
+        expect(pixiSandboxGameOffers(done).map(offer => offer.label), 'offered as for any spell').toContain('Blaze: Mill 1');
+        const cancelled = play(asked, pixiSandboxGameAction(asked, { kind: 'action', actionId: 'pick-stop' }));
+        expect(cancelled.pending).toBeNull();
+        expect(zoneOfCard(cancelled, 'Blaze')).toBe('hand');
+        // "Play: Mill 1" from the hand asks too, then runs the ability, offered no more.
+        const ran = play(start, { type: 'ability', id: idOf(start, 'Blaze'), ability: 0 }, { type: 'pickX', x: 3 });
+        expect(ran.mana).toEqual({});
+        expect(zoneOfCard(ran, 'Blaze')).toBe('graveyard');
+        expect(ran.offers).toEqual([]);
+        // Nothing left for X: no question.
+        expect(cast(game({ Blaze: blaze }, { R: 1 }), 'Blaze').mana).toEqual({});
+        expect(cast(game({ Blaze: blaze }), 'Blaze').log.at(-1)).toContain('missing {R}');
+    });
+
+    test('a Ruby Medallion in play takes one generic off red spells, two take two, never a colour nor below none', () => {
+        const cards = {
+            One: { ...ruby, at: 'battlefield' }, Storm: { manaCost: '{3}{R}' }, Bolt: { manaCost: '{R}' }, Think: { manaCost: '{1}{U}' },
+        };
+        const mana = { R: 2, U: 2 };
+        const label = (state, name) => pixiSandboxGameCardMenu(state, state.cards[idOf(state, name)], 'hand').find(item => item.id === 'play').label;
+        const one = game(cards, mana);
+        expect(label(one, 'Storm')).toBe('Play for {2}{R}');
+        expect(cast(one, 'Storm').log.at(-1)).toMatch(/Paid (\{.\}){3}\.$/u);
+        expect(cast(one, 'Bolt').mana, 'the red symbol stays').toEqual({ R: 1, U: 2 });
+        expect(label(one, 'Think'), 'a blue spell costs the same').toBe('Play for {1}{U}');
+        const two = game({ ...cards, Two: { ...ruby, at: 'battlefield' } }, mana);
+        expect(label(two, 'Storm')).toBe('Play for {1}{R}');
+        expect(label(two, 'Bolt')).toBe('Play for {R}');
+        // Out of play, it changes nothing.
+        const left = play(two, { type: 'move', id: idOf(two, 'One'), to: 'graveyard' });
+        expect(label(left, 'Storm')).toBe('Play for {2}{R}');
+        // It comes off the generic mana of X too.
+        const blaze = game({ One: { ...ruby, at: 'battlefield' }, Blaze: { manaCost: '{X}{R}' } }, { R: 2 });
+        expect(cast(cast(blaze, 'Blaze'), 'Blaze', { x: 2 }).mana).toEqual({});
+    });
+
+    test('other conditions: types, colourless, the zone cast from, and an increase; one that cannot be read is dropped', () => {
+        const label = (costChanges, spell, zone = 'hand') => {
+            const state = game({ Source: { typeLine: 'Artifact', costChanges, at: 'battlefield' }, Spell: { manaCost: '{3}', ...spell, ...(zone === 'hand' ? {} : { zone }) } });
+            return pixiSandboxGameCardMenu(state, state.cards[idOf(state, 'Spell')], zone).find(item => item.id === 'play').label;
+        };
+        const spells = [{ amount: -1, filter: { any: [{ types: ['Instant'] }, { types: ['Sorcery'] }] } }];
+        expect(label(spells, {})).toBe('Play for {2}');
+        expect(label(spells, { typeLine: 'Artifact' })).toBe('Play for {3}');
+        const eldrazi = [{ amount: -2, colorless: true, filter: { subtypes: ['Eldrazi'] } }];
+        expect(label(eldrazi, { typeLine: 'Creature — Eldrazi' })).toBe('Play for {1}');
+        expect(label(eldrazi, { typeLine: 'Creature — Eldrazi', colors: ['R'] })).toBe('Play for {3}');
+        const elsewhere = [{ amount: -1, notFrom: 'hand' }];
+        expect(label(elsewhere, {})).toBe('Play for {3}');
+        expect(label(elsewhere, { typeLine: 'Legendary Creature' }, 'command')).toBe('Play for {2}');
+        expect(label([{ amount: 1, filter: { notTypes: ['Creature'] } }], {})).toBe('Play for {4}');
+        expect(label([{ amount: -1, colors: ['Red'] }, { amount: -1, filter: { power: 2 } }, { amount: -1, from: 'moon' }, { amount: 'x' }], {})).toBe('Play for {3}');
+    });
+
+    test('only a card cast pays: not a land, a move, another zone, a token; the command zone and an exiled card to play do', () => {
+        const mana = { R: 3 };
+        const cards = { Land: { typeLine: 'Land', manaCost: '' }, Bear: { typeLine: 'Creature', manaCost: '{1}{R}' }, Grave: { typeLine: 'Creature', manaCost: '{R}', at: 'graveyard' } };
+        const state = game({ ...cards, Boss: { typeLine: 'Legendary Creature', manaCost: '{2}{R}', zone: 'command' }, Far: { manaCost: '{R}', at: 'exile' } }, mana);
+        expect(cast(state, 'Land').mana).toEqual(mana);
+        expect(cast(state, 'Land').log.at(-1)).toBe('Played Land.');
+        expect(play(state, { type: 'move', id: idOf(state, 'Bear'), to: 'battlefield' }).mana).toEqual(mana);
+        expect(play(state, { type: 'copyToken', id: idOf(state, 'Bear') }).mana).toEqual(mana);
+        expect(cast(state, 'Grave').mana).toEqual(mana);
+        expect(cast(state, 'Far').mana, 'exiled, not to play').toEqual(mana);
+        const far = idOf(state, 'Far');
+        const allowed = { ...state, cards: { ...state.cards, [far]: { ...state.cards[far], playableUntil: state.turn } } };
+        expect(cast(allowed, 'Far').mana).toEqual({ R: 2 });
+        expect(cast(state, 'Boss').mana).toEqual({});
     });
 });

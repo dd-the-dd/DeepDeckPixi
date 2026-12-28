@@ -57,11 +57,12 @@ sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
 
-Opening the library never gives its order away: its cards read by type, then by
-name (`order: 'sorted'` on the scene's zone). The only ones in their real order
-come first, numbered from the top (`knownTop`): those the player looked at ("Look
-at the top N") or put back on top. They stay known as cards are drawn or moved,
-until the library is shuffled. In a match the library stays hidden.
+A click on the library shows no card (`closed: true` on the scene's zone): its window
+has How many and the operations, no name, no picture. "Look at the top N" turns up those
+cards only, with their menus. Search opens the whole window, filters included, with the
+cards in their real order, numbered from the top. Nothing is shuffled by closing it:
+Shuffle is one click away there, and "Take it (then shuffle)" does both. The window is
+face down again the next time. In a match the library stays hidden.
 
 A card may carry `abilities`, as the host projected them from the engine's
 rule IR: each ability is its steps in order, costs first (tap, sacrifice, lose
@@ -126,8 +127,11 @@ cannot be passed until the draw is answered. Without such a card nothing is aske
 A spell without any projected step is offered "By hand": its rules text, and one
 card drawn or milled or one life more or less per click.
 
-Tapping a permanent that makes mana fills the seat's mana pool, shown as in a
-match: a card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one
+Tapping a permanent that makes mana fills the seat's mana pool. The playtest shows it as
+six counters, always there and in the same order (`player.manaCounters`: W, U, B, R, G,
+colourless), each with an up and a down arrow to correct it by hand, never under 0; the log
+groups the clicks made in a row. A match keeps its row of symbols (`player.mana`), without
+arrows: the Engine owns that pool. A card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one
 entry per colour of a choice), and a land without it taps for its basic land
 types. One kind of mana: Tap (T, a double-click) makes it; several: the menu
 has "Tap for {U}", "Tap for {R}". A deck with a `storm` card shows a Storm
@@ -135,11 +139,29 @@ counter by the seat's zones, one more for each card cast (never a land). A new
 turn empties the pool and starts storm at 0; the seat's menu also empties the
 pool.
 
+Casting a card pays for it from the pool: from the hand, the command zone, or exile when
+an ability lets the player play it (a land, a card moved by hand or put into play by an
+ability pays nothing). The deck card's `manaCost` is read symbol by symbol. The payment
+keeps, when it can, the colours the rest of the hand needs. Hybrid takes any of its
+colours, Phyrexian mana is paid with mana when the pool has it (else the log leaves the
+life to the player), snow takes any mana. Nothing is ever blocked: when the pool is
+short, the card is played, the pool is left alone and the log says what is missing, as
+does the line by the turn until the next action. A
+cost with X asks for X first, up to what the pool can pay. There is no commander tax.
+
+A permanent can change what spells cost while it is on the battlefield, with
+`costChanges` on its deck card: `[{ amount: -1, colors: ['R'] }]` for Ruby Medallion.
+`amount` is generic mana, less when negative; the conditions are `colors` (one of
+them), `colorless`, `filter` (types, as in an ability), `from` and `notFrom` (`hand`,
+`command`, `exile`). Changes add up, and only the generic part of a cost goes down,
+never below none. The card's menu shows the cost now: "Play for {1}{R}".
+
 There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
 uses, the primary one where the pass button sits. The opening hand is the same as
 in a match (`pixiMulliganActions`): Keep or Mulligan, then the cards for the
-bottom, then turn 1; `deck.freeMulligans` is 1 in Commander, and a host sends an
+bottom, then turn 1. Until then the state refuses every other action but Restart, and no
+card, pile or seat has a menu; `deck.freeMulligans` is 1 in Commander, and a host sends an
 Engine decision's commands with `scene.controls.actions:
 pixiMulliganDecisionActions(decision, { events, freeMulligans })` and receives
 `dock-action`. The primary one is Resolve while a spell is on
@@ -170,7 +192,9 @@ plays it (taps it on the battlefield). A card can also be dragged: while it is
 held, the zones it may go to appear, and an Equipment or an Aura can be dropped
 on a permanent. On a touch screen one tap taps a permanent (or opens the menu of
 any other card) and a long press opens the menu. The command and menu letters work from the
-keyboard. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
+keyboard: a card's letters act on the card under the pointer, wherever it is shown (hand,
+battlefield, stack, lists, zone windows), found again at each press, so a still pointer
+acts on the card that slid under it. They do what its menu offers, nothing else. The pure pieces (`createPixiSandboxGame`, `pixiSandboxGameReduce`,
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 commands in the dock, its offers, its pick, the seat's menu and the cards' menus.

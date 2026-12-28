@@ -76,6 +76,77 @@ describe('PixiSandboxTable', () => {
         wrapper.unmount();
     });
 
+    test('a click on the library shows no card: How many, the operations, and Search opens it in its real order', async () => {
+        const names = ['Mountain', 'Goblin Guide', 'Lightning Bolt'];
+        const small = { ...deck, cards: [{ name: 'Forest', quantity: 8, typeLine: 'Basic Land — Forest' }, ...deck.cards.map(card => ({ ...card, quantity: 2 }))] };
+        const wrapper = mount(PixiSandboxTable, { props: { deck: small, seed: 6 } });
+        const state = () => wrapper.vm.state;
+        const chip = () => wrapper.get('.pixi-zone-chip[data-zone="library"]');
+        await chip().trigger('click');
+        expect(wrapper.find('.pixi-zone-inspector').exists(), 'not before the hand is kept').toBe(false);
+        expect(chip().element.tagName).toBe('SPAN');
+        wrapper.findComponent({ name: 'PixiGamePrototype' }).vm.$emit('sandbox-action', { id: 'keep' });
+        await wrapper.vm.$nextTick();
+        const open = async () => {
+            await chip().trigger('click');
+            await wrapper.vm.$nextTick();
+        };
+        await open();
+        const viewer = () => wrapper.get('.pixi-zone-inspector');
+        const hidden = () => [...names, 'Forest'].every(name => !viewer().html().includes(name)) && !viewer().find('img').exists();
+        const shown = () => viewer().findAll('.pixi-zone-inspector-grid > button').map(button => button.get('span').text());
+        const named = ids => ids.map(id => state().cards[id].name);
+        const press = async label => {
+            await viewer().findAll('.pixi-zone-ops > button').find(button => button.text() === label).trigger('click');
+            await wrapper.vm.$nextTick();
+        };
+        const count = () => viewer().get('.pixi-zone-ops input');
+        expect(hidden()).toBe(true);
+        expect(count().element.value).toBe('1');
+        expect(viewer().findAll('.pixi-zone-ops > button').map(button => button.text()))
+            .toEqual(['Draw 1', 'Mill 1', 'Exile the top 1', 'Look at the top 1', 'Put the top 1 on the bottom', 'Shuffle', 'Search']);
+
+        // N applies to each operation, and never passes the size of the library.
+        const size = state().zones.library.length;
+        await count().setValue(99);
+        expect(viewer().text()).toContain(`Draw ${size}`);
+        expect(count().element.value).toBe(String(size));
+        await count().setValue(2);
+        const [a, b, c, d] = state().zones.library;
+        await press('Put the top 2 on the bottom');
+        expect(state().zones.library.slice(-2), 'their order kept').toEqual([a, b]);
+        expect(hidden()).toBe(true);
+
+        // Look: the top two only, with their menus; one put away leaves the other.
+        await press('Look at the top 2');
+        expect(shown()).toEqual(named([c, d]));
+        expect(viewer().find('.pixi-zone-filters').exists()).toBe(false);
+        wrapper.findComponent({ name: 'PixiGamePrototype' }).vm.$emit('sandbox-card-action', { actionId: 'move:libraryBottom', cardId: c });
+        await wrapper.vm.$nextTick();
+        expect(shown()).toEqual(named([d]));
+        await press('Shuffle');
+        expect(hidden(), 'a shuffle turns them down').toBe(true);
+
+        // Search: every card, from the top; closing it changes nothing.
+        const order = [...state().zones.library];
+        await press('Search');
+        expect(shown()).toEqual(named(order));
+        await viewer().get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        expect(shown()).toEqual(named(order).filter(name => ['Forest', 'Mountain'].includes(name)));
+        await viewer().get('.pixi-zone-close').trigger('click');
+        expect(state().zones.library).toEqual(order);
+        await open();
+        expect(hidden(), 'face down each time').toBe(true);
+
+        await press('Mill 1');
+        await press('Exile the top 1');
+        await press('Draw 1');
+        expect(state().zones.graveyard).toEqual([order[0]]);
+        expect(state().zones.exile).toEqual([order[1]]);
+        expect(state().zones.hand.at(-1)).toBe(order[2]);
+        wrapper.unmount();
+    });
+
     test('a new deck deals a new game', async () => {
         const wrapper = mount(PixiSandboxTable, { props: { deck, seed: 1 } });
         await wrapper.setProps({ deck: { cards: [{ name: 'Island', quantity: 10, typeLine: 'Basic Land — Island' }] } });
@@ -301,28 +372,28 @@ describe('PixiSandboxTable', () => {
         await primary().trigger('click');
         expect([wrapper.vm.state.turn, wrapper.vm.state.zones.hand.length]).toEqual([2, hand + 1]);
 
-        // A click on the library opens its one panel: how many, what to do with them, then the cards.
+        // A click on the library opens its one panel: how many, and what to do with them.
         await wrapper.get('.pixi-zone-chip[data-zone="library"]').trigger('click');
         expect(document.body.querySelector('.pixi-floating-menu'), 'no menu in between').toBeNull();
         const operations = () => wrapper.findAll('.pixi-zone-inspector .pixi-zone-ops > button');
         expect(operations()[0].text()).toBe('Draw 1');
         await wrapper.findAll('.pixi-zone-ops-count button')[1].trigger('click');
         expect(operations().map(button => button.text()))
-            .toEqual(['Draw 2', 'Mill 2', 'Exile the top 2', 'Look at the top 2', 'Put the top 2 on the bottom', 'Shuffle']);
+            .toEqual(['Draw 2', 'Mill 2', 'Exile the top 2', 'Look at the top 2', 'Put the top 2 on the bottom', 'Shuffle', 'Search']);
         await operations()[0].trigger('click');
         expect(wrapper.vm.state.zones.hand).toHaveLength(hand + 3);
         expect(wrapper.find('.pixi-zone-inspector').exists(), 'the panel stays for the next one').toBe(true);
 
-        // Its cards come sorted; looking at the top shows those first, numbered, whatever was checked.
+        // Search shows every card; looking at the top then shows those alone, numbered, whatever was checked.
         expect(wrapper.findAll('.pixi-zone-top')).toHaveLength(0);
+        await operations()[6].trigger('click');
         await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
         const shown = () => wrapper.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
         expect(new Set(shown())).toEqual(new Set(['Mountain', 'Spirebluff Canal']));
         await operations()[3].trigger('click');
         await wrapper.vm.$nextTick();
         expect(wrapper.findAll('.pixi-zone-top').map(badge => badge.text())).toEqual(['1', '2']);
-        expect(shown().slice(0, 2)).toEqual(wrapper.vm.state.zones.library.slice(0, 2).map(id => wrapper.vm.state.cards[id].name));
-        expect(shown(), 'every card again').toHaveLength(wrapper.vm.state.zones.library.length);
+        expect(shown()).toEqual(wrapper.vm.state.zones.library.slice(0, 2).map(id => wrapper.vm.state.cards[id].name));
         await wrapper.get('.pixi-zone-inspector .pixi-zone-close').trigger('click');
 
         // A spell cast: storm counts it, and the pass button resolves it.
@@ -349,11 +420,12 @@ describe('PixiSandboxTable', () => {
         game.vm.$emit('card-double-click', { card: { id: mountain }, zone: 'battlefield' });
         game.vm.$emit('sandbox-card-action', { actionId: 'mana:0', cardId: canal });
         await wrapper.vm.$nextTick();
-        expect(wrapper.findAll('.pixi-mana-pool img').map(icon => icon.attributes('alt'))).toEqual(['U', 'R']);
+        const pool = () => wrapper.findAll('.pixi-mana-counter').map(counter => Number(counter.get('b').text()));
+        expect(pool(), 'W U B R G C').toEqual([0, 1, 0, 1, 0, 0]);
 
         // A new turn empties the pool and starts storm over.
         await primary().trigger('click');
-        expect(wrapper.find('.pixi-mana-pool').exists()).toBe(false);
+        expect(pool()).toEqual([0, 0, 0, 0, 0, 0]);
         expect(stormChip()).toBe('Storm 0');
         wrapper.unmount();
     });

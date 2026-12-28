@@ -39,7 +39,8 @@ export function pixiDockActions(entries, max = PIXI_SANDBOX_MAX_ACTIONS) {
     return (Array.isArray(entries) ? entries : []).map(barItem).filter(Boolean).slice(0, max);
 }
 
-const MAX_PICK_HINTS = 12;
+// Enough for the values of an X.
+export const PIXI_SANDBOX_MAX_PICK_HINTS = 32;
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
 
 /**
@@ -59,7 +60,7 @@ function sandboxPick(pick) {
         destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
         detail: text(pick.detail, 1000),
         each: pick.each === true,
-        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, MAX_PICK_HINTS),
+        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_PICK_HINTS),
         pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
         step: text(pick.step, 80),
         stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',
@@ -179,6 +180,28 @@ export function pixiSandboxShortcut(entries, key) {
     const wanted = typeof key === 'string' && key.length === 1 ? key.toUpperCase() : '';
     if (!wanted) return null;
     return (entries ?? []).find(entry => !entry.disabled && entry.shortcut?.toUpperCase() === wanted) ?? null;
+}
+
+/** A field the player types in, where letters are text: a check box or a button is not one. */
+export function pixiTypesText(element) {
+    if (!element) return false;
+    if (element.isContentEditable || ['SELECT', 'TEXTAREA'].includes(element.tagName)) return true;
+    return element.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'reset', 'submit'].includes(element.type);
+}
+
+/**
+ * The card drawn at `point` now, whatever moved since the pointer did: `{ id }` for one shown in the
+ * page (`data-card-id`), `{ view }` for one on the `canvas`, found by `hitTest`; null for none.
+ * What lies over the canvas hides its cards.
+ */
+export function pixiSandboxCardAt(point, { canvas, elementAt, hitTest }) {
+    const element = point ? elementAt(point) : null;
+    const shown = element?.closest?.('[data-card-id]');
+    if (shown) return { id: shown.dataset.cardId };
+    if (!element || !canvas?.contains(element)) return null;
+    let view = hitTest(point);
+    while (view && !view.sceneCard) view = view.parent;
+    return view ? { view } : null;
 }
 
 /**

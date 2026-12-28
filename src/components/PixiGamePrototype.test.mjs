@@ -3,6 +3,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test, vi } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
 import prototypeSource from './PixiGamePrototype.vue?raw';
+import { pixiLabelsEn } from '../helpers/PixiLabelsEn.mjs';
 import { pixiSeatColors } from '../helpers/PixiTableModes.mjs';
 
 function liveScene(controls = {}) {
@@ -1699,6 +1700,76 @@ describe('sandbox table', () => {
         wrapper.unmount();
     });
 
+    test('a letter acts on the card under the pointer in a zone window, again without moving it, never while typing', async () => {
+        const scene = sandboxScene();
+        const menu = [{ id: 'exile', label: 'Exile', shortcut: 'E' }];
+        const pile = ids => ids.map((id, index) => ({ id, name: `Card ${id}`, typeLine: index % 2 ? 'Land' : 'Instant', imageUrl: `https://img/${id}.jpg`, knownToViewer: true, menu }));
+        const withPile = ids => {
+            const next = structuredClone(scene);
+            Object.assign(next.players[0].zones[0], { cards: pile(ids), count: ids.length });
+            return next;
+        };
+        const ids = Array.from({ length: 9 }, (_, index) => `z${index}`);
+        const wrapper = mount(PixiGamePrototype, { props: { scene: withPile(ids) }, attachTo: document.body });
+        await nextTick();
+        await wrapper.vm.openKnownZone(wrapper.props('scene').players[0], wrapper.props('scene').players[0].zones[0]);
+        const press = (key, target = window) => target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+        const exiled = () => (wrapper.emitted('sandbox-card-action') ?? []).map(([event]) => [event.actionId, event.cardId, event.zone]);
+        press('e');
+        expect(exiled(), 'the pointer is nowhere').toEqual([]);
+        // The first card of the window lies under the pointer, whichever it is.
+        const { elementFromPoint } = document;
+        document.elementFromPoint = () => wrapper.element.querySelector('.pixi-zone-inspector-grid > button img');
+        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 200 }));
+        await wrapper.get('.pixi-zone-inspector-grid > button').trigger('mouseenter');
+        expect(wrapper.get('.pixi-card-preview img').attributes('src')).toContain('z8');
+        press('e');
+        await wrapper.setProps({ scene: withPile(ids.slice(0, -1)) });
+        expect(wrapper.find('.pixi-card-preview').exists(), 'the card that left shows no more').toBe(false);
+        press('E');
+        expect(exiled()).toEqual([['exile', 'z8', 'graveyard'], ['exile', 'z7', 'graveyard']]);
+        // Typing is typing; a check box is not a field.
+        press('e', wrapper.get('.pixi-zone-filters input[type="search"]').element);
+        expect(exiled()).toHaveLength(2);
+        press('e', wrapper.get('.pixi-zone-filters input[type="checkbox"]').element);
+        expect(exiled()).toHaveLength(3);
+        // The pointer left the page.
+        document.dispatchEvent(new MouseEvent('pointerout', { relatedTarget: null }));
+        press('e');
+        expect(exiled()).toHaveLength(3);
+        document.elementFromPoint = elementFromPoint;
+        wrapper.unmount();
+    });
+
+    test('the pool has six counters with arrows in the sandbox, and only its symbols in a match', async () => {
+        const scene = sandboxScene();
+        const seat = scene.players[0];
+        seat.mana = [{ symbol: 'R', amount: 12 }];
+        seat.manaCounters = ['W', 'U', 'B', 'R', 'G', 'C'].map(symbol => ({
+            symbol, amount: symbol === 'R' ? 12 : 0, addId: `add-mana:${symbol}`, removeId: `remove-mana:${symbol}`,
+        }));
+        const wrapper = mount(PixiGamePrototype, { props: { scene, labels: pixiLabelsEn } });
+        const counters = wrapper.findAll('.pixi-mana-counter');
+        expect(counters.map(counter => [counter.attributes('data-mana'), counter.get('b').text(), counter.classes().includes('none')]))
+            .toEqual([['W', '0', true], ['U', '0', true], ['B', '0', true], ['R', '12', false], ['G', '0', true], ['C', '0', true]]);
+        expect(wrapper.find('.pixi-mana-pool').exists()).toBe(false);
+        const [up, down] = counters[3].findAll('button');
+        expect([up.attributes('aria-label'), down.attributes('aria-label')]).toEqual(['Add one red mana', 'Remove one red mana']);
+        expect(counters[0].findAll('button')[1].attributes('disabled'), 'nothing to remove').toBeDefined();
+        await up.trigger('click');
+        await down.trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'add-mana:R' }], [{ id: 'remove-mana:R' }]]);
+        wrapper.unmount();
+
+        for (const viewMode of ['player', 'spectator']) {
+            const match = { ...structuredClone(scene), sandbox: undefined, viewMode };
+            const real = mount(PixiGamePrototype, { props: { scene: match, labels: pixiLabelsEn } });
+            expect(real.find('.pixi-mana-counters').exists()).toBe(false);
+            expect(real.findAll('.pixi-mana-pool img')).toHaveLength(8);
+            real.unmount();
+        }
+    });
+
     test('a real game ignores the sandbox letters', async () => {
         const scene = sandboxScene();
         delete scene.sandbox;
@@ -1924,22 +1995,37 @@ describe('zone lists', () => {
         wrapper.unmount();
     });
 
-    test('a sorted pile numbers its known top, finds a card by name, and an ability\'s picks come first', async () => {
+    test('a pile face down names no card until Search, then reads from its top; an ability\'s picks come first', async () => {
         const scene = matchScene();
         scene.sandbox = { actions: [{ id: 'draw', label: 'Draw' }] };
         const names = ['Ponder', 'Island', 'Swamp', 'Dark Ritual', 'Doomsday', 'Force of Will', 'Lim-Dûl’s Vault', 'Thoughtseize'];
         scene.players[0].zones[0] = {
-            id: 'library', count: 8, order: 'sorted', knownTop: 1,
+            id: 'library', count: 8, order: 'top-first', closed: true, knownTop: 0,
+            menu: [{ id: 'zone:library:look', label: 'Look at the top {count}', counted: true, shows: 'top' }, { id: 'zone:library:search', label: 'Search', shows: 'all' }],
             cards: names.map((name, index) => ({ id: `l${index}`, name, typeLine: index === 1 || index === 2 ? 'Land' : 'Instant', knownToViewer: true })),
         };
         const wrapper = mount(PixiGamePrototype, { props: { scene } });
         await seat(wrapper, 'me').get('.pixi-zone-chip[data-zone="library"]').trigger('click');
         const shown = () => wrapper.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
+        const viewer = wrapper.get('.pixi-zone-inspector');
+        for (const name of names) expect(viewer.html(), 'nor in an attribute').not.toContain(name);
+        expect(viewer.find('.pixi-zone-filters').exists(), 'the types would tell something').toBe(false);
+        const button = label => viewer.findAll('.pixi-zone-ops > button').find(entry => entry.text() === label);
+        await button('Search').trigger('click');
+        expect(wrapper.emitted('sandbox-zone-action'), 'the game does not change').toBeUndefined();
         expect(shown()).toEqual(names);
-        expect(wrapper.findAll('.pixi-zone-top').map(badge => [badge.text(), badge.attributes('title')])).toEqual([['1', 'N° 1 depuis le dessus']]);
-        expect(wrapper.get('.pixi-zone-hint').text()).toContain('l’ordre reste caché');
+        expect(wrapper.findAll('.pixi-zone-top').slice(0, 2).map(badge => [badge.text(), badge.attributes('title')]))
+            .toEqual([['1', 'N° 1 depuis le dessus'], ['2', 'N° 2 depuis le dessus']]);
+        await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        expect(shown(), 'a filter keeps the order').toEqual(['Island', 'Swamp']);
+        expect(wrapper.findAll('.pixi-zone-top').map(badge => badge.text())).toEqual(['2', '3']);
+        await wrapper.get('.pixi-zone-filters button').trigger('click');
         await wrapper.get('.pixi-zone-filters input[type="search"]').setValue('dul');
         expect(shown()).toEqual(['Lim-Dûl’s Vault']);
+        wrapper.vm.closeKnownZone();
+        await wrapper.vm.$nextTick();
+        await seat(wrapper, 'me').get('.pixi-zone-chip[data-zone="library"]').trigger('click');
+        expect(shown(), 'face down again').toEqual([]);
         wrapper.vm.closeKnownZone();
 
         const picking = { ...scene, sandbox: { ...scene.sandbox, pick: { zone: 'library', title: 'Search', destinations: [], pickable: ['l2'] } } };
@@ -2012,8 +2098,8 @@ describe('what the table\'s corners cover (stylesheet)', () => {
         wrapper.unmount();
     });
 
-    test('a phone on its side: the seat is as tall as its content, so the lists above it never cover its chips', () => {
-        const short = style.slice(style.indexOf('@container (min-width: 701px) and (max-height: 520px)'));
+    test('the sandbox seat is as tall as its content, so the lists above it never cover its chips', () => {
+        const short = style.slice(style.indexOf('@container (min-width: 701px) {'));
         expect(short.match(/\.pixi-sandbox \.pixi-player-hud-local \{([^}]*)\}/u)[1], 'over the top the layout gives inline').toContain('top: auto !important');
         const lists = rules.find(rule => rule.selectors.includes('.pixi-player-hud-local .pixi-zone-lists'));
         expect(lists.body).toContain('bottom: calc(100% + .8cqh)');
