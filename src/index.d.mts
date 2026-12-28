@@ -520,7 +520,8 @@ export interface PixiSandboxBar {
      * `{ id: 'pick-stop' }`. A manual step has no zone: its `text`, the card's rules text
      * (`detail`) and `hints`, each a `sandbox-action` in one click; a "you may" step has no
      * zone either: its one hint says yes, `stop` says no; nor has a draw that dredge may
-     * replace: one hint per dredge card of the graveyard, `stop` draws.
+     * replace: one hint per dredge card of the graveyard, `stop` draws; nor the X of a card
+     * being played: one hint per value, `stop` does not play it.
      */
     pick: {
         zone: 'library' | 'hand' | 'revealed' | 'graveyard' | 'exile' | 'sideboard' | 'battlefield' | null;
@@ -538,6 +539,7 @@ export interface PixiSandboxBar {
 
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
 export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
+export const PIXI_SANDBOX_MAX_PICK_HINTS: number;
 /** The commands a host puts in the table's dock (`scene.controls.actions`, or a sandbox's), checked. */
 export function pixiDockActions(entries: unknown, max?: number): PixiSandboxBar['actions'];
 export const PIXI_OPENING_HAND: number;
@@ -629,7 +631,10 @@ export interface PixiSandboxDeckCard {
     mana?: string[];
     /** Its colours (`["U", "R"]`), else read from `manaCost`: the mana of an imprint follows those of the card exiled with it. */
     colors?: string[];
+    /** Its mana cost (`{1}{R}`): casting it from the hand, the command zone, or exile when it may be played, spends it from the pool. */
     manaCost?: string;
+    /** What it changes in the cost of the player's spells while it is on the battlefield (Ruby Medallion: `[{ amount: -1, colors: ['R'] }]`). */
+    costChanges?: PixiSandboxCostChange[];
     /** Tapping it adds this many mana of a colour of the cards exiled with it (Chrome Mox: 1). */
     linkedMana?: number;
     /** It has storm: the seat then counts the spells cast this turn. */
@@ -639,6 +644,42 @@ export interface PixiSandboxDeckCard {
     /** Version 1: one operation per entry, read as one-step abilities. */
     effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
 }
+
+/** A permanent's change to the cost of the spells that fit every condition given; changes add up. */
+export interface PixiSandboxCostChange {
+    /** Generic mana: negative costs less (never under none), positive more. */
+    amount: number;
+    /** One of these colours (`['R']`). */
+    colors?: string[];
+    /** No colour at all. */
+    colorless?: boolean;
+    /** The spell's types, as in an ability's filter. */
+    filter?: PixiSandboxCardFilter;
+    /** Cast from this zone, or from any but this one. */
+    from?: 'hand' | 'command' | 'exile';
+    notFrom?: 'hand' | 'command' | 'exile';
+}
+
+/** A mana cost read: X is counted, and each symbol but generic mana has its ways to be paid. */
+export interface PixiSandboxManaCost {
+    generic: number;
+    x: number;
+    symbols: Array<{ symbol: string; options: string[]; generic?: number; life?: boolean }>;
+}
+type PixiSandboxManaPool = Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>;
+type PixiSandboxPayment = { x?: number; change?: number; needs?: Required<PixiSandboxManaPool> };
+/** The changes of a deck card, cleaned; one with a condition that cannot be read is dropped. */
+export function pixiSandboxCostChanges(card: Record<string, unknown> | null | undefined): PixiSandboxCostChange[];
+/** The generic mana `changes` add to a card cast from `zone` (negative: take from it). */
+export function pixiSandboxCostChange(changes: PixiSandboxCostChange[], card: { colors?: string[]; typeLine?: string }, zone: string): number;
+export function pixiSandboxManaCost(manaCost: string | null | undefined): PixiSandboxManaCost | null;
+export function pixiSandboxCostText(cost: PixiSandboxManaCost, change?: number): string;
+/** How much of each colour these costs need: what a payment keeps when it can. */
+export function pixiSandboxManaNeeds(manaCosts: Array<string | null | undefined>): Required<PixiSandboxManaPool>;
+/** Pays a cost from a pool; with something `missing`, the pool is left alone. `life`: the Phyrexian symbols without mana. */
+export function pixiSandboxPay(pool: PixiSandboxManaPool, cost: PixiSandboxManaCost, options?: PixiSandboxPayment): { pool: PixiSandboxManaPool; paid: string; missing: string; life: string };
+/** The largest X the pool can pay. */
+export function pixiSandboxMaxX(pool: PixiSandboxManaPool, cost: PixiSandboxManaCost, options?: Omit<PixiSandboxPayment, 'x'>): number;
 
 /**
  * What a card must be: every type (or Basic), one of the subtypes, a permanent card, none of
@@ -780,6 +821,7 @@ export function pixiSandboxStepLabel(step: PixiSandboxStep, labels: Record<strin
 export function pixiSandboxAbilityLabel(ability: PixiSandboxAbility, labels: Record<string, string>): string;
 /** Whether these cards can each take a filter of their own ("a card of each type"). */
 export function pixiSandboxFillsFilters(filters: Array<Exclude<PixiSandboxCardFilter, string>>, typeLines: string[]): boolean;
+export function pixiSandboxCardFilter(filter: PixiSandboxCardFilter | undefined): Exclude<PixiSandboxCardFilter, string>;
 export function pixiSandboxSearchMatches(filter: Exclude<PixiSandboxCardFilter, string>, typeLine: string | null | undefined): boolean;
 
 /** Cards moving between zones off the battlefield (draw, mill, discard…), read from two scenes. */

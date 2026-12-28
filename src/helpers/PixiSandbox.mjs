@@ -39,7 +39,8 @@ export function pixiDockActions(entries, max = PIXI_SANDBOX_MAX_ACTIONS) {
     return (Array.isArray(entries) ? entries : []).map(barItem).filter(Boolean).slice(0, max);
 }
 
-const MAX_PICK_HINTS = 12;
+// Enough for the values of an X.
+export const PIXI_SANDBOX_MAX_PICK_HINTS = 32;
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
 
 /**
@@ -59,7 +60,7 @@ function sandboxPick(pick) {
         destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
         detail: text(pick.detail, 1000),
         each: pick.each === true,
-        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, MAX_PICK_HINTS),
+        hints: (Array.isArray(pick.hints) ? pick.hints : []).map(item).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_PICK_HINTS),
         pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
         step: text(pick.step, 80),
         stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',

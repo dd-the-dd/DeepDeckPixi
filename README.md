@@ -135,6 +135,22 @@ counter by the seat's zones, one more for each card cast (never a land). A new
 turn empties the pool and starts storm at 0; the seat's menu also empties the
 pool.
 
+Casting a card pays for it from the pool: from the hand, the command zone, or exile when
+an ability lets the player play it (a land, a card moved by hand or put into play by an
+ability pays nothing). The deck card's `manaCost` is read symbol by symbol. The payment
+keeps, when it can, the colours the rest of the hand needs. Hybrid takes any of its
+colours, Phyrexian mana is paid with mana when the pool has it (else the log leaves the
+life to the player), snow takes any mana. Nothing is ever blocked: when the pool is
+short, the card is played, the pool is left alone and the log says what is missing. A
+cost with X asks for X first, up to what the pool can pay. There is no commander tax.
+
+A permanent can change what spells cost while it is on the battlefield, with
+`costChanges` on its deck card: `[{ amount: -1, colors: ['R'] }]` for Ruby Medallion.
+`amount` is generic mana, less when negative; the conditions are `colors` (one of
+them), `colorless`, `filter` (types, as in an ability), `from` and `notFrom` (`hand`,
+`command`, `exile`). Changes add up, and only the generic part of a cost goes down,
+never below none. The card's menu shows the cost now: "Play for {1}{R}".
+
 There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
 uses, the primary one where the pass button sits. The opening hand is the same as

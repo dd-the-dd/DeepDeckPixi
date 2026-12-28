@@ -1416,3 +1416,144 @@ describe('sandbox game: dredge replaces a draw', () => {
         expect(click(state, 'pick-stop').zones.graveyard).toContain(job);
     });
 });
+
+describe('sandbox game: casting pays from the mana pool', () => {
+    const ruby = { typeLine: 'Artifact', manaCost: '{2}', costChanges: [{ amount: -1, colors: ['R'] }] };
+    // The named cards in hand (seven at most), the others where the entry says, turn 1.
+    const game = (cards, mana = {}) => {
+        const sources = Object.entries(cards).map(([name, card]) => ({ name, quantity: 1, typeLine: 'Instant', ...card }));
+        const state = play(createPixiSandboxGame({ cards: sources }, 1), { type: 'keep' });
+        const zones = { ...state.zones, library: [], hand: [] };
+        for (const id of [...state.zones.library, ...state.zones.hand]) zones[cards[state.cards[id].name].at ?? 'hand'].push(id);
+        zones.battlefield ??= [];
+        return { ...state, zones, mana };
+    };
+    const idOf = (state, name) => Object.values(state.cards).find(card => card.name === name).id;
+    const cast = (state, name, extra = {}) => play(state, { type: 'play', id: idOf(state, name), ...extra });
+    const zoneOfCard = (state, name) => pixiSandboxZoneOf(state, idOf(state, name));
+
+    test('the exact cost leaves the pool, and the log says what was paid', () => {
+        const state = cast(game({ Bolt: { manaCost: '{R}' } }, { R: 1, U: 1 }), 'Bolt');
+        expect(state.mana).toEqual({ U: 1 });
+        expect(zoneOfCard(state, 'Bolt')).toBe('stack');
+        expect(state.log.at(-1)).toBe('Cast Bolt. Paid {R}.');
+    });
+
+    test('generic mana is paid with what the rest of the hand needs least', () => {
+        const cards = { Bear: { typeLine: 'Creature', manaCost: '{1}{G}' }, Counter: { manaCost: '{U}{U}' } };
+        expect(cast(game(cards, { G: 2, U: 2 }), 'Bear').mana).toEqual({ U: 2 });
+        expect(cast(game(cards, { G: 1, U: 2, R: 1 }), 'Bear').mana).toEqual({ U: 2 });
+        expect(cast(game(cards, { G: 1, U: 2, C: 1 }), 'Bear').mana, 'colourless first').toEqual({ U: 2 });
+        expect(cast(game({ ...cards, Mind: { manaCost: '{C}' } }, { G: 1, W: 1, C: 1 }), 'Bear').mana, '{C} is a need too').toEqual({ C: 1 });
+    });
+
+    test('short of mana, the card is played, the pool is left alone and the log says what is missing', () => {
+        let state = cast(game({ Bolt: { manaCost: '{2}{R}' } }, { U: 1 }), 'Bolt');
+        expect(zoneOfCard(state, 'Bolt')).toBe('stack');
+        expect(state.mana).toEqual({ U: 1 });
+        expect(state.log.at(-1)).toBe('Cast Bolt. Played without paying, missing {1}{R}.');
+        state = cast(game({ Bear: { typeLine: 'Creature', manaCost: '{1}{G}' } }), 'Bear');
+        expect(zoneOfCard(state, 'Bear')).toBe('battlefield');
+        expect(state.log.at(-1)).toBe('Played Bear. Played without paying, missing {1}{G}.');
+    });
+
+    test('hybrid, two or a colour, Phyrexian, snow and {C}', () => {
+        const paying = (manaCost, mana) => {
+            const state = cast(game({ Spell: { manaCost }, Counter: { manaCost: '{U}' } }, mana), 'Spell');
+            return [state.mana, state.log.at(-1)];
+        };
+        expect(paying('{W/U}', { W: 1, U: 1 }), 'keeps the blue').toEqual([{ U: 1 }, 'Cast Spell. Paid {W}.']);
+        expect(paying('{2/W}', { W: 1, R: 2 })[0], 'the fewest').toEqual({ R: 2 });
+        expect(paying('{2/W}', { R: 2 })[0]).toEqual({});
+        expect(paying('{U/P}', { U: 1 })).toEqual([{}, 'Cast Spell. Paid {U}.']);
+        expect(paying('{1}{U/P}', { R: 1 })).toEqual([{}, 'Cast Spell. Paid {R}. {U/P} left to pay with life.']);
+        expect(paying('{S}', { R: 1 })[0]).toEqual({});
+        expect(paying('{C}', { R: 1 })).toEqual([{ R: 1 }, 'Cast Spell. Played without paying, missing {C}.']);
+        expect(paying('{1}{R} // {5}{U}', { R: 2 })[0], 'the front face').toEqual({});
+        expect(paying('{0}', { R: 1 })).toEqual([{ R: 1 }, 'Cast Spell.']);
+    });
+
+    test('X is chosen up to the mana available, then the card is played as asked', () => {
+        const blaze = { manaCost: '{X}{R}', typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'mill', count: 1 }] }] };
+        const start = game({ Blaze: blaze, Other: { at: 'library' } }, { R: 2, U: 2 });
+        const asked = cast(start, 'Blaze');
+        const { pick } = pixiSandboxBar(pixiSandboxGameScene(asked));
+        expect(zoneOfCard(asked, 'Blaze'), 'nothing moved yet').toBe('hand');
+        expect(pick.title).toBe('Blaze: choose X');
+        expect(pick.hints.map(hint => hint.label)).toEqual(['X = 0', 'X = 1', 'X = 2', 'X = 3']);
+        expect(play(asked, { type: 'pickX', x: 4 }), 'no more than the pool').toBe(asked);
+        const done = play(asked, pixiSandboxGameAction(asked, { kind: 'action', actionId: 'pick-x:2' }));
+        expect(done.mana).toEqual({ R: 1 });
+        expect(done.pending).toBeNull();
+        expect(zoneOfCard(done, 'Blaze')).toBe('stack');
+        expect(done.spellsThisTurn).toBe(1);
+        expect(pixiSandboxGameOffers(done).map(offer => offer.label), 'offered as for any spell').toContain('Blaze: Mill 1');
+        const cancelled = play(asked, pixiSandboxGameAction(asked, { kind: 'action', actionId: 'pick-stop' }));
+        expect(cancelled.pending).toBeNull();
+        expect(zoneOfCard(cancelled, 'Blaze')).toBe('hand');
+        // "Play: Mill 1" from the hand asks too, then runs the ability, offered no more.
+        const ran = play(start, { type: 'ability', id: idOf(start, 'Blaze'), ability: 0 }, { type: 'pickX', x: 3 });
+        expect(ran.mana).toEqual({});
+        expect(zoneOfCard(ran, 'Blaze')).toBe('graveyard');
+        expect(ran.offers).toEqual([]);
+        // Nothing left for X: no question.
+        expect(cast(game({ Blaze: blaze }, { R: 1 }), 'Blaze').mana).toEqual({});
+        expect(cast(game({ Blaze: blaze }), 'Blaze').log.at(-1)).toContain('missing {R}');
+    });
+
+    test('a Ruby Medallion in play takes one generic off red spells, two take two, never a colour nor below none', () => {
+        const cards = {
+            One: { ...ruby, at: 'battlefield' }, Storm: { manaCost: '{3}{R}' }, Bolt: { manaCost: '{R}' }, Think: { manaCost: '{1}{U}' },
+        };
+        const mana = { R: 2, U: 2 };
+        const label = (state, name) => pixiSandboxGameCardMenu(state, state.cards[idOf(state, name)], 'hand').find(item => item.id === 'play').label;
+        const one = game(cards, mana);
+        expect(label(one, 'Storm')).toBe('Play for {2}{R}');
+        expect(cast(one, 'Storm').log.at(-1)).toMatch(/Paid (\{.\}){3}\.$/u);
+        expect(cast(one, 'Bolt').mana, 'the red symbol stays').toEqual({ R: 1, U: 2 });
+        expect(label(one, 'Think'), 'a blue spell costs the same').toBe('Play for {1}{U}');
+        const two = game({ ...cards, Two: { ...ruby, at: 'battlefield' } }, mana);
+        expect(label(two, 'Storm')).toBe('Play for {1}{R}');
+        expect(label(two, 'Bolt')).toBe('Play for {R}');
+        // Out of play, it changes nothing.
+        const left = play(two, { type: 'move', id: idOf(two, 'One'), to: 'graveyard' });
+        expect(label(left, 'Storm')).toBe('Play for {2}{R}');
+        // It comes off the generic mana of X too.
+        const blaze = game({ One: { ...ruby, at: 'battlefield' }, Blaze: { manaCost: '{X}{R}' } }, { R: 2 });
+        expect(cast(cast(blaze, 'Blaze'), 'Blaze', { x: 2 }).mana).toEqual({});
+    });
+
+    test('other conditions: types, colourless, the zone cast from, and an increase; one that cannot be read is dropped', () => {
+        const label = (costChanges, spell, zone = 'hand') => {
+            const state = game({ Source: { typeLine: 'Artifact', costChanges, at: 'battlefield' }, Spell: { manaCost: '{3}', ...spell, ...(zone === 'hand' ? {} : { zone }) } });
+            return pixiSandboxGameCardMenu(state, state.cards[idOf(state, 'Spell')], zone).find(item => item.id === 'play').label;
+        };
+        const spells = [{ amount: -1, filter: { any: [{ types: ['Instant'] }, { types: ['Sorcery'] }] } }];
+        expect(label(spells, {})).toBe('Play for {2}');
+        expect(label(spells, { typeLine: 'Artifact' })).toBe('Play for {3}');
+        const eldrazi = [{ amount: -2, colorless: true, filter: { subtypes: ['Eldrazi'] } }];
+        expect(label(eldrazi, { typeLine: 'Creature — Eldrazi' })).toBe('Play for {1}');
+        expect(label(eldrazi, { typeLine: 'Creature — Eldrazi', colors: ['R'] })).toBe('Play for {3}');
+        const elsewhere = [{ amount: -1, notFrom: 'hand' }];
+        expect(label(elsewhere, {})).toBe('Play for {3}');
+        expect(label(elsewhere, { typeLine: 'Legendary Creature' }, 'command')).toBe('Play for {2}');
+        expect(label([{ amount: 1, filter: { notTypes: ['Creature'] } }], {})).toBe('Play for {4}');
+        expect(label([{ amount: -1, colors: ['Red'] }, { amount: -1, filter: { power: 2 } }, { amount: -1, from: 'moon' }, { amount: 'x' }], {})).toBe('Play for {3}');
+    });
+
+    test('only a card cast pays: not a land, a move, another zone, a token; the command zone and an exiled card to play do', () => {
+        const mana = { R: 3 };
+        const cards = { Land: { typeLine: 'Land', manaCost: '' }, Bear: { typeLine: 'Creature', manaCost: '{1}{R}' }, Grave: { typeLine: 'Creature', manaCost: '{R}', at: 'graveyard' } };
+        const state = game({ ...cards, Boss: { typeLine: 'Legendary Creature', manaCost: '{2}{R}', zone: 'command' }, Far: { manaCost: '{R}', at: 'exile' } }, mana);
+        expect(cast(state, 'Land').mana).toEqual(mana);
+        expect(cast(state, 'Land').log.at(-1)).toBe('Played Land.');
+        expect(play(state, { type: 'move', id: idOf(state, 'Bear'), to: 'battlefield' }).mana).toEqual(mana);
+        expect(play(state, { type: 'copyToken', id: idOf(state, 'Bear') }).mana).toEqual(mana);
+        expect(cast(state, 'Grave').mana).toEqual(mana);
+        expect(cast(state, 'Far').mana, 'exiled, not to play').toEqual(mana);
+        const far = idOf(state, 'Far');
+        const allowed = { ...state, cards: { ...state.cards, [far]: { ...state.cards[far], playableUntil: state.turn } } };
+        expect(cast(allowed, 'Far').mana).toEqual({ R: 2 });
+        expect(cast(state, 'Boss').mana).toEqual({});
+    });
+});

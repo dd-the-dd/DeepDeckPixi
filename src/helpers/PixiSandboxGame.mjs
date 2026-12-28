@@ -13,6 +13,16 @@ import {
     pixiSandboxStepLabel,
     pixiSandboxTokenName,
 } from './PixiSandboxAbilities.mjs';
+import {
+    pixiSandboxCostChange,
+    pixiSandboxCostChanges,
+    pixiSandboxCostText,
+    pixiSandboxManaCost,
+    pixiSandboxManaNeeds,
+    pixiSandboxMaxX,
+    pixiSandboxPay,
+} from './PixiSandboxMana.mjs';
+import { PIXI_SANDBOX_MAX_PICK_HINTS } from './PixiSandbox.mjs';
 import { PIXI_CARD_TYPE_ORDER, pixiCardTypeCategory } from './PixiTableLayout.mjs';
 
 /**
@@ -24,8 +34,9 @@ import { PIXI_CARD_TYPE_ORDER, pixiCardTypeCategory } from './PixiTableLayout.mj
  * shuffle a pile back in). Revealed cards wait face up in their own zone
  * (`revealed`) until a choice or "the rest" moves them. It taps and untaps, counts counters, takes extra
  * turns and creates the deck's tokens. Tapping a permanent that makes mana
- * fills the mana pool, and a deck with storm counts the spells cast this turn;
- * both start over each turn.
+ * fills the mana pool, casting a card from the hand, the command zone or exile spends
+ * from it (a cost the pool cannot pay is only said), and a deck with storm counts
+ * the spells cast this turn; both start over each turn.
  *
  * Everything here is pure: `createPixiSandboxGame` deals, `pixiSandboxGameReduce`
  * applies an action, `pixiSandboxGameScene` draws the state as a sandbox scene
@@ -57,6 +68,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     lifeUp: 'Life +1',
     restart: 'Restart',
     play: 'Play',
+    playFor: 'Play for {mana}',
     takeIt: 'Take it (then shuffle)',
     bottom: 'Put on the bottom',
     resolve: 'Resolve',
@@ -110,6 +122,12 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logLook: 'Looked at the top {count}: {names}.',
     logPlay: 'Played {name}.',
     logCast: 'Cast {name}.',
+    logPaid: 'Paid {mana}.',
+    logUnpaid: 'Played without paying, missing {mana}.',
+    logPaidLife: '{mana} left to pay with life.',
+    pickX: '{card}: choose X',
+    pickXValue: 'X = {count}',
+    pickXCancel: 'Cancel',
     logResolve: '{name} resolved.',
     logMove: '{name} moved to {zone}.',
     logTokenGone: '{name} token left the battlefield.',
@@ -400,6 +418,8 @@ function sourceCard(card) {
         manaValue: Math.max(0, Number(card.manaValue) || 0),
         abilities: untold ? [...abilities, pixiSandboxByHand()] : abilities,
         mana: pixiSandboxManaOptions(card),
+        manaCost: text(card.manaCost, 100),
+        costChanges: pixiSandboxCostChanges(card),
         colors: cardColors(card),
         linkedMana: Math.max(0, Math.min(LINKED_MANA_MAX, Math.floor(Number(card.linkedMana) || 0))),
         storm: card.storm === true,
@@ -475,6 +495,8 @@ function newCard(id, source, origin, token = false) {
         manaValue: source.manaValue ?? 0,
         abilities: source.abilities ?? [],
         mana: source.mana ?? [],
+        manaCost: source.manaCost ?? '',
+        costChanges: source.costChanges ?? [],
         colors: source.colors ?? [],
         linkedMana: source.linkedMana ?? 0,
         exiledWith: null,
@@ -482,6 +504,31 @@ function newCard(id, source, origin, token = false) {
         dredge: source.dredge ?? 0,
         oracleText: source.oracleText ?? '',
     };
+}
+
+/**
+ * What casting a card from `zone` costs now (`{ cost, change }`), with the cost changes of the
+ * permanents in play. Null when it pays nothing: a land, a card without a cost, or a card put into
+ * play from another zone. Exile pays only for a card an ability lets the player play.
+ */
+function castCost(state, card, zone) {
+    if (/\bLand\b/u.test(frontFace(card.typeLine))) return null;
+    if (!['hand', 'command'].includes(zone) && !(zone === 'exile' && canPlayExiled(state, card.id))) return null;
+    const cost = pixiSandboxManaCost(card.manaCost);
+    if (!cost) return null;
+    const changes = state.zones.battlefield.flatMap(id => state.cards[id]?.costChanges ?? []);
+    return { cost, change: pixiSandboxCostChange(changes, card, zone) };
+}
+
+/** What the other cards of the hand need: the colours a payment keeps when it can. */
+const handNeeds = (state, except) => pixiSandboxManaNeeds(state.zones.hand.filter(id => id !== except).map(id => state.cards[id].manaCost));
+
+/** Spends a card's cost from the pool; short of mana it spends nothing, and says what is missing. */
+function payCast(state, card, { cost, change }, x, labels) {
+    const { life, missing, paid, pool } = pixiSandboxPay(state.mana, cost, { x, change, needs: handNeeds(state, card.id) });
+    const said = [[paid, labels.logPaid], [missing, labels.logUnpaid], [life, labels.logPaidLife]]
+        .filter(([mana]) => mana).map(([mana, line]) => ` ${fill(line, { mana })}`).join('');
+    return [{ ...state, mana: pool }, said];
 }
 
 /** The pool after adding `symbols` ("{U}{R}"). */
@@ -764,7 +811,9 @@ export function pixiSandboxGameReduce(state, action, labels = defaultPixiSandbox
  * spell on the stack, a permanent with an "enters" ability) only gets them
  * offered, one click each, never run. A new turn or a restart clears them.
  */
-function withOffers(previous, next, action) {
+function withOffers(previous, next, answered) {
+    // X once chosen, the card is played as it was asked.
+    const action = answered?.type === 'pickX' ? previous.pending?.then : answered;
     if (action?.type === 'restart') return next;
     const sameTurn = next.turn === previous.turn && next.kept === previous.kept;
     const offers = (sameTurn ? next.offers : []).filter(entry => standingOffer(next, entry));
@@ -1130,7 +1179,7 @@ function pick(state, action, labels) {
 }
 
 /**
- * The player's answer without a card: a plain draw rather than a dredge, Done after a manual step, "none" (or
+ * The player's answer without a card: a plain draw rather than a dredge, no X (the card is not played), Done after a manual step, "none" (or
  * "that is all") for a "may" choice, No to a "may" step and "as they lie" for
  * an order go on with the ability; a declined entry cost sends the
  * permanent to the graveyard; Stop on a search or a discard leaves the rest
@@ -1139,6 +1188,8 @@ function pick(state, action, labels) {
 function stopPick(state, labels) {
     const run = state.pending;
     if (run?.op === 'dredge') return answerDraw(state, null, labels);
+    // X not chosen: the card stays where it is.
+    if (run?.op === 'x') return { ...state, pending: run.resume };
     const card = state.cards[run?.cardId];
     if (!card) return state;
     const step = runStep(state, run);
@@ -1305,18 +1356,26 @@ function reduceAction(state, action, labels) {
         const from = pixiSandboxZoneOf(state, action.id);
         if (!card || !from || !PLAYABLE_FROM.has(from)) return state;
         // Every card but a land is cast: one more spell for storm.
-        const cast = /\bLand\b/u.test(frontFace(card.typeLine)) ? state : { ...state, spellsThisTurn: state.spellsThisTurn + 1 };
+        const counted = /\bLand\b/u.test(frontFace(card.typeLine)) ? state : { ...state, spellsThisTurn: state.spellsThisTurn + 1 };
+        const due = castCost(state, card, from);
+        // A cost with X the pool can pay for asks which X first.
+        if (due?.cost.x && !Number.isInteger(action.x)) {
+            const most = pixiSandboxMaxX(state.mana, due.cost, { change: due.change, needs: handNeeds(state, action.id) });
+            if (most > 0) return { ...state, pending: { op: 'x', zone: null, count: most, cardId: action.id, then: action, resume: state.pending } };
+        }
+        const [cast, paid] = due ? payCast(counted, card, due, action.x ?? 0, labels) : [counted, ''];
+        const say = line => `${fill(line, { name: card.name })}${paid}`;
         if (pixiSandboxIsSpell(card.typeLine)) {
-            return log(moveCard(cast, action.id, 'stack', labels, true), fill(labels.logCast, { name: card.name }));
+            return log(moveCard(cast, action.id, 'stack', labels, true), say(labels.logCast));
         }
         // An entry cost (Mox Diamond) is asked first: paid, the permanent enters; declined, it goes to the graveyard.
         const entering = (card.abilities ?? []).findIndex(ability => ability.when === 'entering');
         if (entering >= 0 && !state.pending) {
-            const asked = runAbility(log(cast, fill(labels.logCast, { name: card.name })), { cardId: action.id, ability: entering, from: 0, only: false }, labels);
+            const asked = runAbility(log(cast, say(labels.logCast)), { cardId: action.id, ability: entering, from: 0, only: false }, labels);
             if (asked.pending || pixiSandboxZoneOf(asked, action.id) !== from) return asked;
             return log(moveCard(asked, action.id, 'battlefield', labels, true), fill(labels.logPlay, { name: card.name }));
         }
-        return log(moveCard(cast, action.id, 'battlefield', labels, true), fill(labels.logPlay, { name: card.name }));
+        return log(moveCard(cast, action.id, 'battlefield', labels, true), say(labels.logPlay));
     }
     case 'resolve': {
         const id = action.id ?? state.zones.stack.at(-1);
@@ -1336,9 +1395,9 @@ function reduceAction(state, action, labels) {
             if (entry.cardId !== action.id || entry.ability !== action.ability || entry.later !== action.later) return [entry];
             return entry.times > 1 ? [{ ...entry, times: entry.times - 1 }] : [];
         });
-        const played = pixiSandboxZoneOf(state, action.id) === 'hand' ? reduceAction(state, { type: 'play', id: action.id }, labels) : state;
-        // An entry cost asked while playing it comes first.
-        if (played.pending) return played;
+        const played = pixiSandboxZoneOf(state, action.id) === 'hand' ? reduceAction(state, { type: 'play', id: action.id, x: action.x }, labels) : state;
+        // X or an entry cost asked while playing it comes first.
+        if (played.pending) return played.pending.op === 'x' ? { ...played, pending: { ...played.pending, then: action } } : played;
         const ran = runAbility({ ...played, offers, lastPicked: [] },
             { cardId: action.id, ability: action.ability, ...(Number.isInteger(action.later) ? { later: action.later } : {}), from: only ? action.step : 0, only }, labels);
         // A spell played and run from the hand resolves, unless a pick is still to come.
@@ -1366,6 +1425,12 @@ function reduceAction(state, action, labels) {
         if (!symbols) return state;
         const added = log({ ...state, mana: addMana(state.mana, symbols) }, fill(labels.logManaAdded, { name: state.cards[run.cardId].name, mana: symbols }));
         return run.count > 1 ? { ...added, pending: { ...run, count: run.count - 1 } } : finishPick(added, run, labels);
+    }
+    // The X of the card being played: the play that asked goes on with it.
+    case 'pickX': {
+        const run = state.pending;
+        if (run?.op !== 'x' || !Number.isInteger(action.x) || action.x < 0 || action.x > run.count) return state;
+        return reduceAction({ ...state, pending: run.resume }, { ...run.then, x: action.x }, labels);
     }
     case 'dismiss':
         return { ...state, offers: [] };
@@ -1437,7 +1502,11 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
     if (zone === 'hand' && state.toBottom > 0) return [{ id: 'bottom', label: labels.bottom, primary: true }];
     const items = pixiSandboxAbilityMenu(card, zone, labels);
     if (zone === 'library') items.push({ id: 'tutor', label: labels.takeIt, primary: true });
-    else if (PLAYABLE_FROM.has(zone)) items.push({ id: 'play', label: labels.play, primary: true, shortcut: 'P' });
+    else if (PLAYABLE_FROM.has(zone)) {
+        const due = castCost(state, card, zone);
+        const label = due ? fill(labels.playFor, { mana: pixiSandboxCostText(due.cost, due.change) }) : labels.play;
+        items.push({ id: 'play', label, primary: true, shortcut: 'P' });
+    }
     if (zone === 'stack') items.push({ id: 'resolve', label: labels.resolve, primary: true });
     if (zone === 'battlefield') {
         const mana = card.tapped ? [] : manaOf(state, card);
@@ -1593,6 +1662,17 @@ function pixiSandboxGamePick(state, labels = defaultPixiSandboxGameLabels) {
         matches: () => false,
     };
     const card = state.cards[run?.cardId];
+    // The X of a card being played, up to what the pool can pay.
+    if (run?.op === 'x') return {
+        zone: null,
+        step: `x:${run.cardId}`,
+        title: fill(labels.pickX, { card: card.name }),
+        stop: labels.pickXCancel,
+        destinations: [],
+        hints: Array.from({ length: run.count + 1 }, (_, x) => ({ id: `pick-x:${x}`, label: fill(labels.pickXValue, { count: x }) }))
+            .slice(-PIXI_SANDBOX_MAX_PICK_HINTS),
+        matches: () => false,
+    };
     const step = runStep(state, run);
     if (!step) return null;
     const fitting = id => pixiSandboxSearchMatches(step.filter, state.cards[id]?.typeLine);
@@ -1829,6 +1909,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
                 const offered = state.offers.some(entry => entry.cardId === cardId && entry.ability === ability && entry.later === later);
                 return offered && !state.pending ? { type: 'ability', id: cardId, ability, ...(later === undefined ? {} : { later }) } : null;
             },
+            'pick-x': () => (state.pending?.op === 'x' && /^\d+$/u.test(argument ?? '') ? { type: 'pickX', x: Number(argument) } : null),
             // `play-exiled:<cardId>`: a card an ability exiled and lets the player play.
             'play-exiled': () => (canPlayExiled(state, argument) && !state.pending ? { type: 'play', id: argument } : null),
             'pick-mana': () => (state.pending?.op === 'mana' && /^\d+$/u.test(argument ?? '') ? { type: 'pickMana', option: Number(argument) } : null),

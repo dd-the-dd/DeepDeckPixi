@@ -84,7 +84,7 @@ const capitalized = word => `${word[0].toUpperCase()}${word.slice(1)}`;
  * with `any`, at least one of those filters ("a creature or land card"). A word stands for one category: `any`,
  * `permanent`, `land`, `creature`, `artifact`, and so on. Null: anything.
  */
-function cardFilter(filter, depth = 0) {
+export function pixiSandboxCardFilter(filter, depth = 0) {
     if (typeof filter === 'string') {
         const word = filter.trim().toLowerCase();
         if (word === 'permanent') return { types: [], subtypes: [], basic: false, permanent: true };
@@ -97,7 +97,7 @@ function cardFilter(filter, depth = 0) {
     const permanent = filter.permanent === true;
     const notTypes = words(filter.notTypes);
     const notSubtypes = words(filter.notSubtypes);
-    const any = depth < 2 && Array.isArray(filter.any) ? filter.any.slice(0, MAX_FILTERS).map(entry => cardFilter(entry, depth + 1)) : [];
+    const any = depth < 2 && Array.isArray(filter.any) ? filter.any.slice(0, MAX_FILTERS).map(entry => pixiSandboxCardFilter(entry, depth + 1)) : [];
     const alternatives = any.length > 0 && any.every(Boolean);
     if (!types.length && !subtypes.length && !basic && !permanent && !notTypes.length && !notSubtypes.length && !alternatives) return null;
     return {
@@ -190,22 +190,22 @@ function sandboxStep(step) {
         Object.assign(clean, token);
     }
     if (op === 'search') {
-        clean.filter = cardFilter(step.filter);
+        clean.filter = pixiSandboxCardFilter(step.filter);
         clean.to = PIXI_SANDBOX_SEARCH_DESTINATIONS.includes(step.to) ? step.to : null;
         clean.tapped = clean.to === 'battlefield' && step.tapped === true;
         clean.shuffle = step.shuffle !== false;
     }
     if (op === 'choose') {
-        clean.filter = cardFilter(step.filter);
+        clean.filter = pixiSandboxCardFilter(step.filter);
         clean.may = step.may === true;
         clean.to = PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) ? step.to : 'hand';
         // "A card of each type": one card per filter, as many as the player wants.
-        const filters = (Array.isArray(step.filters) ? step.filters : []).slice(0, MAX_FILTERS).map(entry => cardFilter(entry)).filter(Boolean);
+        const filters = (Array.isArray(step.filters) ? step.filters : []).slice(0, MAX_FILTERS).map(entry => pixiSandboxCardFilter(entry)).filter(Boolean);
         if (filters.length) Object.assign(clean, { count: filters.length, filters });
     }
     if (op === 'pick') {
         if (!PIXI_SANDBOX_PICK_ZONES.includes(step.from)) return manualStep(step);
-        Object.assign(clean, { from: step.from, filter: cardFilter(step.filter), may: step.may === true });
+        Object.assign(clean, { from: step.from, filter: pixiSandboxCardFilter(step.filter), may: step.may === true });
         if (PIXI_SANDBOX_PICK_ACTS.includes(step.act) && step.from === 'battlefield') {
             clean.act = step.act;
             if (step.act === 'counter') Object.assign(clean, { counter: text(step.counter, 20) || '+1/+1', amount: counted(step.amount) ?? 1 });
@@ -219,11 +219,11 @@ function sandboxStep(step) {
     }
     if (op === 'moveAll') {
         if (!PIXI_SANDBOX_ALL_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) || step.from === step.to) return manualStep(step);
-        Object.assign(clean, { from: step.from, to: step.to, filter: cardFilter(step.filter) });
+        Object.assign(clean, { from: step.from, to: step.to, filter: pixiSandboxCardFilter(step.filter) });
         if (step.other === true) clean.other = true;
     }
     if (op === 'revealUntil') {
-        clean.filter = cardFilter(step.filter);
+        clean.filter = pixiSandboxCardFilter(step.filter);
         if (!clean.filter) return manualStep(step);
     }
     if (op === 'exileTop' && PLAY_UNTIL.includes(step.play)) clean.play = step.play;
@@ -262,7 +262,7 @@ function sandboxStep(step) {
         if (!PIXI_SANDBOX_REST_DESTINATIONS.includes(step.to)) return manualStep(step);
         clean.to = step.to;
         if (REST_ORDERS.includes(step.order)) clean.order = step.order;
-        const filter = cardFilter(step.filter);
+        const filter = pixiSandboxCardFilter(step.filter);
         if (filter) clean.filter = filter;
     }
     if (YES_NO_OPS.has(op) && step.may === true) clean.may = true;
@@ -270,7 +270,7 @@ function sandboxStep(step) {
     const skip = Math.floor(Number(step.skip));
     if (clean.may && skip >= 1) clean.skip = Math.min(skip, MAX_STEPS);
     if (op === 'entryDiscard') {
-        clean.filter = cardFilter(step.filter);
+        clean.filter = pixiSandboxCardFilter(step.filter);
     }
     return clean;
 }
@@ -302,7 +302,7 @@ export function pixiSandboxAbilities(card) {
         const compact = mergeManual(ability.steps.slice(0, MAX_STEPS).map(sandboxStep));
         if (!compact.some(step => !COST_OPS.has(step.op))) return [];
         const clean = { when: ability.when, steps: compact };
-        const filter = WATCHING.has(ability.when) ? cardFilter(ability.filter) : null;
+        const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
         if (filter) clean.filter = filter;
         if (ability.when === 'arrives' && ability.other === true) clean.other = true;
         return [clean];
