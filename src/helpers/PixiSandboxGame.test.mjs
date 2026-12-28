@@ -1474,6 +1474,44 @@ describe('sandbox game: casting pays from the mana pool', () => {
         expect(state.log.at(-1)).toBe('Cast Bolt. Paid {R}.');
     });
 
+    test('the pool shows as six counters, corrected by hand after the keep, and a cast pays from it', () => {
+        const deck = { cards: [{ name: 'Bolt', quantity: 8, typeLine: 'Instant', manaCost: '{R}' }] };
+        const press = (state, actionId) => {
+            const action = pixiSandboxGameAction(state, { kind: 'action', actionId });
+            return action ? play(state, action) : state;
+        };
+        const counters = state => pixiSandboxGameScene(state).players[0].manaCounters;
+        const opening = createPixiSandboxGame(deck, 1);
+        expect(counters(opening).map(({ amount, disabled, symbol }) => [symbol, amount, disabled]))
+            .toEqual(['W', 'U', 'B', 'R', 'G', 'C'].map(symbol => [symbol, 0, true]));
+        expect(press(opening, 'add-mana:R')).toBe(opening);
+        expect(play(opening, { type: 'changeMana', symbol: 'R', delta: 1 })).toBe(opening);
+
+        let state = play(opening, { type: 'keep' });
+        const lines = state.log.length;
+        expect(press(state, 'remove-mana:R'), 'never below 0').toBe(state);
+        expect(play(state, { type: 'changeMana', symbol: 'R', delta: -1 })).toBe(state);
+        expect(press(state, 'add-mana:X')).toBe(state);
+        for (const id of ['add-mana:R', 'add-mana:R', 'add-mana:G', 'add-mana:C', 'remove-mana:C']) state = press(state, id);
+        expect(state.mana).toEqual({ R: 2, G: 1 });
+        expect(counters(state).map(({ amount }) => amount)).toEqual([0, 0, 0, 2, 1, 0]);
+        expect(state.log.slice(lines), 'one line for the clicks in a row').toEqual(['Mana pool changed by hand: +2 {R}, +1 {G}.']);
+
+        state = play(state, { type: 'play', id: state.zones.hand[0] });
+        expect(state.mana).toEqual({ R: 1, G: 1 });
+        state = press(state, 'remove-mana:G');
+        expect(state.log.slice(lines + 1)).toEqual(['Cast Bolt. Paid {R}.', 'Mana pool changed by hand: −1 {G}.']);
+        // Clicks that cancel out leave no line.
+        expect(press(state, 'add-mana:G').log).toHaveLength(lines + 2);
+        expect(play(state, { type: 'nextTurn' }).mana).toEqual({});
+    });
+
+    test('what is missing also shows by the turn, until something else happens', () => {
+        const state = cast(game({ Bolt: { manaCost: '{R}' } }), 'Bolt');
+        expect(pixiSandboxGameScene(state).status).toBe('Turn 1 · Bolt: Played without paying, missing {R}.');
+        expect(pixiSandboxGameScene(play(state, { type: 'resolve' })).status).toBe('Turn 1');
+    });
+
     test('generic mana is paid with what the rest of the hand needs least', () => {
         const cards = { Bear: { typeLine: 'Creature', manaCost: '{1}{G}' }, Counter: { manaCost: '{U}{U}' } };
         expect(cast(game(cards, { G: 2, U: 2 }), 'Bear').mana).toEqual({ U: 2 });

@@ -420,11 +420,12 @@ describe('PixiSandboxTable', () => {
         game.vm.$emit('card-double-click', { card: { id: mountain }, zone: 'battlefield' });
         game.vm.$emit('sandbox-card-action', { actionId: 'mana:0', cardId: canal });
         await wrapper.vm.$nextTick();
-        expect(wrapper.findAll('.pixi-mana-pool img').map(icon => icon.attributes('alt'))).toEqual(['U', 'R']);
+        const pool = () => wrapper.findAll('.pixi-mana-counter').map(counter => Number(counter.get('b').text()));
+        expect(pool(), 'W U B R G C').toEqual([0, 1, 0, 1, 0, 0]);
 
         // A new turn empties the pool and starts storm over.
         await primary().trigger('click');
-        expect(wrapper.find('.pixi-mana-pool').exists()).toBe(false);
+        expect(pool()).toEqual([0, 0, 0, 0, 0, 0]);
         expect(stormChip()).toBe('Storm 0');
         wrapper.unmount();
     });

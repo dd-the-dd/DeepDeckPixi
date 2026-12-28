@@ -3,6 +3,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test, vi } from 'vitest';
 import PixiGamePrototype from './PixiGamePrototype.vue';
 import prototypeSource from './PixiGamePrototype.vue?raw';
+import { pixiLabelsEn } from '../helpers/PixiLabelsEn.mjs';
 import { pixiSeatColors } from '../helpers/PixiTableModes.mjs';
 
 function liveScene(controls = {}) {
@@ -1740,6 +1741,35 @@ describe('sandbox table', () => {
         wrapper.unmount();
     });
 
+    test('the pool has six counters with arrows in the sandbox, and only its symbols in a match', async () => {
+        const scene = sandboxScene();
+        const seat = scene.players[0];
+        seat.mana = [{ symbol: 'R', amount: 12 }];
+        seat.manaCounters = ['W', 'U', 'B', 'R', 'G', 'C'].map(symbol => ({
+            symbol, amount: symbol === 'R' ? 12 : 0, addId: `add-mana:${symbol}`, removeId: `remove-mana:${symbol}`,
+        }));
+        const wrapper = mount(PixiGamePrototype, { props: { scene, labels: pixiLabelsEn } });
+        const counters = wrapper.findAll('.pixi-mana-counter');
+        expect(counters.map(counter => [counter.attributes('data-mana'), counter.get('b').text(), counter.classes().includes('none')]))
+            .toEqual([['W', '0', true], ['U', '0', true], ['B', '0', true], ['R', '12', false], ['G', '0', true], ['C', '0', true]]);
+        expect(wrapper.find('.pixi-mana-pool').exists()).toBe(false);
+        const [up, down] = counters[3].findAll('button');
+        expect([up.attributes('aria-label'), down.attributes('aria-label')]).toEqual(['Add one red mana', 'Remove one red mana']);
+        expect(counters[0].findAll('button')[1].attributes('disabled'), 'nothing to remove').toBeDefined();
+        await up.trigger('click');
+        await down.trigger('click');
+        expect(wrapper.emitted('sandbox-action')).toEqual([[{ id: 'add-mana:R' }], [{ id: 'remove-mana:R' }]]);
+        wrapper.unmount();
+
+        for (const viewMode of ['player', 'spectator']) {
+            const match = { ...structuredClone(scene), sandbox: undefined, viewMode };
+            const real = mount(PixiGamePrototype, { props: { scene: match, labels: pixiLabelsEn } });
+            expect(real.find('.pixi-mana-counters').exists()).toBe(false);
+            expect(real.findAll('.pixi-mana-pool img')).toHaveLength(8);
+            real.unmount();
+        }
+    });
+
     test('a real game ignores the sandbox letters', async () => {
         const scene = sandboxScene();
         delete scene.sandbox;
@@ -2068,8 +2098,8 @@ describe('what the table\'s corners cover (stylesheet)', () => {
         wrapper.unmount();
     });
 
-    test('a phone on its side: the seat is as tall as its content, so the lists above it never cover its chips', () => {
-        const short = style.slice(style.indexOf('@container (min-width: 701px) and (max-height: 520px)'));
+    test('the sandbox seat is as tall as its content, so the lists above it never cover its chips', () => {
+        const short = style.slice(style.indexOf('@container (min-width: 701px) {'));
         expect(short.match(/\.pixi-sandbox \.pixi-player-hud-local \{([^}]*)\}/u)[1], 'over the top the layout gives inline').toContain('top: auto !important');
         const lists = rules.find(rule => rule.selectors.includes('.pixi-player-hud-local .pixi-zone-lists'));
         expect(lists.body).toContain('bottom: calc(100% + .8cqh)');

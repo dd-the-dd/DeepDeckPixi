@@ -561,6 +561,11 @@ export function pixiMulliganDecisionActions(
 export function pixiSandboxBar(scene: Record<string, unknown> | null | undefined): PixiSandboxBar | null;
 /** A seat's counters (`player.counters`), shown as chips beside its zones: storm, say. */
 export function pixiSeatCounters(player: Record<string, unknown> | null | undefined): Array<{ id: string; label: string; count: number }>;
+/**
+ * A sandbox seat's pool as counters with arrows (`player.manaCounters` of the scene): one per kind of
+ * mana, 0 included. An arrow emits `sandbox-action` with `addId` or `removeId`. A match sends `mana` alone.
+ */
+export interface PixiManaCounter { symbol: 'W' | 'U' | 'B' | 'R' | 'G' | 'C'; amount: number; addId: string; removeId: string; disabled?: boolean }
 export const PIXI_SEAT_MAX_COUNTERS: number;
 /** The seat that controls a stack object (its `controllerId`, `controllerKey` or `raw.controller`), or null: never guessed. */
 /** A creature the host marks summoning sick, without haste among its effective keywords. */

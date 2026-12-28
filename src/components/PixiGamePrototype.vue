@@ -179,7 +179,36 @@
               {{ labelValue(damage.commanderName, damage.amount) }}
             </span>
           </div>
-          <div v-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
+          <!-- A pool the player corrects by hand (sandbox): every kind of mana, always there. -->
+          <div v-if="manaCounters(player).length" class="pixi-mana-counters" role="group" :aria-label="labels.manaPool">
+            <span
+              v-for="counter in manaCounters(player)"
+              :key="counter.symbol"
+              class="pixi-mana-counter"
+              :class="{ none: !counter.amount }"
+              :data-mana="counter.symbol"
+            >
+              <img :src="counter.url" :alt="counter.name" :title="counter.name" draggable="false">
+              <b>{{ counter.amount }}</b>
+              <button
+                type="button"
+                class="up"
+                :disabled="counter.disabled"
+                :aria-label="counter.add"
+                :title="counter.add"
+                @click="emit('sandbox-action', { id: counter.addId })"
+              >▴</button>
+              <button
+                type="button"
+                class="down"
+                :disabled="counter.disabled || !counter.amount"
+                :aria-label="counter.remove"
+                :title="counter.remove"
+                @click="emit('sandbox-action', { id: counter.removeId })"
+              >▾</button>
+            </span>
+          </div>
+          <div v-else-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
             <img
               v-for="icon in manaIcons(player).icons"
               :key="icon.key"
@@ -1378,6 +1407,7 @@ import {
     pixiHandFanB,
     pixiHandHoverLift,
     pixiManaIcons,
+    pixiManaSymbolUrl,
     pixiOpponentHandFan,
     pixiPassLabel,
     pixiPermanentGroups,
@@ -3961,6 +3991,24 @@ function manaIcons(player) {
     };
 }
 
+// The seat's pool as counters with arrows, when its scene gives them (`manaCounters`). An Engine owns
+// the pool of a real match: there it only shows.
+function manaCounters(player) {
+    if (!sandboxBar.value || !player?.local || !Array.isArray(player.manaCounters)) return [];
+    const { manaAdd, manaColors, manaRemove } = labels.value;
+    const base = props.manaSymbolBaseUrl || SCRYFALL_MANA_SYMBOLS;
+    return player.manaCounters.map(counter => {
+        const name = manaColors?.[counter.symbol] ?? counter.symbol;
+        return {
+            ...counter,
+            name,
+            add: String(manaAdd ?? '').replace('{color}', name),
+            remove: String(manaRemove ?? '').replace('{color}', name),
+            url: pixiManaSymbolUrl(counter.symbol).replace(SCRYFALL_MANA_SYMBOLS, base),
+        };
+    });
+}
+
 function handCount(player) {
     return Number(player?.handCount ?? player?.hand?.length ?? 0);
 }
@@ -5784,6 +5832,46 @@ button {
     filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%));
 }
 
+/* Symbol and number, with the two arrows beside them. */
+.pixi-mana-counters {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: .5cqh .8cqh;
+    width: max-content;
+}
+
+.pixi-mana-counter {
+    display: grid;
+    grid-template-columns: max(16px, 2.4cqh) 2ch max(20px, 2.4cqh);
+    align-items: center;
+    column-gap: .4cqh;
+    font-size: max(12px, 1.7cqh);
+    font-variant-numeric: tabular-nums;
+}
+
+.pixi-mana-counter img { grid-row: 1 / 3; width: 100%; filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%)); }
+.pixi-mana-counter b { grid-row: 1 / 3; text-align: center; }
+.pixi-mana-counter.none img { opacity: .4; }
+.pixi-mana-counter.none b { color: var(--muted); }
+
+.pixi-mana-counter button {
+    grid-column: 3;
+    height: max(15px, 1.8cqh);
+    padding: 0;
+    border: 1px solid var(--line);
+    background: rgb(0 0 0 / 35%);
+    color: inherit;
+    font-size: max(11px, 1.4cqh);
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.pixi-mana-counter .up { border-radius: 4px 4px 0 0; }
+.pixi-mana-counter .down { border-top: 0; border-radius: 0 0 4px 4px; }
+.pixi-mana-counter button:hover:not(:disabled) { background: rgb(255 255 255 / 18%); }
+.pixi-mana-counter button:disabled { opacity: .35; cursor: default; }
+
 .pixi-zone-chips {
     display: flex;
     flex-wrap: wrap;
@@ -6532,17 +6620,32 @@ button {
     .pixi-sandbox .pixi-actions { bottom: 8px; gap: 6px; max-width: 42cqw; }
 }
 
+/* The layout places the seat's top inline: without it the box is as tall as what it holds,
+   so its lists (above the box) never cover its name, its mana or its chips. */
+@container (min-width: 701px) {
+    .pixi-sandbox .pixi-player-hud-local { top: auto !important; }
+}
+
 /* The hand takes the bottom middle there: the seat stays in the margin left of the battlefield,
    its portrait and name in the corner, its chips on their own lines above, then its lists. */
 @container (min-width: 701px) and (max-height: 520px) {
-    /* The layout places the seat's top inline: without it the box is as tall as what it holds,
-       so its lists (above the box) never cover its chips. */
-    .pixi-sandbox .pixi-player-hud-local { top: auto !important; flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
+    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 30cqh; }
+}
+
+/* A window about as tall as wide: the hand comes as close to the seat. */
+@container ((min-width: 701px) and (max-height: 520px)) or ((min-width: 701px) and (max-aspect-ratio: 3/2)) {
+    .pixi-sandbox .pixi-player-hud-local { --av: min(9.5cqh, 5cqw); flex-wrap: wrap-reverse; gap: 4px; width: 12.4cqw; }
     .pixi-sandbox .pixi-player-hud-local .pixi-player-identity { display: contents; }
     .pixi-sandbox .pixi-player-hud-local .pixi-plate { flex: 1 1 0; width: auto; min-width: 0; }
     .pixi-sandbox .pixi-player-hud-local .pixi-mana-pool { flex: 0 0 100%; flex-wrap: wrap; }
+    /* Two rows of three; each arrow as wide as its counter, over and under it. */
+    .pixi-sandbox .pixi-mana-counters { flex: 0 0 100%; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .pixi-sandbox .pixi-mana-counter { grid-template-columns: 1fr 1fr; column-gap: 1px; font-size: 12px; }
+    .pixi-sandbox .pixi-mana-counter img { grid-row: 2; width: 14px; justify-self: end; }
+    .pixi-sandbox .pixi-mana-counter b { grid-row: 2; }
+    .pixi-sandbox .pixi-mana-counter button { grid-column: 1 / -1; height: 24px; font-size: 14px; }
+    .pixi-sandbox .pixi-mana-counter .down { grid-row: 3; border-top: 1px solid var(--line); }
     .pixi-sandbox .pixi-player-hud-local .pixi-zone-chips { flex: 0 0 100%; }
-    .pixi-sandbox .pixi-player-hud-local .pixi-zone-lists { max-height: 42cqh; }
 }
 
 /* A narrow sandbox table (a phone): the notice on one line, and the seat

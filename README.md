@@ -127,8 +127,11 @@ cannot be passed until the draw is answered. Without such a card nothing is aske
 A spell without any projected step is offered "By hand": its rules text, and one
 card drawn or milled or one life more or less per click.
 
-Tapping a permanent that makes mana fills the seat's mana pool, shown as in a
-match: a card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one
+Tapping a permanent that makes mana fills the seat's mana pool. The playtest shows it as
+six counters, always there and in the same order (`player.manaCounters`: W, U, B, R, G,
+colourless), each with an up and a down arrow to correct it by hand, never under 0; the log
+groups the clicks made in a row. A match keeps its row of symbols (`player.mana`), without
+arrows: the Engine owns that pool. A card's `mana` gives what it taps for (`["{G}"]`, `["{C}{C}"]`, one
 entry per colour of a choice), and a land without it taps for its basic land
 types. One kind of mana: Tap (T, a double-click) makes it; several: the menu
 has "Tap for {U}", "Tap for {R}". A deck with a `storm` card shows a Storm
@@ -142,7 +145,8 @@ ability pays nothing). The deck card's `manaCost` is read symbol by symbol. The 
 keeps, when it can, the colours the rest of the hand needs. Hybrid takes any of its
 colours, Phyrexian mana is paid with mana when the pool has it (else the log leaves the
 life to the player), snow takes any mana. Nothing is ever blocked: when the pool is
-short, the card is played, the pool is left alone and the log says what is missing. A
+short, the card is played, the pool is left alone and the log says what is missing, as
+does the line by the turn until the next action. A
 cost with X asks for X first, up to what the pool can pay. There is no commander tax.
 
 A permanent can change what spells cost while it is on the battlefield, with

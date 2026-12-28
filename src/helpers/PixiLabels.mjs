@@ -171,6 +171,9 @@ export const defaultPixiLabels = Object.freeze({
     logEmpty: 'Rien pour l’instant.',
     localBattlefield: 'VOTRE BATTLEFIELD',
     manaPool: 'Réserve de mana',
+    manaAdd: 'Ajouter un mana {color}',
+    manaRemove: 'Retirer un mana {color}',
+    manaColors: { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert', C: 'incolore' },
     matchScore: 'Manches gagnées',
     // A percentage: French puts a space before the sign; English hosts pass '{value}%'.
     percent: '{value} %',
@@ -363,7 +366,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

@@ -243,6 +243,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     logCounter: '{name}: {count} {counter}.',
     logLoyalty: '{name}: loyalty {amount}.',
     logManaAdded: '{name}: added {mana}.',
+    logManaByHand: 'Mana pool changed by hand: {change}.',
     logLater: '{name}: offered at the next upkeep.',
 });
 
@@ -528,7 +529,8 @@ function payCast(state, card, { cost, change }, x, labels) {
     const { life, missing, paid, pool } = pixiSandboxPay(state.mana, cost, { x, change, needs: handNeeds(state, card.id) });
     const said = [[paid, labels.logPaid], [missing, labels.logUnpaid], [life, labels.logPaidLife]]
         .filter(([mana]) => mana).map(([mana, line]) => ` ${fill(line, { mana })}`).join('');
-    return [{ ...state, mana: pool }, said];
+    const unpaid = missing ? { line: said.trim(), name: card.name } : null;
+    return [{ ...state, mana: pool, unpaid }, said];
 }
 
 /** The pool after adding `symbols` ("{U}{R}"). */
@@ -536,6 +538,24 @@ function addMana(pool, symbols) {
     const next = { ...pool };
     for (const [, symbol] of String(symbols).matchAll(/\{([WUBRGC])\}/gu)) next[symbol] = (next[symbol] ?? 0) + 1;
     return next;
+}
+
+// The player corrects the pool. Clicks in a row make one line: `manaByHand` holds the last one and its sum.
+function changeManaByHand(state, symbol, delta, labels) {
+    const amount = state.mana[symbol] ?? 0;
+    if (!MANA_ORDER.includes(symbol) || amount + delta < 0) return state;
+    const { [symbol]: _, ...others } = state.mana;
+    const mana = amount + delta ? { ...others, [symbol]: amount + delta } : others;
+    const last = state.manaByHand;
+    const goesOn = last && last.line === state.log.at(-1);
+    const change = { ...(goesOn ? last.change : {}) };
+    change[symbol] = (change[symbol] ?? 0) + delta;
+    const parts = MANA_ORDER.filter(entry => change[entry])
+        .map(entry => `${change[entry] > 0 ? '+' : '−'}${Math.abs(change[entry])} {${entry}}`);
+    const kept = { ...state, mana, log: goesOn ? state.log.slice(0, -1) : state.log, manaByHand: null };
+    if (!parts.length) return kept;
+    const line = fill(labels.logManaByHand, { change: parts.join(', ') });
+    return { ...log(kept, line), manaByHand: { change, line } };
 }
 
 function log(state, line) {
@@ -1321,6 +1341,8 @@ function reduceAction(state, action, labels) {
         const tapped = updateCard(state, action.id, current => ({ ...current, tapped: true }));
         return log({ ...tapped, mana: addMana(state.mana, symbols) }, fill(labels.logMana, { name: card.name, mana: symbols }));
     }
+    case 'changeMana':
+        return changeManaByHand(state, action.symbol, action.delta === -1 ? -1 : 1, labels);
     case 'emptyMana':
         return Object.keys(state.mana).length ? { ...state, mana: {} } : state;
     case 'untapAll':
@@ -1810,8 +1832,10 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
     const pick = pixiSandboxGamePick(state, labels);
     // The cards a pick may take glow where they lie, as targets do in a match.
     const markPick = zone => card => (pick?.zone === zone && pick.matches(card.id) ? { ...card, targetable: true } : card);
+    // A cost the pool could not pay is also said by the turn, until something else happens: the log may be folded.
+    const unpaid = state.unpaid && state.log.at(-1)?.endsWith(state.unpaid.line) ? `${state.unpaid.name}: ${state.unpaid.line}` : null;
     const status = state.kept
-        ? fill(labels.statusTurn, { turn: state.turn })
+        ? [fill(labels.statusTurn, { turn: state.turn }), unpaid].filter(Boolean).join(' · ')
         : state.toBottom > 0 ? fill(labels.statusBottom, { count: state.toBottom }) : labels.statusOpening;
     return {
         combat: [],
@@ -1834,6 +1858,14 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             life: state.life,
             local: true,
             mana: MANA_ORDER.filter(symbol => state.mana?.[symbol] > 0).map(symbol => ({ symbol, amount: state.mana[symbol] })),
+            // The pool as counters the player corrects by hand, one per kind of mana, none left out.
+            manaCounters: MANA_ORDER.map(symbol => ({
+                symbol,
+                amount: state.mana?.[symbol] ?? 0,
+                addId: `add-mana:${symbol}`,
+                removeId: `remove-mana:${symbol}`,
+                disabled: !state.kept,
+            })),
             // A deck with storm counts the spells cast this turn.
             counters: state.storm ? [{ id: 'storm', label: labels.storm, count: state.spellsThisTurn ?? 0 }] : [],
             name: state.name,
@@ -1887,6 +1919,8 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             draw: () => ({ type: 'draw' }),
             'untap-all': () => ({ type: 'untapAll' }),
             'empty-mana': () => ({ type: 'emptyMana' }),
+            'add-mana': () => (state.kept && MANA_ORDER.includes(argument) ? { type: 'changeMana', symbol: argument, delta: 1 } : null),
+            'remove-mana': () => (state.kept && state.mana[argument] > 0 ? { type: 'changeMana', symbol: argument, delta: -1 } : null),
             resolve: () => ({ type: 'resolve' }),
             shuffle: () => ({ type: 'shuffle' }),
             life: () => ({ type: 'life', delta: argument === '-1' ? -1 : 1 }),
