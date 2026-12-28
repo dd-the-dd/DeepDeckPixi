@@ -146,6 +146,10 @@ spell put on the stack, or a permanent with an "enters" ability, only gets it
 offered in one click, never run; a new turn clears the offers. The same goes for
 the upkeep, the draw step, a spell cast, a permanent that enters (landfall), and
 the card's own death or departure; a trigger that happened twice says "×2".
+Triggers the table does not see happen (the main phase, combat, the end step, an
+attack, damage dealt, a Saga's chapter, anything else) are on the menu of the
+permanent, first, with when they trigger: "End step: You may: All Land cards from
+Hand to Battlefield, Discard your hand".
 
 A draw can be replaced by dredge. When the turn is passed (or any other draw is
 made: the Draw command, Draw N, an ability) and the graveyard holds a card whose rules

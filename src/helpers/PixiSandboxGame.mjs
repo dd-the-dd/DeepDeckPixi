@@ -239,6 +239,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     stepUntapOthers: 'Untap {count}',
     stepCounterOthers: '{counter} counter on {count}',
     stepMoveAll: 'All {from} to {zone}',
+    stepMoveAllOf: 'All {kind} cards from {from} to {zone}',
+    fitting: 'fitting',
     stepDiscardHand: 'Discard your hand',
     stepRevealUntil: 'Reveal until one fits',
     stepGainLife: 'Gain {count}',
@@ -261,6 +263,13 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     whenArrives: 'A permanent enters: {effect}',
     whenDies: 'It dies: {effect}',
     whenLeaves: 'It leaves: {effect}',
+    whenMainPhase: 'Main phase: {effect}',
+    whenCombat: 'Combat: {effect}',
+    whenEndStep: 'End step: {effect}',
+    whenAttacks: 'It attacks: {effect}',
+    whenDamage: 'It deals damage: {effect}',
+    whenChapter: 'Chapter {chapters}: {effect}',
+    whenTrigger: 'When it triggers: {effect}',
     pickAct: '{card}: {effect}',
     pickMana: '{card}: add mana, {count} to choose',
     offerTimes: '{offer} ×{count}',
@@ -341,10 +350,24 @@ const MAX_MANA_OPTIONS = 6;
 const BASIC_MANA = [['Plains', '{W}'], ['Island', '{U}'], ['Swamp', '{B}'], ['Mountain', '{R}'], ['Forest', '{G}']];
 const ABILITIES_BY_ZONE = {
     stack: ['resolve'],
-    battlefield: ['enters', 'activated', 'upkeep', 'drawStep', 'cast', 'arrives', 'dies', 'leaves'],
+    battlefield: ['enters', 'activated', 'upkeep', 'drawStep', 'cast', 'arrives', 'dies', 'leaves', 'mainPhase', 'combat', 'endStep', 'attacks', 'damage', 'chapter', 'trigger'],
 };
 // What a trigger's menu entry says before its steps.
-const WHEN_LABELS = { upkeep: 'whenUpkeep', drawStep: 'whenDrawStep', cast: 'whenCast', arrives: 'whenArrives', dies: 'whenDies', leaves: 'whenLeaves' };
+const WHEN_LABELS = {
+    upkeep: 'whenUpkeep',
+    drawStep: 'whenDrawStep',
+    mainPhase: 'whenMainPhase',
+    combat: 'whenCombat',
+    endStep: 'whenEndStep',
+    attacks: 'whenAttacks',
+    damage: 'whenDamage',
+    chapter: 'whenChapter',
+    cast: 'whenCast',
+    arrives: 'whenArrives',
+    dies: 'whenDies',
+    leaves: 'whenLeaves',
+    trigger: 'whenTrigger',
+};
 const OFFERED_ON = { stack: 'resolve', battlefield: 'enters' };
 const MAX_OFFERS = 4;
 
@@ -1812,7 +1835,10 @@ function pixiSandboxAbilityMenu(card, zone, labels) {
         .filter(({ ability }) => wanted.includes(ability.when));
     const whole = abilities.map(({ ability, index }) => ({
         id: `ability:${index}`,
-        label: fill(fromHand ? labels.playThen : labels[WHEN_LABELS[ability.when]] ?? '{effect}', { effect: pixiSandboxAbilityLabel(ability, labels) }),
+        label: fill(fromHand ? labels.playThen : labels[WHEN_LABELS[ability.when]] ?? '{effect}', {
+            chapters: ability.chapters?.join(', '),
+            effect: pixiSandboxAbilityLabel(ability, labels),
+        }),
         primary: true,
     }));
     const steps = fromHand ? [] : abilities.flatMap(({ ability, index }) => (ability.steps.length < 2 ? [] : ability.steps
