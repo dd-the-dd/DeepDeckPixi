@@ -49,9 +49,8 @@ library top or bottom, command zone, sideboard), tap and untap, +1/+1 and other
 counters, the deck's tokens and token copies, life, and restart.
 
 A click on a pile (the library, the graveyard, exile and so on) opens its
-viewer: at the top, how many cards and what to do with the pile; then a check
-box per card type with its count (several at once; All clears them), a name to
-search for, and the cards. From the library, draw, mill, exile, look at or
+viewer: at the top, how many cards and what to do with the pile; then the card
+filter, a name to search for, and the cards. From the library, draw, mill, exile, look at or
 bottom the top N, or shuffle; from the graveyard, exile, the
 sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
@@ -63,6 +62,26 @@ cards only, with their menus. Search opens the whole window, filters included, w
 cards in their real order, numbered from the top. Nothing is shuffled by closing it:
 Shuffle is one click away there, and "Take it (then shuffle)" does both. The window is
 face down again the next time. In a match the library stays hidden.
+
+**The card filter** (`PixiCardFilter`, over the pure `PixiSandboxFilter`) is the same in
+every pile's window, the library's Search and the random pick. A box per card type and
+colour, a number (mana value, power, toughness) and a typed creature type; each click on a
+box goes to the next state: + OR, & AND, ⊘ NOT, then off. A card fits when it has every
+AND, no NOT, and one OR at least when there are some. The filter is written as a sentence
+under the boxes, with Clear. A creature type is matched as a whole word, and a changeling
+has them all.
+
+**Random** (the dock, or a pile's window) picks N cards by chance from the hand, the
+graveyard, the library, exile or the sideboard, among those that fit the filter, shows them, then moves
+them where the player says or leaves them. "Discard at random" is one click. The library never says how many of its
+cards fit, and the others keep their order. Cards set aside in the free area are in none
+of these zones.
+
+**Entering tapped**: a deck card with `entersTapped: true` enters tapped, however it arrives.
+With a condition the table asks, the price on the button ("Pay 2 life: untapped"), and never
+answers by itself: `{ life: 2 }`, `{ unless: { filter, count } }`, or `{}` for any other one. An effect that
+says tapped wins; a card put back from the free area is not asked about. A card's other `faces` (a modal or a split card)
+are in its menu, each with its own type, cost, abilities and `entersTapped`.
 
 A card may carry `abilities`, as the host projected them from the engine's
 rule IR: each ability is its steps in order, costs first (tap, sacrifice, lose
@@ -107,6 +126,13 @@ The others need no choice, or one click:
 - `exileTop` with `play`: those cards are marked in exile and offered as "Play … from
   exile" this turn, or until the end of the next one.
 - `later`: steps offered at the next upkeep.
+- `random`: cards of a zone that fit a filter, picked by chance, go to another one.
+- `castFree`: "Cast it for free", for the cards just taken; X is 0, and they go to exile.
+- `hit`: damage or life loss for a player who is not there: a log line.
+
+`either` asks one question: which mode (`ask: 'mode'`), or whether the card's condition is met
+(`ask: 'condition'`); only the steps of the answer run. A spell with storm runs its ability once per copy,
+then for itself: a copy that asks nothing goes by itself, and "Stop the copies" ends them.
 
 One rule for the order: cards put in a library one by one read from the top
 down, so the first one picked is the highest; the prompt lists them as they go.
@@ -124,8 +150,8 @@ dock asks to draw or to dredge, one button per different card. Dredging mills N 
 returns that card to the hand. Each card of a larger draw is asked on its own. The turn
 cannot be passed until the draw is answered. Without such a card nothing is asked.
 
-A spell without any projected step is offered "By hand": its rules text, and one
-card drawn or milled or one life more or less per click.
+A spell without any projected step is offered "By hand": its rules text and Done. Only the
+buttons its own text gives are shown there.
 
 Tapping a permanent that makes mana fills the seat's mana pool. The playtest shows it as
 six counters, always there and in the same order (`player.manaCounters`: W, U, B, R, G,
