@@ -942,10 +942,15 @@ export interface PixiSandboxStep {
 /**
  * `upkeep` and `drawStep` are offered each new turn, `cast` for a spell that fits `filter`,
  * `arrives` for a permanent that fits it (`other`: not this one), `dies` and `leaves` when the card
- * leaves the battlefield. A trigger is offered in one click, never run by itself.
+ * leaves the battlefield. A trigger is offered in one click, never run by itself. The table does not
+ * see the others happen, so they are on the card's menu only: `mainPhase`, `combat` and `endStep`
+ * (their beginning), `attacks`, `damage`, `chapter` and `trigger` (any other event).
  */
 export interface PixiSandboxAbility {
-    when: 'resolve' | 'enters' | 'activated' | 'entering' | 'upkeep' | 'drawStep' | 'cast' | 'arrives' | 'dies' | 'leaves';
+    when: 'resolve' | 'enters' | 'activated' | 'entering' | 'upkeep' | 'drawStep' | 'cast' | 'arrives' | 'dies' | 'leaves'
+        | 'mainPhase' | 'combat' | 'endStep' | 'attacks' | 'damage' | 'chapter' | 'trigger';
+    /** `chapter`: the Saga's chapters that do this. */
+    chapters?: number[];
     steps: PixiSandboxStep[];
     filter?: PixiSandboxCardFilter;
     other?: boolean;
