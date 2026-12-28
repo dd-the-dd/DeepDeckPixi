@@ -55,7 +55,7 @@ export function pixiSandboxCostChange(changes, card, zone) {
             && (!change.colorless || !colors.length)
             && (!change.from || change.from === zone)
             && (!change.notFrom || change.notFrom !== zone)
-            && pixiSandboxSearchMatches(change.filter, card?.typeLine))
+            && pixiSandboxSearchMatches(change.filter, card))
         .reduce((sum, change) => sum + change.amount, 0);
 }
 

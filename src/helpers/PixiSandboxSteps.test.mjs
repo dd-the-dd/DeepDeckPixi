@@ -1,0 +1,287 @@
+import { describe, expect, test } from 'vitest';
+import {
+    createPixiSandboxGame, pixiSandboxGameAction, pixiSandboxGameCardMenu, pixiSandboxGameOffers, pixiSandboxGameReduce, pixiSandboxGameScene, pixiSandboxZoneOf,
+} from './PixiSandboxGame.mjs';
+import { pixiSandboxAbilities, pixiSandboxSearchMatches } from './PixiSandboxAbilities.mjs';
+import { pixiSandboxBar } from './PixiSandbox.mjs';
+
+/** A kept game of 40 Plains and `cards` (`{ name: { at, ...card } }`), each in its zone. */
+function game(cards, extra = {}) {
+    const deck = { cards: [{ name: 'Plains', quantity: 40, typeLine: 'Basic Land — Plains' }, ...Object.entries(cards).map(([name, { at: _, ...card }]) => ({ name, quantity: 1, ...card }))] };
+    let state = pixiSandboxGameReduce(createPixiSandboxGame(deck, 5), { type: 'keep' });
+    for (const [name, { at = 'hand' }] of Object.entries(cards)) {
+        const id = Object.keys(state.cards).find(key => state.cards[key].name === name);
+        const zones = Object.fromEntries(Object.entries(state.zones).map(([zone, ids]) => [zone, ids.filter(entry => entry !== id)]));
+        state = { ...state, zones: { ...zones, [at]: [...zones[at], id] } };
+    }
+    return { ...state, ...extra };
+}
+const idOf = (state, name) => Object.keys(state.cards).find(id => state.cards[id].name === name);
+const play = (state, ...actions) => actions.reduce((current, action) => pixiSandboxGameReduce(current, action), state);
+const click = (state, actionId) => {
+    const action = pixiSandboxGameAction(state, { kind: 'action', actionId });
+    expect(action, actionId).not.toBeNull();
+    return pixiSandboxGameReduce(state, action);
+};
+const offer = (state, name) => click(state, pixiSandboxGameOffers(state).find(entry => entry.label.startsWith(name)).id);
+const pickOf = state => pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+const hints = state => pickOf(state).hints.map(hint => hint.label);
+const zone = (state, name) => pixiSandboxZoneOf(state, idOf(state, name));
+const spell = (steps, rest = {}) => ({ typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps }], ...rest });
+
+describe('random pick', () => {
+    const bear = { typeLine: 'Creature — Bear', manaValue: 2, power: '2', toughness: '2' };
+    const pile = { Bear: { ...bear, at: 'graveyard' }, Ox: { ...bear, typeLine: 'Creature — Ox', manaValue: 4, at: 'graveyard' }, Bolt: { typeLine: 'Instant', manaValue: 1, at: 'graveyard' } };
+    const ask = (state, event) => {
+        const action = pixiSandboxGameAction(state, { kind: 'random', ...event });
+        return action ? pixiSandboxGameReduce(state, action) : state;
+    };
+
+    test('picks among the cards that fit, shows them where they lie, then sends the chosen ones', () => {
+        let state = click(game(pile), 'random:graveyard');
+        expect(pixiSandboxBar(pixiSandboxGameScene(state)).random).toEqual(expect.objectContaining({
+            zone: 'graveyard', picked: null, types: [{ type: 'creature', count: 2 }, { type: 'instant', count: 1 }], numbers: ['manaValue', 'power', 'toughness'], creatureTypes: ['Bear', 'Ox'],
+        }));
+        state = ask(state, { verb: 'pick', count: 3, words: 'Creature', filter: [{ kind: 'type', value: 'creature', state: 'and' }] });
+        expect(state.random.ids).toHaveLength(2);
+        expect(state.log.at(-1)).toMatch(/^Picked at random from Graveyard \(Creature\): .*\. Only 2 of 3 fit\.$/u);
+        expect(state.zones.graveyard).toHaveLength(3);
+        state = ask(state, { verb: 'move', ids: [idOf(state, 'Ox')], to: 'battlefield' });
+        expect(zone(state, 'Ox')).toBe('battlefield');
+        expect(state.random.ids, 'the other one waits').toEqual([idOf(state, 'Bear')]);
+        expect(ask(state, { verb: 'move', ids: [idOf(state, 'Bolt')], to: 'hand' }), 'not a picked card').toEqual(state);
+        state = ask(state, { verb: 'leave' });
+        expect(state.random).toBeNull();
+        expect(zone(state, 'Bear')).toBe('graveyard');
+    });
+
+    test('from the library: the order is kept, the decklist is all it tells', () => {
+        const start = game({ ...pile, Elk: { ...bear, at: 'library' } });
+        let state = pixiSandboxGameReduce(start, pixiSandboxGameAction(start, { kind: 'zone-action', actionId: 'zone:library:random' }));
+        const panel = pixiSandboxBar(pixiSandboxGameScene(state)).random;
+        expect(panel.cards, 'never how many fit').toBeNull();
+        expect(panel.types).toEqual([{ type: 'land' }, { type: 'creature' }, { type: 'instant' }]);
+        const before = state.zones.library;
+        state = ask(state, { verb: 'pick', count: 2, filter: [] });
+        expect(new Set(state.random.ids).size).toBe(2);
+        expect(state.zones.library).toEqual(before);
+        const [first, second] = state.random.ids;
+        state = ask(state, { verb: 'move', ids: [first, second], to: 'exile' });
+        expect(state.random, 'nothing left to place').toBeNull();
+        expect(state.zones.library).toEqual(before.filter(id => ![first, second].includes(id)));
+        expect(ask(click(game(pile), 'random:library'), { verb: 'pick', count: 1, filter: [{ kind: 'subtype', value: 'Elf', state: 'or' }] }).log.at(-1)).toContain('no card fits');
+    });
+
+    test('discards at random in one click; a seed replays it; nothing before the hand is kept', () => {
+        const state = game({});
+        const next = click(state, 'random-discard');
+        expect(next.zones.graveyard).toHaveLength(1);
+        expect(next.log.at(-1)).toBe('Discarded at random: Plains.');
+        expect(click(state, 'random-discard').zones).toEqual(next.zones);
+        const dealt = createPixiSandboxGame({ cards: [{ name: 'Plains', quantity: 40, typeLine: 'Land' }] }, 1);
+        for (const actionId of ['random:hand', 'random-discard']) expect(pixiSandboxGameAction(dealt, { kind: 'action', actionId })).toBeNull();
+        expect(pixiSandboxGameReduce(dealt, { type: 'randomPick', zone: 'hand', count: 1 })).toBe(dealt);
+        expect(play(click(state, 'random:hand'), { type: 'nextTurn' }).random, 'a new turn closes it').toBeNull();
+    });
+});
+
+describe('random, free cast and storm steps', () => {
+    const memories = [
+        { op: 'random', from: 'graveyard', count: 1, to: 'exile', filter: { any: [{ types: ['Instant'] }, { types: ['Sorcery'] }], manaValue: { max: 3 } } },
+        { op: 'castFree' },
+    ];
+    const cards = {
+        Memories: { ...spell(memories), storm: true },
+        Bolt: { ...spell([{ op: 'hit', count: 3 }]), typeLine: 'Instant', manaValue: 1, manaCost: '{R}', at: 'graveyard' },
+        Blaze: { ...spell([{ op: 'gainLife', count: 1 }]), manaValue: 1, manaCost: '{X}{R}', at: 'graveyard' },
+        Huge: { typeLine: 'Sorcery', manaValue: 8, at: 'graveyard' },
+        Bear: { typeLine: 'Creature — Bear', manaValue: 2, at: 'graveyard' },
+    };
+
+    test('a card taken at random by its filter, cast for free with X at 0, then exiled when it resolves', () => {
+        let state = play(game(cards), { type: 'play', id: idOf(game(cards), 'Memories') });
+        state = offer(state, 'Memories');
+        const [id] = state.pending.ids;
+        const name = state.cards[id].name;
+        expect(['Bolt', 'Blaze']).toContain(name);
+        expect(zone(state, name)).toBe('exile');
+        expect(hints(state)).toEqual([`Cast ${name} for free`]);
+        expect(pickOf(state).stop).toBe('Leave it in exile');
+        const left = click(state, 'pick-stop');
+        expect([zone(left, name), zone(left, 'Memories')]).toEqual(['exile', 'graveyard']);
+        state = click(state, `cast-free:${id}`);
+        expect(state.pending, 'no X to choose').toBeNull();
+        expect(state.spellsThisTurn).toBe(2);
+        expect([zone(state, name), zone(state, 'Memories')]).toEqual(['stack', 'graveyard']);
+        state = offer(state, name);
+        expect(zone(state, name)).toBe('exile');
+        expect(zone(play(click(play(game(cards), { type: 'play', id: idOf(state, 'Memories') }), `offer:${idOf(state, 'Memories')}:0`), { type: 'nextTurn' }), 'Huge')).toBe('graveyard');
+    });
+
+    test('a turn passed over it exiles it too', () => {
+        let state = play(game(cards), { type: 'play', id: idOf(game(cards), 'Memories') });
+        state = offer(state, 'Memories');
+        const [id] = state.pending.ids;
+        state = play(click(state, `cast-free:${id}`), { type: 'nextTurn' });
+        expect(state.zones.exile).toContain(id);
+    });
+
+    test('storm: one run per copy, then the spell; a cast one waits for its turn; the copies can stop', () => {
+        const start = game(cards, { spellsThisTurn: 3 });
+        let state = offer(play(start, { type: 'play', id: idOf(start, 'Memories') }), 'Memories');
+        expect(pickOf(state).title).toBe('Memories: cast without paying? (copy 1 of 3)');
+        expect(hints(state).at(-1)).toBe('Stop the copies');
+        // Nothing cast: the next copy goes on by itself.
+        const second = click(state, 'pick-stop');
+        expect(pickOf(second).title).toContain('(copy 2 of 3)');
+        const [id] = state.pending.ids;
+        state = click(state, `cast-free:${id}`);
+        expect(state.pending).toBeNull();
+        expect(zone(state, 'Memories'), 'still resolving').toBe('stack');
+        expect(pixiSandboxGameOffers(state).map(entry => entry.label)).toContain('Memories: next, copy 2 of 3');
+        state = click(state, `offer-copy:${idOf(state, 'Memories')}`);
+        expect(pickOf(state).title).toContain('(copy 2 of 3)');
+        const stopped = click(state, 'stop-copies');
+        expect([stopped.pending, zone(stopped, 'Memories')]).toEqual([null, 'graveyard']);
+        // Only two cards fit: the third copy and the spell itself find nothing and end by themselves.
+        state = click(state, 'pick-stop');
+        expect([state.pending, zone(state, 'Memories')]).toEqual([null, 'graveyard']);
+    });
+
+    test('storm with nothing to choose never asks: one click for every copy', () => {
+        const start = game({ Tendrils: { ...spell([{ op: 'hit', count: 2, by: 'life' }, { op: 'gainLife', count: 2 }]), storm: true } }, { spellsThisTurn: 9 });
+        const state = offer(play(start, { type: 'play', id: idOf(start, 'Tendrils') }), 'Tendrils');
+        expect(state.life).toBe(start.life + 20);
+        expect(state.log.filter(line => line === 'Tendrils: an opponent loses 2 life.')).toHaveLength(10);
+        expect(zone(state, 'Tendrils')).toBe('graveyard');
+        const byHand = game({ Grapeshot: { typeLine: 'Sorcery', oracleText: 'Deal 1 damage.\nStorm', storm: true } }, { spellsThisTurn: 4 });
+        const asked = offer(play(byHand, { type: 'play', id: idOf(byHand, 'Grapeshot') }), 'Grapeshot');
+        expect(pickOf(asked)).toEqual(expect.objectContaining({ text: 'Storm: by hand once for the spell and its 4 copies.', hints: [], stop: 'Done' }));
+        expect(zone(click(asked, 'pick-stop'), 'Grapeshot')).toBe('graveyard');
+    });
+
+    test('a choice of modes, and a condition the player reads', () => {
+        const charm = spell([
+            { op: 'either', ask: 'mode', max: 2, min: 1, options: [{ steps: [{ op: 'draw', count: 1 }] }, { text: 'Gain 3', steps: [{ op: 'gainLife', count: 3 }] }, { steps: [{ op: 'manual', text: 'Destroy.' }] }] },
+            { op: 'loseLife', count: 1 },
+        ]);
+        const start = game({ Charm: { ...charm, oracleText: 'Choose one or two —' } });
+        let state = offer(play(start, { type: 'play', id: idOf(start, 'Charm') }), 'Charm: Draw 1 / Gain 3 / …, Lose 1');
+        expect(hints(state)).toEqual(['Draw 1', 'Gain 3', '…']);
+        expect(pickOf(state)).toEqual(expect.objectContaining({ stop: '', detail: 'Choose one or two —' }));
+        state = click(state, 'pick-option:1');
+        expect(state.life).toBe(23);
+        expect(pickOf(state).stop).toBe('That is all');
+        expect(pickOf(state).hints[1].disabled).toBe(true);
+        expect(click(state, 'pick-stop').life).toBe(22);
+        const both = click(state, 'pick-option:0');
+        expect([both.life, both.zones.hand.length, zone(both, 'Charm')]).toEqual([22, state.zones.hand.length + 1, 'graveyard']);
+
+        const ritual = game({ Ritual: spell([{ op: 'either', options: [{ steps: [{ op: 'addMana', mana: '{B}{B}' }] }, { steps: [] }] }]) });
+        const asked = offer(play(ritual, { type: 'play', id: idOf(ritual, 'Ritual') }), 'Ritual');
+        expect(hints(asked)).toEqual(['Yes: Add {B}{B}', 'No: nothing']);
+        expect(click(asked, 'pick-option:0').mana).toEqual({ B: 2 });
+        expect(click(asked, 'pick-option:1').mana).toEqual({});
+    });
+
+    test('the new steps are cleaned; what cannot be read stays by hand', () => {
+        const [ability] = pixiSandboxAbilities({ abilities: [{ when: 'resolve', steps: [
+            { op: 'random', from: 'battlefield', count: 1, to: 'hand' },
+            { op: 'either', options: [{ steps: [{ op: 'manual' }] }, { steps: [] }] },
+            { op: 'hit', count: 0 },
+            { op: 'loseLife', count: 1, may: true, skip: 1 },
+            { op: 'either', options: [{ steps: [{ op: 'draw', count: 1 }] }, { steps: [] }] },
+            { op: 'hit', per: 'manaValue' },
+        ] }] });
+        expect(ability.steps.map(step => step.op)).toEqual(['manual', 'loseLife', 'either', 'draw', 'goto', 'goto', 'hit']);
+        expect(ability.steps[1].skip, 'the choice counts whole').toBe(4);
+        const cheap = { types: ['Creature'], manaValue: { max: 2 } };
+        expect(pixiSandboxSearchMatches(cheap, { typeLine: 'Creature', manaValue: 2 })).toBe(true);
+        expect(pixiSandboxSearchMatches(cheap, { typeLine: 'Creature', manaValue: 3 })).toBe(false);
+        expect(pixiSandboxSearchMatches(cheap, 'Creature'), 'a number nobody knows does not fit').toBe(false);
+    });
+});
+
+describe('enters tapped', () => {
+    const shock = { typeLine: 'Land — Swamp Mountain', entersTapped: { life: 2 }, oracleText: 'Pay 2 life or tapped.' };
+    const fetch = { typeLine: 'Land', at: 'battlefield', abilities: [{ when: 'activated', steps: [{ op: 'sacrifice' }, { op: 'search', filter: { subtypes: ['Swamp'] }, to: 'battlefield' }, { op: 'gainLife', count: 1 }] }] };
+    const tapped = (state, name) => state.cards[idOf(state, name)].tapped;
+    const drop = (state, name) => play(state, { type: 'play', id: idOf(state, name) });
+
+    test('always tapped: by itself, and the log says so', () => {
+        const state = drop(game({ Triome: { typeLine: 'Land', entersTapped: true } }), 'Triome');
+        expect([tapped(state, 'Triome'), state.pending, state.log.at(-1)]).toEqual([true, null, 'Triome enters tapped.']);
+        const back = play(state, { type: 'move', id: idOf(state, 'Triome'), to: 'hand' });
+        expect(tapped(back, 'Triome')).toBe(false);
+        expect(tapped(drop(game({ Triome: { typeLine: 'Land' } }), 'Triome'), 'Triome'), 'an older host says nothing').toBe(false);
+    });
+
+    test('a shock land asks: tapped, or two life', () => {
+        const state = drop(game({ Crypt: shock }), 'Crypt');
+        expect(pickOf(state)).toEqual(expect.objectContaining({ title: 'Crypt: tapped or untapped?', stop: '', detail: 'Pay 2 life or tapped.' }));
+        expect(hints(state)).toEqual(['Enter tapped', 'Pay 2 life: untapped']);
+        expect(play(state, { type: 'nextTurn' }), 'the turn waits').toBe(state);
+        const yes = click(state, 'enter:0');
+        expect([tapped(yes, 'Crypt'), yes.life, yes.pending]).toEqual([true, 20, null]);
+        const no = click(state, 'enter:1');
+        expect([tapped(no, 'Crypt'), no.life, no.log.at(-1)]).toEqual([false, 18, 'Crypt: paid 2 life, it enters untapped.']);
+        const gone = play(state, { type: 'move', id: idOf(state, 'Crypt'), to: 'graveyard' });
+        expect(gone.pending, 'it left').toBeNull();
+        expect(play(state, { type: 'copyToken', id: idOf(state, 'Crypt') }).pending.ids).toHaveLength(1);
+    });
+
+    test('a fetched shock land asks as well; an effect that says tapped has settled it', () => {
+        const run = (state, tappedToo) => {
+            const card = state.cards[idOf(state, 'Mire')];
+            const steps = card.abilities[0].steps.map(step => (step.op === 'search' && tappedToo ? { ...step, tapped: true } : step));
+            const ready = { ...state, cards: { ...state.cards, [card.id]: { ...card, abilities: [{ when: 'activated', steps }] } } };
+            const searching = play(ready, { type: 'ability', id: card.id, ability: 0 });
+            return pixiSandboxGameReduce(searching, pixiSandboxGameAction(searching, { kind: 'pick', cardId: idOf(state, 'Crypt') }));
+        };
+        const start = game({ Mire: fetch, Crypt: { ...shock, at: 'library' } });
+        const asked = run(start, false);
+        expect(asked.pending.op).toBe('enterTapped');
+        expect(asked.life, 'the rest of the ability ran').toBe(21);
+        expect(tapped(click(asked, 'enter:0'), 'Crypt')).toBe(true);
+        const settled = run(start, true);
+        expect([settled.pending, tapped(settled, 'Crypt')]).toEqual([null, true]);
+    });
+
+    test('what the table was waiting for comes back after the answer', () => {
+        const start = game({ Crypt: shock, Loot: spell([{ op: 'draw', count: 1 }, { op: 'discard', count: 1 }]) });
+        const discarding = offer(drop(start, 'Loot'), 'Loot');
+        const asked = drop(discarding, 'Crypt');
+        expect(asked.pending.op).toBe('enterTapped');
+        expect(click(asked, 'enter:0').pending.op).toBe('discard');
+    });
+
+    test('a condition the table can count only puts the likely answer first', () => {
+        const village = { typeLine: 'Land', entersTapped: { unless: { filter: { subtypes: ['Mountain', 'Forest'] }, count: 1 } } };
+        const alone = drop(game({ Village: village }), 'Village');
+        expect(hints(alone)).toEqual(['Enter tapped', 'Enter untapped']);
+        const helped = drop(game({ Village: village, Forest: { typeLine: 'Basic Land — Forest', at: 'battlefield' } }), 'Village');
+        expect(hints(helped)).toEqual(['Enter untapped', 'Enter tapped']);
+        expect(tapped(click(helped, 'enter:0'), 'Village')).toBe(false);
+        expect(tapped(click(helped, 'enter:1'), 'Village'), 'the player decides').toBe(true);
+    });
+
+    test('a modal land face: played by its own rules, and the card is its front again elsewhere', () => {
+        const modal = { typeLine: 'Instant', manaCost: '{1}{U}', manaValue: 2, abilities: [{ when: 'resolve', steps: [{ op: 'draw', count: 1 }] }],
+            faces: [{ name: 'Slab', typeLine: 'Land', oracleText: 'Pay 3 life or tapped.', mana: ['{U}'], entersTapped: { life: 3 } }] };
+        const start = game({ Slip: modal });
+        const id = idOf(start, 'Slip');
+        expect(pixiSandboxGameCardMenu(start, start.cards[id], 'hand').filter(item => item.primary).map(item => item.label))
+            .toEqual(['Play: Draw 1', 'Play for {1}{U}', 'Play Slab']);
+        let state = play(start, pixiSandboxGameAction(start, { kind: 'card-action', cardId: id, actionId: 'face:0' }));
+        expect([state.cards[id].name, state.zones.battlefield.at(-1), state.spellsThisTurn]).toEqual(['Slab', id, 0]);
+        expect(hints(state)).toEqual(['Enter tapped', 'Pay 3 life: untapped']);
+        state = play(click(state, 'enter:1'), { type: 'tap', id });
+        expect([state.life, state.mana]).toEqual([17, { U: 1 }]);
+        state = play(state, { type: 'move', id, to: 'hand' });
+        expect([state.cards[id].name, state.cards[id].typeLine, state.cards[id].front]).toEqual(['Slip', 'Instant', undefined]);
+        const again = play(start, { type: 'play', id });
+        expect(again.zones.stack).toEqual([id]);
+        const fresh = play(play(start, { type: 'play', id, face: 0 }), { type: 'restart', seed: 2 });
+        expect(fresh.cards[id].name).toBe('Slip');
+    });
+});

@@ -1201,6 +1201,9 @@
           <p v-if="sandboxBar.pick.text" class="pixi-sandbox-text">
             {{ sandboxBar.pick.text }}
           </p>
+          <button v-for="hint in sandboxBar.pick.hints" :key="hint.id" type="button" :disabled="hint.disabled" @click="emitSandboxAction(hint, $event)">
+            {{ hint.label }}
+          </button>
           <div v-if="sandboxBar.pick.destinations.length && !sandboxBar.pick.each" class="pixi-sandbox-destinations">
             <button
               v-for="destination in sandboxBar.pick.destinations"
@@ -1269,26 +1272,14 @@
             {{ zoneOperationLabel(item) }}
           </button>
         </div>
-        <div v-if="!zoneSortCards.length && zoneShows === 'all' && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
-          <template v-if="zoneFilters.length">
-            <button
-              type="button"
-              :class="{ on: !zoneTypes.length }"
-              :aria-pressed="zoneTypes.length ? 'false' : 'true'"
-              @click="zoneCheckedTypes = []"
-            >
-              {{ labels.zoneAll }} <b>{{ inspectedZone.zone.cards.length }}</b>
-            </button>
-            <label
-              v-for="filter in zoneFilters"
-              :key="filter.type"
-              :class="{ on: zoneTypes.includes(filter.type) }"
-              :data-type="filter.type"
-            >
-              <input type="checkbox" :checked="zoneTypes.includes(filter.type)" @change="toggleZoneType(filter.type)">
-              {{ labels.cardTypes[filter.type] }} <b>{{ filter.count }}</b>
-            </label>
-          </template>
+        <PixiCardFilter
+          v-if="!zoneSortCards.length && zoneShows === 'all' && (zoneFilters.length || zoneSearchable)"
+          v-model="zoneFilter"
+          class="pixi-zone-filters"
+          :types="zoneFilters"
+          v-bind="zoneFilterOffers"
+          :labels="labels"
+        >
           <input
             v-if="zoneSearchable"
             v-model="zoneSearch"
@@ -1296,7 +1287,7 @@
             :placeholder="labels.zoneSearch"
             :aria-label="labels.zoneSearch"
           >
-        </div>
+        </PixiCardFilter>
         <div v-if="!zoneSortCards.length && !zoneClosed" ref="zoneGrid" class="pixi-zone-inspector-grid">
           <button
             v-for="{ card, top } in zoneCardsShown"
@@ -1364,6 +1355,14 @@
         </figcaption>
       </figure>
     </div>
+
+    <PixiRandomPick
+      v-if="sandboxBar?.random"
+      :random="sandboxBar.random"
+      :labels="labels"
+      :image="domImageUrl"
+      @act="emit('sandbox-random', $event)"
+    />
 
     <PixiFloatingMenu
       v-if="sandboxMenu"
@@ -1459,6 +1458,9 @@ import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
+import PixiCardFilter from './PixiCardFilter.vue';
+import PixiRandomPick from './PixiRandomPick.vue';
+import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
 import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
 import { zoneMoveEvents } from '../helpers/broadcast/zoneMoves.mjs';
 import {
@@ -1625,6 +1627,7 @@ const emit = defineEmits([
     'sandbox-zone-action',
     'sandbox-pick',
     'sandbox-drop',
+    'sandbox-random',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -1668,8 +1671,8 @@ const focusedOpponentId = ref('');
 const inspectedZoneKey = ref(null);
 const zoneInspectorElement = ref(null);
 const zoneGrid = ref(null);
-// The viewer's filters: the types checked (none: every card) and a name.
-const zoneCheckedTypes = ref([]);
+// The viewer's filter (see PixiSandboxFilter; nothing set: every card) and a name.
+const zoneFilter = ref([]);
 const zoneSearch = ref('');
 const zoneOperationCount = ref(1);
 const savedVisualPreferences = ref(loadPixiVisualPreferences());
@@ -1914,11 +1917,16 @@ const zoneLookedAt = computed(() => {
 });
 const zoneClosed = computed(() => zoneShows.value === 'none');
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
-// A checked type whose last card left the zone no longer filters it.
-const zoneTypes = computed(() => zoneCheckedTypes.value.filter(type => zoneFilters.value.some(filter => filter.type === type)));
-// A handful of cards is read at a glance: a name field is for more.
+// A handful of cards is read at a glance: a name, numbers and creature types are for more.
 const ZONE_SEARCH_FROM = 8;
 const zoneSearchable = computed(() => (inspectedZone.value?.zone.cards ?? []).length >= ZONE_SEARCH_FROM);
+const zoneFilterOffers = computed(() => {
+    if (!zoneSearchable.value) return {};
+    const offers = pixiFilterOffers(inspectedZone.value.zone.cards);
+    // A playtest suggests the creature types of its whole deck.
+    const creatureTypes = sandboxBar.value?.creatureTypes.length ? sandboxBar.value.creatureTypes : offers.creatureTypes;
+    return { ...offers, creatureTypes };
+});
 /**
  * The cards of the open viewer, filtered. A pile lists its oldest card first and
  * reads newest first; a zone with an `order` reads as it is given: `top-first`
@@ -1931,7 +1939,7 @@ const zoneCardsShown = computed(() => {
     if (zoneShows.value === 'top') return zoneLookedAt.value.map(card => ({ card, top: zone.cards.indexOf(card) + 1 }));
     const cards = (zone.order ? zone.cards : [...zone.cards].reverse())
         .map((card, index) => ({ card, top: zone.closed ? index + 1 : 0 }))
-        .filter(({ card }) => pixiZoneCardShown(card, { search: zoneSearchable.value ? zoneSearch.value : '', types: zoneTypes.value }));
+        .filter(({ card }) => pixiZoneCardShown(card, { search: zoneSearchable.value ? zoneSearch.value : '' }) && pixiCardFits(zoneFilter.value, card));
     if (!zone.closed || !zonePick(inspectedZone.value)) return cards;
     const wanted = new Set(sandboxBar.value.pick.pickable);
     return [...cards.filter(({ card }) => wanted.has(String(card.id))), ...cards.filter(({ card }) => !wanted.has(String(card.id)))];
@@ -4130,14 +4138,8 @@ function zoneTitle({ player, zone }) {
     return player.local ? name : `${name} ${labels.value.zoneOf} ${player.name}`;
 }
 
-function toggleZoneType(type) {
-    zoneCheckedTypes.value = zoneTypes.value.includes(type)
-        ? zoneTypes.value.filter(entry => entry !== type)
-        : [...zoneTypes.value, type];
-}
-
 function resetZoneFilters() {
-    zoneCheckedTypes.value = [];
+    zoneFilter.value = [];
     zoneSearch.value = '';
 }
 
@@ -4185,6 +4187,9 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
         closeKnownZone();
     }
 });
+
+// The random panel takes the place of an open zone window.
+watch(() => Boolean(sandboxBar.value?.random), open => { if (open) closeKnownZone(); });
 
 function closeKnownZone() {
     if (!inspectedZoneKey.value) return;
@@ -6738,39 +6743,24 @@ button {
     font-size: max(12px, 1.5cqh);
 }
 
-.pixi-zone-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .6cqh;
-}
-
-.pixi-zone-filters button,
-.pixi-zone-filters label,
 .pixi-zone-filters input[type="search"] {
-    display: inline-flex;
-    align-items: center;
-    gap: .5cqh;
-    padding: .35cqh 1cqh;
+    flex: 1 1 9em;
+    min-width: 7em;
+    max-width: 18em;
+    min-height: 28px;
+    padding: 2px 9px;
     border: 1px solid var(--line);
-    border-radius: 1.4cqh;
-    background: rgb(255 255 255 / 3%);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: max(11px, 1.4cqh);
+    border-radius: 8px;
+    background: #14181d;
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
 }
-
-.pixi-zone-filters .on { border-color: var(--gold-soft); color: var(--ink); }
-.pixi-zone-filters label:focus-within { border-color: var(--gold); }
-.pixi-zone-filters input[type="checkbox"] { margin: 0; accent-color: #c9a24a; cursor: pointer; }
-.pixi-zone-filters input[type="search"] { flex: 1 1 9em; min-width: 7em; max-width: 18em; color: var(--ink); font-family: inherit; cursor: text; }
-.pixi-zone-filters b { color: var(--gold-soft); }
 
 /* What a finger taps in the viewer. */
 @media (pointer: coarse) {
     .pixi-zone-ops button,
     .pixi-zone-ops input,
-    .pixi-zone-filters button,
-    .pixi-zone-filters label,
     .pixi-zone-filters input[type="search"] { min-height: 34px; padding-inline: 12px; }
 }
 
@@ -6830,10 +6820,8 @@ button {
    each (they scroll sideways), and the cards the rest. */
 @container (max-height: 520px) {
     .pixi-zone-inspector { gap: 5px; width: 97cqw; max-height: 97cqh; box-sizing: border-box; padding: 6px 10px; }
-    .pixi-zone-ops,
-    .pixi-zone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
-    .pixi-zone-ops > *,
-    .pixi-zone-filters > * { flex: none; white-space: nowrap; }
+    .pixi-zone-ops { flex: none; flex-wrap: nowrap; overflow-x: auto; }
+    .pixi-zone-ops > * { flex: none; white-space: nowrap; }
     /* Without cards there is room for every button. */
     .pixi-zone-closed .pixi-zone-ops { flex-wrap: wrap; overflow: visible; }
     .pixi-zone-inspector-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }

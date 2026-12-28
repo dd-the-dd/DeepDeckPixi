@@ -760,7 +760,7 @@ describe('direction B seats and zones', () => {
         wrapper.unmount();
     });
 
-    test('opens a graveyard from its chip, newest first, with type check boxes, and closes on Escape', async () => {
+    test('opens a graveyard from its chip, newest first, with four-state type boxes, and closes on Escape', async () => {
         const scene = seatScene();
         scene.players[0].zones[1].cards.push({ id: 'g3', name: 'Memnite', typeLine: 'Artifact Creature — Construct' });
         scene.players[0].zones[1].count = 3;
@@ -773,23 +773,28 @@ describe('direction B seats and zones', () => {
         expect(viewer.get('.pixi-zone-count').text()).toBe('3 cartes');
         const shown = () => viewer.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
         expect(shown()).toEqual(['Memnite', 'Wooded Foothills', 'Lightning Bolt']);
-        const all = viewer.get('.pixi-zone-filters button');
-        expect(all.text()).toBe('Tout 3');
-        expect(viewer.findAll('.pixi-zone-filters label').map(label => label.text()))
-            .toEqual(['Terrain 1', 'Créature 1', 'Éphémère 1', 'Artefact 1']);
-        const check = type => viewer.get(`.pixi-zone-filters [data-type="${type}"] input`);
-        await check('instant').setValue(true);
+        expect(viewer.findAll('.pixi-zone-filters button').map(box => box.attributes('aria-label')))
+            .toEqual(['Terrain : non choisi (1)', 'Créature : non choisi (1)', 'Éphémère : non choisi (1)', 'Artefact : non choisi (1)']);
+        const box = type => viewer.get(`.pixi-zone-filters [data-box="type::${type}"]`);
+        await box('instant').trigger('click');
         expect(shown()).toEqual(['Lightning Bolt']);
-        await check('land').setValue(true);
+        await box('land').trigger('click');
         expect(shown(), 'either type').toEqual(['Wooded Foothills', 'Lightning Bolt']);
-        expect(all.attributes('aria-pressed')).toBe('false');
-        await check('instant').setValue(false);
+        expect(viewer.get('.pixi-filter-words span').text()).toBe('Terrain ou Éphémère'.split(' ou ').reverse().join(' ou '));
+        // A second click asks for it, a third refuses it, a fourth takes it away.
+        await box('instant').trigger('click');
+        expect(box('instant').attributes('aria-label')).toBe('Éphémère : et (1)');
+        expect(shown(), 'no card is both').toEqual([]);
+        await box('instant').trigger('click');
+        expect(box('instant').attributes('data-state')).toBe('not');
         expect(shown()).toEqual(['Wooded Foothills']);
-        await all.trigger('click');
+        await box('instant').trigger('click');
+        expect(box('instant').attributes('data-state')).toBe('none');
+        await viewer.get('.pixi-filter-clear').trigger('click');
         expect(shown()).toHaveLength(3);
-        expect(check('land').element.checked).toBe(false);
-        expect(viewer.find('input[type="search"]').exists(), 'a few cards need no search').toBe(false);
-        await check('land').setValue(true);
+        expect(viewer.find('.pixi-filter-words').exists()).toBe(false);
+        expect(viewer.find('input').exists(), 'a few cards need no search').toBe(false);
+        await box('land').trigger('click');
         await wrapper.get('.pixi-zone-inspector-grid > button').trigger('mouseenter');
         expect(wrapper.get('.pixi-card-preview img').attributes('src')).toBe('/land.jpg');
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -1728,10 +1733,13 @@ describe('sandbox table', () => {
         expect(wrapper.find('.pixi-card-preview').exists(), 'the card that left shows no more').toBe(false);
         press('E');
         expect(exiled()).toEqual([['exile', 'z8', 'graveyard'], ['exile', 'z7', 'graveyard']]);
-        // Typing is typing; a check box is not a field.
+        // Typing is typing; a box is not a field.
         press('e', wrapper.get('.pixi-zone-filters input[type="search"]').element);
         expect(exiled()).toHaveLength(2);
-        press('e', wrapper.get('.pixi-zone-filters input[type="checkbox"]').element);
+        press('e', wrapper.get('.pixi-zone-filters [data-add="subtype"] input').element);
+        press('e', wrapper.get('.pixi-zone-filters select, .pixi-zone-filters input').element);
+        expect(exiled(), 'a creature type is typed too').toHaveLength(2);
+        press('e', wrapper.get('.pixi-zone-close').element);
         expect(exiled()).toHaveLength(3);
         // The pointer left the page.
         document.dispatchEvent(new MouseEvent('pointerout', { relatedTarget: null }));
@@ -2016,10 +2024,10 @@ describe('zone lists', () => {
         expect(shown()).toEqual(names);
         expect(wrapper.findAll('.pixi-zone-top').slice(0, 2).map(badge => [badge.text(), badge.attributes('title')]))
             .toEqual([['1', 'N° 1 depuis le dessus'], ['2', 'N° 2 depuis le dessus']]);
-        await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        await wrapper.get('.pixi-zone-filters [data-box="type::land"]').trigger('click');
         expect(shown(), 'a filter keeps the order').toEqual(['Island', 'Swamp']);
         expect(wrapper.findAll('.pixi-zone-top').map(badge => badge.text())).toEqual(['2', '3']);
-        await wrapper.get('.pixi-zone-filters button').trigger('click');
+        await wrapper.get('.pixi-filter-clear').trigger('click');
         await wrapper.get('.pixi-zone-filters input[type="search"]').setValue('dul');
         expect(shown()).toEqual(['Lim-Dûl’s Vault']);
         wrapper.vm.closeKnownZone();

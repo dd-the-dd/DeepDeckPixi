@@ -718,7 +718,8 @@ export function pixiCardTypes(typeLine = '') {
     return types.length ? types : ['other'];
 }
 
-const cardTypeLine = card => card?.typeLine ?? card?.raw?.typeLine;
+// The front face: the other one is not what the card is in a pile.
+const cardTypeLine = card => String(card?.typeLine ?? card?.raw?.typeLine ?? '').split('//')[0];
 
 /**
  * The type check boxes of a zone's cards: each type present with how many

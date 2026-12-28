@@ -1,3 +1,5 @@
+import { PIXI_FILTER_NUMBERS, pixiCardFacts, pixiHasSubtype, pixiHasType } from './PixiSandboxFilter.mjs';
+
 /**
  * A sandbox card's abilities (`deck.cards[].abilities`), as the host projected
  * them from the engine's rule IR: each ability is its steps in order, costs
@@ -9,7 +11,11 @@
  * untap or move the card itself, do something at the next upkeep (`later`)).
  * A step the projection could
  * not express is `manual`, with the clause's `text` and one-click `hints`: a
- * run pauses there until the player says Done, then goes on. No code per
+ * run pauses there until the player says Done, then goes on. `random` takes
+ * cards by chance, `castFree` offers to cast the cards the ability just took
+ * without paying, `hit` says what it does to an opponent the sandbox does not
+ * have, and `either` asks which of its `options` (each a list of steps)
+ * happens: the modes of a spell, or a condition the table does not read. No code per
  * card: the table runs steps, not cards; each step is a generic building block.
  *
  * `when`: `resolve` (a spell), `enters` (when it enters), `activated`, or
@@ -22,19 +28,19 @@
 export const PIXI_SANDBOX_STEP_OPS = Object.freeze([
     'tap', 'sacrifice', 'loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'rest',
     'pick', 'sort', 'shuffle', 'token', 'search', 'entryDiscard', 'moveAll', 'revealUntil', 'gainLife', 'addMana',
-    'counter', 'untap', 'move', 'loyalty', 'later', 'manual',
+    'counter', 'untap', 'move', 'loyalty', 'later', 'random', 'castFree', 'hit', 'either', 'manual',
 ]);
 // Steps that only pay for an ability: an ability made of these alone is not offered.
-const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'loyalty', 'manual']);
+const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'loyalty', 'manual', 'either', 'goto']);
 // Steps whose `who` names a player; `opponent` has no one to act on in a one-player sandbox.
 const PLAYER_OPS = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'moveAll', 'revealUntil']);
-const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token', 'gainLife', 'counter']);
+const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token', 'gainLife', 'counter', 'random', 'hit']);
 /** Steps whose cards the player picks among several: `may` is answered by picking none. */
 export const PIXI_SANDBOX_CHOICE_OPS = Object.freeze(['choose', 'pick']);
 // Steps that ask nothing else: `may` asks yes or no first.
-const YES_NO_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'sacrifice', 'tap', 'moveAll', 'revealUntil', 'gainLife', 'counter', 'untap', 'move', 'later']);
+const YES_NO_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'sacrifice', 'tap', 'moveAll', 'revealUntil', 'gainLife', 'counter', 'untap', 'move', 'later', 'random']);
 // "Life equal to that card's mana value": an amount read on the cards the ability just picked.
-const PER_OPS = new Set(['loseLife', 'gainLife', 'draw']);
+const PER_OPS = new Set(['loseLife', 'gainLife', 'draw', 'hit']);
 const PER = ['manaValue', 'power', 'toughness'];
 export const PIXI_SANDBOX_SEARCH_DESTINATIONS = Object.freeze(['hand', 'battlefield', 'libraryTop', 'graveyard']);
 /** Where a card chosen among the revealed ones goes. */
@@ -45,6 +51,8 @@ export const PIXI_SANDBOX_REST_DESTINATIONS = Object.freeze(['graveyard', 'libra
 export const PIXI_SANDBOX_PICK_ZONES = Object.freeze(['hand', 'graveyard', 'revealed', 'battlefield', 'exile', 'sideboard']);
 /** What a `pick` does to permanents that stay where they are. */
 export const PIXI_SANDBOX_PICK_ACTS = Object.freeze(['tap', 'untap', 'counter']);
+/** Where a `random` step takes its cards from. */
+export const PIXI_SANDBOX_RANDOM_STEP_ZONES = Object.freeze(['hand', 'graveyard', 'library', 'exile', 'sideboard']);
 /** Where `moveAll` takes every card (that fits) from. */
 export const PIXI_SANDBOX_ALL_ZONES = Object.freeze(['hand', 'graveyard', 'battlefield', 'exile']);
 /** Mana a step adds: one to eight symbols. */
@@ -66,6 +74,8 @@ const MAX_ABILITIES = 8;
 const MAX_STEPS = 12;
 const MAX_HINTS = 4;
 const MAX_FILTERS = 10;
+const MAX_OPTIONS = 6;
+const MAX_DEPTH = 3;
 export const PIXI_SANDBOX_MAX_STEP_COUNT = 60;
 // A card category in one word: the shorthand of a filter.
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
@@ -78,11 +88,18 @@ const words = (list, max = 6) => (Array.isArray(list) ? list : [])
 
 const capitalized = word => `${word[0].toUpperCase()}${word.slice(1)}`;
 
+/** `{ min, max }`, whole numbers, one of them at least; null otherwise. */
+function bounds(range) {
+    const clean = Object.fromEntries(['min', 'max'].filter(key => Number.isInteger(range?.[key])).map(key => [key, range[key]]));
+    return Object.keys(clean).length ? clean : null;
+}
+
 /**
  * What a card must be: every type (or "Basic"), one of the subtypes, and a
  * permanent card when `permanent`; none of `notTypes` nor `notSubtypes`; and
  * with `any`, at least one of those filters ("a creature or land card"). A word stands for one category: `any`,
- * `permanent`, `land`, `creature`, `artifact`, and so on. Null: anything.
+ * `permanent`, `land`, `creature`, `artifact`, and so on. `manaValue`, `power` and
+ * `toughness` bound a number: `{ min, max }`. Null: anything.
  */
 export function pixiSandboxCardFilter(filter, depth = 0) {
     if (typeof filter === 'string') {
@@ -99,7 +116,8 @@ export function pixiSandboxCardFilter(filter, depth = 0) {
     const notSubtypes = words(filter.notSubtypes);
     const any = depth < 2 && Array.isArray(filter.any) ? filter.any.slice(0, MAX_FILTERS).map(entry => pixiSandboxCardFilter(entry, depth + 1)) : [];
     const alternatives = any.length > 0 && any.every(Boolean);
-    if (!types.length && !subtypes.length && !basic && !permanent && !notTypes.length && !notSubtypes.length && !alternatives) return null;
+    const numbers = PIXI_FILTER_NUMBERS.map(key => [key, bounds(filter[key])]).filter(([, range]) => range);
+    if (!numbers.length && !types.length && !subtypes.length && !basic && !permanent && !notTypes.length && !notSubtypes.length && !alternatives) return null;
     return {
         types,
         subtypes,
@@ -108,6 +126,7 @@ export function pixiSandboxCardFilter(filter, depth = 0) {
         ...(notTypes.length ? { notTypes } : {}),
         ...(notSubtypes.length ? { notSubtypes } : {}),
         ...(alternatives ? { any } : {}),
+        ...Object.fromEntries(numbers),
     };
 }
 
@@ -173,7 +192,7 @@ function manualStep(step) {
     return clean;
 }
 
-function sandboxStep(step) {
+function sandboxStep(step, depth = 0) {
     if (!PIXI_SANDBOX_STEP_OPS.includes(step?.op) || step.op === 'manual') return manualStep(step);
     const op = step.op;
     if (PLAYER_OPS.has(op) && !['self', 'target', 'each'].includes(step.who ?? 'self')) return manualStep(step);
@@ -217,6 +236,13 @@ function sandboxStep(step) {
         // Paid, not kept: cards exiled as a cost do not stay with the permanent.
         if (step.cost === true) clean.cost = true;
     }
+    if (op === 'random') {
+        if (!PIXI_SANDBOX_RANDOM_STEP_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) || step.from === step.to) return manualStep(step);
+        Object.assign(clean, { from: step.from, to: step.to, filter: pixiSandboxCardFilter(step.filter) });
+    }
+    if (op === 'castFree') clean.max = counted(step.max) ?? 1;
+    if (op === 'hit') clean.by = step.by === 'life' ? 'life' : 'damage';
+    if (op === 'either') return eitherStep(step, depth);
     if (op === 'moveAll') {
         if (!PIXI_SANDBOX_ALL_ZONES.includes(step.from) || !PIXI_SANDBOX_CHOOSE_DESTINATIONS.includes(step.to) || step.from === step.to) return manualStep(step);
         Object.assign(clean, { from: step.from, to: step.to, filter: pixiSandboxCardFilter(step.filter) });
@@ -250,7 +276,7 @@ function sandboxStep(step) {
     if (op === 'later') {
         // Only what the next upkeep can offer, one level deep.
         const steps = step.when === 'upkeep' && Array.isArray(step.steps)
-            ? mergeManual(step.steps.filter(entry => entry?.op !== 'later').slice(0, MAX_STEPS).map(sandboxStep)) : [];
+            ? sandboxSteps(step.steps.filter(entry => entry?.op !== 'later'), depth + 1) : [];
         if (!steps.length) return manualStep(step);
         clean.steps = steps;
     }
@@ -273,6 +299,41 @@ function sandboxStep(step) {
         clean.filter = pixiSandboxCardFilter(step.filter);
     }
     return clean;
+}
+
+/**
+ * `either`: its options one after the other behind it, so a run reads them as
+ * any other steps. Each ends with a jump (`goto`): out of the choice, or back
+ * to it while more options may be taken (`max`). Without an option that the
+ * table can run, the clause stays by hand.
+ */
+function eitherStep(step, depth) {
+    const given = (Array.isArray(step.options) ? step.options : []).slice(0, MAX_OPTIONS);
+    if (given.length < 2 || depth >= MAX_DEPTH) return manualStep(step);
+    const lists = given.map(option => sandboxSteps(option?.steps, depth + 1));
+    if (!lists.some(steps => steps.some(entry => entry.op !== 'manual'))) return manualStep(step);
+    const mode = step.ask === 'mode';
+    const max = mode ? Math.min(counted(step.max) ?? 1, given.length) : 1;
+    const size = lists.reduce((sum, steps) => sum + steps.length + 1, 0);
+    let at = 1;
+    const options = lists.map((steps, index) => {
+        const option = { at, size: steps.length, text: text(given[index]?.text, 200) };
+        at += steps.length + 1;
+        return option;
+    });
+    const body = lists.flatMap((steps, index) => {
+        const here = options[index].at + steps.length;
+        return [...steps, { op: 'goto', skip: (max > 1 ? 0 : size + 1) - 1 - here }];
+    });
+    return [{ op: 'either', ask: mode ? 'mode' : 'condition', max, min: mode ? Math.min(counted(step.min) ?? 1, max) : 1, options, size }, ...body];
+}
+
+function sandboxSteps(given, depth = 0) {
+    const steps = mergeManual((Array.isArray(given) ? given : []).slice(0, MAX_STEPS).map(step => sandboxStep(step, depth)));
+    // "If you do" counts the steps as the host sent them: a choice among them is longer here.
+    return steps.flatMap((step, index) => (step.skip
+        ? [{ ...step, skip: steps.slice(index + 1, index + 1 + step.skip).flat().length }]
+        : step));
 }
 
 /** Two manual steps in a row are one pause: their texts and hints together. */
@@ -299,7 +360,7 @@ export function pixiSandboxAbilities(card) {
         : (Array.isArray(card?.effects) ? card.effects : []).map(effect => ({ when: effect?.when, steps: [effect] }));
     return declared.flatMap(ability => {
         if (!TIMINGS.includes(ability?.when) || !Array.isArray(ability.steps)) return [];
-        const compact = mergeManual(ability.steps.slice(0, MAX_STEPS).map(sandboxStep));
+        const compact = sandboxSteps(ability.steps);
         if (!compact.some(step => !COST_OPS.has(step.op))) return [];
         const clean = { when: ability.when, steps: compact };
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
@@ -317,27 +378,19 @@ export function pixiSandboxRunAbility(card, index, later) {
     return step?.op === 'later' ? { when: 'later', steps: step.steps } : null;
 }
 
-/** What a spell without any projected step gets: its rules text and the usual helpers, by hand. */
+/** What a spell without any projected step gets: its rules text and Done, no button for what the card does not say. */
 export function pixiSandboxByHand() {
     return {
         when: 'resolve',
         byHand: true,
-        steps: [{
-            op: 'manual',
-            hints: [
-                { op: 'draw', count: 1, repeat: true },
-                { op: 'mill', count: 1, repeat: true },
-                { op: 'life', amount: 1, repeat: true },
-                { op: 'life', amount: -1, repeat: true },
-            ],
-        }],
+        steps: [{ op: 'manual' }],
     };
 }
 
 /** The label of one step: "Mill 3", "Lose 1", "Search". Manual steps have none. */
 export function pixiSandboxStepLabel(step, labels) {
     const acts = { tap: 'stepTapOthers', untap: 'stepUntapOthers', counter: 'stepCounterOthers' };
-    const key = step.per ? { loseLife: 'stepLoseLifePer', gainLife: 'stepGainLifePer', draw: 'stepDrawPer' }[step.op] : {
+    const key = step.per ? { loseLife: 'stepLoseLifePer', gainLife: 'stepGainLifePer', draw: 'stepDrawPer', hit: step.by === 'life' ? 'stepHitLifePer' : 'stepHitPer' }[step.op] : {
         tap: 'stepTap',
         sacrifice: 'stepSacrifice',
         loseLife: 'stepLoseLife',
@@ -364,6 +417,9 @@ export function pixiSandboxStepLabel(step, labels) {
         token: step.count > 1 ? 'effectTokens' : 'effectToken',
         search: 'stepSearch',
         entryDiscard: 'stepEntryDiscard',
+        random: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardRandom' : 'stepRandom',
+        castFree: 'stepCastFree',
+        hit: step.by === 'life' ? 'stepHitLife' : 'stepHit',
     }[step.op];
     if (!key) return '';
     const values = {
@@ -388,46 +444,71 @@ export function pixiSandboxTokenName(step) {
     return step?.power != null && step?.toughness != null ? `${name} ${step.power}/${step.toughness}` : name;
 }
 
+/** The labels of the steps from `from` to `to`; the options of a choice are one part: "Draw 2 / Search". */
+function stepsLabel(steps, from, to, labels) {
+    const parts = [];
+    for (let index = from; index < to; index += 1) {
+        const step = steps[index];
+        if (step.op !== 'either') {
+            parts.push(pixiSandboxStepLabel(step, labels));
+            continue;
+        }
+        parts.push(step.options.map((_, option) => pixiSandboxOptionLabel(steps, index, option, labels)).filter(Boolean).join(' / '));
+        index += step.size;
+    }
+    return parts.filter(Boolean);
+}
+
+/** One option of the choice at `index`: its own words, else what its steps do. Empty when it does nothing. */
+export function pixiSandboxOptionLabel(steps, index, option, labels) {
+    const { at, size, text: said } = steps[index].options[option];
+    const stops = steps.slice(index + at, index + at + size).some(step => step.op === 'manual');
+    return said || [...stepsLabel(steps, index + at, index + at + size, labels), ...(stops ? ['…'] : [])].join(', ');
+}
+
 /** The label of a whole ability: its steps in order, "…" where the player takes over. */
 export function pixiSandboxAbilityLabel(ability, labels) {
     if (ability.byHand) return labels.byHand;
-    const parts = ability.steps.map(step => pixiSandboxStepLabel(step, labels)).filter(Boolean);
+    const parts = stepsLabel(ability.steps, 0, ability.steps.length, labels);
     const stops = ability.steps.some(step => step.op === 'manual');
     return `${parts.join(', ')}${stops ? ', …' : ''}`;
 }
 
 /**
- * Whether a card fits a filter: every type, one of the subtypes, a permanent
+ * Whether a card (or a type line) fits a filter: every type, one of the subtypes, a permanent
  * card when the filter says so, no excluded type or subtype, and one of the
- * `any` filters when there are some, from its (front face's) type line.
+ * `any` filters when there are some, from its (front face's) type line; and
+ * its numbers within the filter's, which a card without that number never is.
  */
-export function pixiSandboxSearchMatches(filter, typeLine) {
+export function pixiSandboxSearchMatches(filter, card) {
     if (!filter) return true;
-    const line = String(typeLine ?? '').split('//')[0].toLowerCase();
-    const [types, subtypes = ''] = line.split(/\s+[—-]\s+/u);
-    const has = (part, word) => part.split(/\s+/u).includes(word.toLowerCase());
-    if (filter.basic && !has(types, 'basic')) return false;
-    if (filter.permanent && !PERMANENT_TYPES.some(type => has(types, type))) return false;
-    if ((filter.types ?? []).some(type => !has(types, type))) return false;
-    if ((filter.notTypes ?? []).some(type => has(types, type))) return false;
-    if ((filter.notSubtypes ?? []).some(subtype => has(subtypes, subtype))) return false;
-    if (filter.any?.length && !filter.any.some(entry => pixiSandboxSearchMatches(entry, typeLine))) return false;
-    return !filter.subtypes?.length || filter.subtypes.some(subtype => has(subtypes, subtype));
+    const facts = pixiCardFacts(card);
+    const has = type => pixiHasType(facts, type);
+    if (filter.basic && !has('basic')) return false;
+    if (filter.permanent && !PERMANENT_TYPES.some(has)) return false;
+    if ((filter.types ?? []).some(type => !has(type))) return false;
+    if ((filter.notTypes ?? []).some(has)) return false;
+    if ((filter.notSubtypes ?? []).some(subtype => pixiHasSubtype(facts, subtype))) return false;
+    if (filter.any?.length && !filter.any.some(entry => pixiSandboxSearchMatches(entry, card))) return false;
+    if (PIXI_FILTER_NUMBERS.some(key => filter[key] && !within(facts[key], filter[key]))) return false;
+    return !filter.subtypes?.length || filter.subtypes.some(subtype => pixiHasSubtype(facts, subtype));
 }
 
+const within = (number, { max = Infinity, min = -Infinity }) => number != null && number >= min && number <= max;
+
 /**
- * Whether `typeLines` can each take a filter of their own: "for each card type,
+ * Whether `cards` can each take a filter of their own: "for each card type,
  * you may put a card of that type into your hand" (an artifact creature takes
  * either one, whichever leaves room for the others).
  */
-export function pixiSandboxFillsFilters(filters, typeLines) {
+export function pixiSandboxFillsFilters(filters, cards) {
     const takenBy = new Map();
     const place = (line, tried) => filters.some((filter, index) => {
-        if (tried.has(index) || !pixiSandboxSearchMatches(filter, typeLines[line])) return false;
+        if (tried.has(index) || !pixiSandboxSearchMatches(filter, cards[line])) return false;
         tried.add(index);
         if (takenBy.has(index) && !place(takenBy.get(index), tried)) return false;
         takenBy.set(index, line);
         return true;
     });
-    return typeLines.every((_, line) => place(line, new Set()));
+    return cards.every((_, line) => place(line, new Set()));
 }
