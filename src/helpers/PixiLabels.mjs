@@ -241,6 +241,46 @@ export const defaultPixiLabels = Object.freeze({
     zoneFromTop: 'N° {n} depuis le dessus',
     zoneTypes: 'Types de cartes',
     zoneSearch: 'Chercher un nom',
+    // The card filter's boxes and words (PixiCardFilter); types and colours have their own labels.
+    filter: Object.freeze({
+        or: 'ou',
+        and: 'et',
+        not: 'pas',
+        none: 'non choisi',
+        state: '{name} : {state}',
+        hint: 'Un clic : ou. Deux : et. Trois : pas. Quatre : retiré.',
+        manaValue: 'valeur de mana',
+        power: 'force',
+        toughness: 'endurance',
+        atMost: '{name} au plus {value}',
+        exactly: '{name} {value}',
+        atLeast: '{name} au moins {value}',
+        opAtMost: 'au plus',
+        opExactly: 'égale à',
+        opAtLeast: 'au moins',
+        number: 'Nombre à comparer',
+        comparison: 'Comparaison',
+        value: 'Valeur',
+        creatureType: 'Type de créature',
+        add: 'Ajouter',
+        clear: 'Effacer',
+    }),
+    // The random pick of a sandbox (PixiRandomPick).
+    random: Object.freeze({
+        title: 'Au hasard',
+        from: 'De quelle zone',
+        filter: 'Parmi les cartes qui sont',
+        matches: '{count} cartes possibles',
+        matchesUnknown: 'La bibliothèque ne dit pas combien de cartes conviennent.',
+        pick: 'Piocher {count} au hasard',
+        picked: 'Sorties au hasard ({zone})',
+        fewer: 'Seulement {count} sur {wanted} convenaient.',
+        nothing: 'Aucune carte ne convenait.',
+        choose: 'Touche une carte pour la garder ou non dans l’action.',
+        discard: 'Défausser {count} au hasard',
+        leave: 'Laisser en place',
+        again: 'Recommencer',
+    }),
     // Zone lists (table option) and the sandbox's zone operations.
     zoneCount: 'Combien',
     zoneCountLess: 'Un de moins',
@@ -366,7 +406,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

@@ -50,7 +50,7 @@ const sandboxDeck = {
         demoCard('ragavan', 'Ragavan, Nimble Pilferer', 'Legendary Creature — Monkey Pirate', 4, { manaCost: '{R}', power: '2', toughness: '1' }),
         demoCard('drc', 'Dragon’s Rage Channeler', 'Creature — Human Shaman', 4, { manaCost: '{R}', power: '1', toughness: '1' }),
         demoCard('goyf', 'Tarmogoyf', 'Creature — Lhurgoyf', 4, { manaCost: '{1}{G}' }),
-        demoCard('bolt', 'Lightning Bolt', 'Instant', 8, { manaCost: '{R}' }),
+        demoCard('bolt', 'Lightning Bolt', 'Instant', 8, { manaCost: '{R}', manaValue: 1, abilities: [{ when: 'resolve', steps: [{ op: 'hit', count: 3 }] }] }),
         demoCard('ponder', 'Ponder', 'Sorcery', 8, { manaCost: '{U}', abilities: [{ when: 'resolve', steps: [{ op: 'reveal', count: 3, who: 'self' }, { op: 'rest', to: 'libraryTop', order: 'player' }, { op: 'shuffle', may: true }, { op: 'draw', count: 1, who: 'self' }] }] }),
         demoCard('bauble', 'Mishra’s Bauble', 'Artifact', 4, { manaCost: '{0}', abilities: [{ when: 'activated', steps: [{ op: 'tap' }, { op: 'sacrifice' }, { op: 'look', count: 1, who: 'target' }, { op: 'later', when: 'upkeep', steps: [{ op: 'draw', count: 1 }] }] }] }),
         demoCard('saga', 'Urza’s Saga', 'Enchantment Land — Urza’s Saga', 4),
@@ -59,6 +59,20 @@ const sandboxDeck = {
         { name: 'Ruby Medallion', quantity: 4, typeLine: 'Artifact', manaCost: '{2}', costChanges: [{ amount: -1, colors: ['R'] }] },
         { name: 'Crackle with Power', quantity: 4, typeLine: 'Sorcery', manaCost: '{X}{X}{X}{R}{R}' },
         { name: 'Fireball', quantity: 4, typeLine: 'Sorcery', manaCost: '{X}{R}' },
+        // Storm: one run per copy, a card by chance, and a cast without paying.
+        { name: 'Storm of Memories', quantity: 4, typeLine: 'Sorcery', manaCost: '{2}{R}{R}', manaValue: 4, storm: true,
+            oracleText: 'Exile an instant or sorcery card with mana value 3 or less from your graveyard at random. You may cast it without paying its mana cost. If that spell would be put into a graveyard, exile it instead.\nStorm',
+            abilities: [{ when: 'resolve', steps: [
+                { op: 'random', from: 'graveyard', count: 1, to: 'exile', filter: { any: [{ types: ['Instant'] }, { types: ['Sorcery'] }], manaValue: { max: 3 } } },
+                { op: 'castFree' },
+            ] }] },
+        // Lands that enter tapped: always, unless you pay, unless you control something; a land as a second face.
+        { name: 'Ziatora’s Proving Ground', quantity: 2, typeLine: 'Land — Swamp Mountain Forest', entersTapped: true, oracleText: 'This land enters tapped.' },
+        { name: 'Stomping Ground', quantity: 4, typeLine: 'Land — Mountain Forest', entersTapped: { life: 2 }, mana: ['{R}', '{G}'], oracleText: 'As Stomping Ground enters, you may pay 2 life. If you don’t, it enters tapped.' },
+        { name: 'Arena of Glory', quantity: 2, typeLine: 'Land', mana: ['{R}'], entersTapped: { unless: { filter: { subtypes: ['Mountain'] }, count: 1 } }, oracleText: 'This land enters tapped unless you control a Mountain.' },
+        { name: 'Sundering Eruption', quantity: 2, typeLine: 'Sorcery', manaCost: '{2}{R}', manaValue: 3, oracleText: 'Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle.',
+            abilities: [{ when: 'resolve', steps: [{ op: 'pick', from: 'battlefield', count: 1, filter: 'land', to: 'graveyard', verb: 'destroy', anyone: true, may: true }, { op: 'manual' }] }],
+            faces: [{ name: 'Volcanic Fissure', typeLine: 'Land', mana: ['{R}'], entersTapped: { life: 3 }, oracleText: 'As this land enters, you may pay 3 life. If you don’t, it enters tapped.' }] },
         demoCard('solitude', 'Solitude', 'Creature — Elemental Incarnation', 2, { zone: 'sideboard' }),
     ],
     tokens: [
@@ -190,7 +204,7 @@ const stage = query.get('stage');
 
 createApp({
     render: () => (sandbox
-        ? h(PixiSandboxTable, { brandName: 'DeepDeck', deck: sandboxDeck })
+        ? h(PixiSandboxTable, { brandName: 'DeepDeck', deck: sandboxDeck, ...(query.get('labels') === 'en' ? { labels: pixiLabelsEn } : {}) })
         : stage
         ? h(PixiBroadcastStage, { ...tableProps(), bufferFrames: 0, settings: stage })
         : h(PixiGame, { ...tableProps(), format: query.get('format') })),

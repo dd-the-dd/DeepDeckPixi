@@ -46,6 +46,8 @@ export * from './helpers/PixiSandboxGame.mjs';
 export * from './helpers/PixiSandboxAbilities.mjs';
 export * from './helpers/PixiSandboxMana.mjs';
 export * from './helpers/PixiSandboxFree.mjs';
+export * from './helpers/PixiSandboxFilter.mjs';
+export { PIXI_SANDBOX_VERBS, pixiSandboxVerbLabels, pixiSandboxVerbLabelsFr } from './helpers/PixiSandboxVerbs.mjs';
 export * from './helpers/PixiBoardZones.mjs';
 export { PIXI_MOVE_ZONES, zoneMoveEvents } from './helpers/broadcast/zoneMoves.mjs';
 export * from './helpers/PixiZoneLists.mjs';

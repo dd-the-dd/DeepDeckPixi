@@ -104,7 +104,7 @@ describe('PixiSandboxTable', () => {
         expect(hidden()).toBe(true);
         expect(count().element.value).toBe('1');
         expect(viewer().findAll('.pixi-zone-ops > button').map(button => button.text()))
-            .toEqual(['Draw 1', 'Mill 1', 'Exile the top 1', 'Look at the top 1', 'Put the top 1 on the bottom', 'Shuffle', 'Search']);
+            .toEqual(['Draw 1', 'Mill 1', 'Exile the top 1', 'Look at the top 1', 'Put the top 1 on the bottom', 'Shuffle', 'Search', 'Random…']);
 
         // N applies to each operation, and never passes the size of the library.
         const size = state().zones.library.length;
@@ -131,7 +131,7 @@ describe('PixiSandboxTable', () => {
         const order = [...state().zones.library];
         await press('Search');
         expect(shown()).toEqual(named(order));
-        await viewer().get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        await viewer().get('.pixi-zone-filters [data-box="type::land"]').trigger('click');
         expect(shown()).toEqual(named(order).filter(name => ['Forest', 'Mountain'].includes(name)));
         await viewer().get('.pixi-zone-close').trigger('click');
         expect(state().zones.library).toEqual(order);
@@ -379,7 +379,7 @@ describe('PixiSandboxTable', () => {
         expect(operations()[0].text()).toBe('Draw 1');
         await wrapper.findAll('.pixi-zone-ops-count button')[1].trigger('click');
         expect(operations().map(button => button.text()))
-            .toEqual(['Draw 2', 'Mill 2', 'Exile the top 2', 'Look at the top 2', 'Put the top 2 on the bottom', 'Shuffle', 'Search']);
+            .toEqual(['Draw 2', 'Mill 2', 'Exile the top 2', 'Look at the top 2', 'Put the top 2 on the bottom', 'Shuffle', 'Search', 'Random…']);
         await operations()[0].trigger('click');
         expect(wrapper.vm.state.zones.hand).toHaveLength(hand + 3);
         expect(wrapper.find('.pixi-zone-inspector').exists(), 'the panel stays for the next one').toBe(true);
@@ -387,7 +387,7 @@ describe('PixiSandboxTable', () => {
         // Search shows every card; looking at the top then shows those alone, numbered, whatever was checked.
         expect(wrapper.findAll('.pixi-zone-top')).toHaveLength(0);
         await operations()[6].trigger('click');
-        await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        await wrapper.get('.pixi-zone-filters [data-box="type::land"]').trigger('click');
         const shown = () => wrapper.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
         expect(new Set(shown())).toEqual(new Set(['Mountain', 'Spirebluff Canal']));
         await operations()[3].trigger('click');

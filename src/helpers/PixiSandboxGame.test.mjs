@@ -379,11 +379,12 @@ describe('sandbox game', () => {
             ['zone:library:libraryBottom', 'Put the top {count} on the bottom', true],
             ['zone:library:shuffle', 'Shuffle', false],
             ['zone:library:search', 'Search', false],
+            ['zone:library:random', 'Random…', false],
         ]);
         expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:search' }), 'the table opens it').toBeNull();
         expect(pixiSandboxGameZoneMenu(state, 'graveyard'), 'an empty pile has no menu').toEqual([]);
         expect(pixiSandboxGameZoneMenu(state, 'sideboard').map(item => item.label)).toEqual([
-            'All to Hand', 'All to Graveyard', 'All to Exile', 'All to Library bottom', 'Shuffle all into the library',
+            'All to Hand', 'All to Graveyard', 'All to Exile', 'All to Library bottom', 'Shuffle all into the library', 'Random…',
         ]);
         expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }))
             .toEqual({ type: 'zoneMove', from: 'library', to: 'graveyard', count: 2 });
@@ -1117,7 +1118,7 @@ describe('sandbox game: cards picked in order, scry and surveil, yes or no', () 
             { op: 'manual' },
             { op: 'sort', count: 2, to: 'graveyard' },
             { op: 'rest', to: 'libraryBottom' },
-            { op: 'shuffle', may: true, skip: 12 },
+            { op: 'shuffle', may: true, skip: 0 },
         ]);
         expect(pixiSandboxAbilityLabel(ability, resolvePixiSandboxGameLabels())).toBe('2 to Library top, Surveil 2, The rest, You may: Shuffle, …');
         const filters = [type('Artifact'), type('Creature')];
@@ -1308,15 +1309,13 @@ describe('sandbox game: other zones, amounts, mana, exiled cards to play, trigge
         expect(counters()).toEqual({ loyalty: 1 });
     });
 
-    test('a spell the projection says nothing about shows its text and helpers that can be used again', () => {
+    test('a spell the projection says nothing about shows its text and no button for what it does not say', () => {
         let [state, [id]] = setUp(['Old Spell', 'hand']);
         state = play(state, { type: 'play', id });
         expect(offered(state)).toEqual(['Old Spell: By hand']);
         state = click(state, `offer:${id}:0`);
         expect(pickOf(state)).toEqual(expect.objectContaining({ detail: 'Counter target spell.', stop: 'Done' }));
-        const size = state.zones.hand.length;
-        state = click(click(state, 'hint:0'), 'hint:0');
-        expect(state.zones.hand).toHaveLength(size + 2);
+        expect(pickOf(state).hints).toEqual([]);
         state = click(state, 'pick-stop');
         expect(zoneOf(state, id)).toBe('graveyard');
     });

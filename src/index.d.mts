@@ -197,6 +197,9 @@ export interface PixiLabels {
     toPlay: string;
     /** Stack object kinds as the engine names them (spell, triggeredAbility, activatedAbility). */
     stackKinds: Record<'activatedAbility' | 'spell' | 'triggeredAbility', string>;
+    /** The card filter's boxes and words, and the random pick of a sandbox. */
+    filter: Record<string, string>;
+    random: Record<string, string>;
     /** The spectated table of three or four players. */
     table: Record<'canvas' | 'eliminated' | 'threat' | 'turnOrder', string>;
 }
@@ -567,9 +570,51 @@ export interface PixiSandboxBar {
         pickable: string[];
         text: string;
         detail: string;
-        hints: PixiSandboxItem[];
+        /** The answers; a `quiet` one comes after the main one. */
+        hints: Array<PixiSandboxItem & { quiet?: boolean }>;
     } | null;
+    /**
+     * The random pick, while its panel is open: the `zones` it can take from and the one shown, how
+     * many cards are `wanted`, the `types`, `numbers` and `creatureTypes` its filter offers, and
+     * `cards`, null for the library, which never says how many fit. Once `picked`, where they may
+     * go. The panel emits `sandbox-random` with a `verb`: `open` (`zone`), `pick` (`count`,
+     * `filter`, `words`, `discard`), `move` (`ids`, `to`) or `leave`.
+     */
+    random?: {
+        zone: string;
+        zones: Array<{ id: string; label: string; count: number }>;
+        wanted: number;
+        words: string;
+        cards: Array<Record<string, unknown>> | null;
+        types: unknown[];
+        colors: boolean;
+        numbers: string[];
+        creatureTypes: string[];
+        picked: Array<{ id: string; name: string; imageUrl: string }> | null;
+        destinations: PixiSandboxItem[];
+    } | null;
+    /** The creature types of the deck, suggested by a zone's filter. */
+    creatureTypes?: string[];
 }
+
+/** One box of a card filter: a card fits with every `and`, no `not`, and one `or` at least when there are some. */
+export interface PixiFilterEntry {
+    kind: 'type' | 'subtype' | 'color' | 'manaValue' | 'power' | 'toughness';
+    value: string | number;
+    /** For a number. */
+    op?: '=' | '<=' | '>=';
+    state: 'or' | 'and' | 'not';
+}
+type PixiFilterBox = Omit<PixiFilterEntry, 'state'> & { state?: PixiFilterEntry['state'] };
+export function pixiCardFits(filter: PixiFilterEntry[], card: Record<string, unknown> | string): boolean;
+/** One click on a box: or, and, not, then gone. */
+export function pixiCycleFilter(filter: PixiFilterEntry[], entry: PixiFilterBox): PixiFilterEntry[];
+/** Adds a box as `or`; one already there keeps its state. */
+export function pixiAddFilter(filter: PixiFilterEntry[], entry: PixiFilterBox): PixiFilterEntry[];
+export function pixiCardFilterEntries(filter: unknown): PixiFilterEntry[];
+export function pixiFilterState(filter: PixiFilterEntry[], entry: PixiFilterBox): PixiFilterEntry['state'] | null;
+/** The filter as a sentence: "(Instant or Sorcery) and not Red". */
+export function pixiFilterWords(filter: PixiFilterEntry[], words?: Record<string, unknown>): string;
 
 export const PIXI_SANDBOX_MAX_ACTIONS: number;
 export const PIXI_SANDBOX_MAX_MENU_ITEMS: number;
@@ -703,9 +748,19 @@ export interface PixiSandboxDeckCard {
     storm?: boolean;
     /** Its rules text, shown while the player finishes a manual step by hand; its "Dredge N" is read there. */
     oracleText?: string;
+    /** How it enters: always tapped, or on a condition the table asks about (see `PixiSandboxEntersTapped`). */
+    entersTapped?: PixiSandboxEntersTapped;
+    /** The other faces that can be played (a split or a modal card); the card itself is its front face. */
+    faces?: Array<Omit<PixiSandboxDeckCard, 'quantity' | 'zone' | 'faces' | 'effects' | 'storm'>>;
     /** Version 1: one operation per entry, read as one-step abilities. */
     effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
 }
+
+/**
+ * `true`: always tapped. An object: the table asks, tapped or untapped. `life` is the price of
+ * untapped; `unless`, the permanents that keep it untapped, only puts the likely answer first.
+ */
+export type PixiSandboxEntersTapped = true | { life?: number; unless?: { filter: PixiSandboxCardFilter; count?: number } };
 
 /** A permanent's change to the cost of the spells that fit every condition given; changes add up. */
 export interface PixiSandboxCostChange {
@@ -756,6 +811,9 @@ export type PixiSandboxCardFilter = {
     notTypes?: string[];
     notSubtypes?: string[];
     any?: PixiSandboxCardFilter[];
+    manaValue?: { min?: number; max?: number };
+    power?: { min?: number; max?: number };
+    toughness?: { min?: number; max?: number };
 } | string | null;
 
 /** A one-click suggestion of a manual step, on the ability's own card or the player. */
@@ -802,6 +860,10 @@ export interface PixiSandboxHint {
  * - `later`: its `steps` are offered at the next upkeep.
  * - `token`: `count` tokens named `token`, with their stats when the card gives them.
  * - `entryDiscard` (an `entering` ability): discard a card that fits `filter`, or the permanent goes to the graveyard.
+ * - `random`: `count` cards of `from` that fit `filter`, picked by chance, go `to` a zone.
+ * - `castFree`: offers to cast the cards the ability just took, without paying (X is 0), at most `max`; they are exiled after.
+ * - `hit`: damage (`by: 'damage'`) or life lost (`'life'`) by a player the sandbox does not have: one log line.
+ * - `either`: one of its `options`; `ask: 'mode'` takes `min` to `max` of them, `'condition'` asks whether it is met (the first) or not (the second).
  * - `manual`: the clause's `text`, and `hints` done in one click.
  *
  * With `may`, a step that picks no card asks yes or no first; `skip` is how many of the next steps
@@ -810,7 +872,7 @@ export interface PixiSandboxHint {
 export interface PixiSandboxStep {
     op: 'tap' | 'sacrifice' | 'loseLife' | 'discard' | 'draw' | 'mill' | 'exileTop' | 'look' | 'reveal' | 'choose' | 'rest'
         | 'pick' | 'sort' | 'shuffle' | 'token' | 'search' | 'entryDiscard' | 'moveAll' | 'revealUntil' | 'gainLife'
-        | 'addMana' | 'counter' | 'untap' | 'move' | 'loyalty' | 'later' | 'manual';
+        | 'addMana' | 'counter' | 'untap' | 'move' | 'loyalty' | 'later' | 'random' | 'castFree' | 'hit' | 'either' | 'manual';
     count?: number;
     who?: 'self' | 'target' | 'each' | 'opponent';
     /** The token's name, for `token`; its stats when the card defines it. */
@@ -833,6 +895,14 @@ export interface PixiSandboxStep {
     /** `pick`: what happens to permanents that stay on the battlefield. */
     act?: 'tap' | 'untap' | 'counter';
     other?: boolean;
+    /** `pick` (and `sacrifice`, the card itself): the card's own word, on the buttons and in the log; without it, the destination. */
+    verb?: 'destroy' | 'exile' | 'sacrifice' | 'return';
+    /**
+     * `pick` on the battlefield, aimed at any player's permanent: "An opponent's permanent" is the
+     * first answer, one of the player's the second, and nothing is asked without a legal one. Send
+     * `may: true` with it: an older table then lets the player choose none.
+     */
+    anyone?: boolean;
     /** `pick`: part of a cost; a card exiled to pay does not stay under the permanent. */
     cost?: boolean;
     /** `counter`: its kind, `+1/+1` by default. */
@@ -842,7 +912,12 @@ export interface PixiSandboxStep {
     per?: 'manaValue' | 'power' | 'toughness';
     play?: 'turn' | 'nextTurn';
     mana?: string;
-    options?: string[];
+    /** `addMana`: the choices; `either`: the steps of each option. */
+    options?: string[] | Array<{ text?: string; steps: PixiSandboxStep[] }>;
+    ask?: 'mode' | 'condition';
+    min?: number;
+    max?: number;
+    by?: 'damage' | 'life';
     /** `later`: when, and what. */
     when?: 'upkeep';
     steps?: PixiSandboxStep[];
@@ -876,6 +951,10 @@ export const PIXI_SANDBOX_PICK_ACTS: readonly string[];
 export const PIXI_SANDBOX_ALL_ZONES: readonly string[];
 export const PIXI_SANDBOX_SORT_DESTINATIONS: readonly string[];
 export const PIXI_SANDBOX_HINT_OPS: readonly PixiSandboxHint['op'][];
+export const PIXI_SANDBOX_VERBS: readonly NonNullable<PixiSandboxStep['verb']>[];
+/** The words of `verb` and `anyone`, in English (the table's default) and in French, for `sandboxLabels`. */
+export const pixiSandboxVerbLabels: Readonly<Record<string, string>>;
+export const pixiSandboxVerbLabelsFr: Readonly<Record<string, string>>;
 export function pixiSandboxTokenName(step: Pick<PixiSandboxStep, 'token' | 'power' | 'toughness'>): string;
 export const PIXI_SANDBOX_MAX_STEP_COUNT: number;
 export function pixiSandboxAbilities(card: Record<string, unknown> | null | undefined): PixiSandboxAbility[];
@@ -884,7 +963,8 @@ export function pixiSandboxAbilityLabel(ability: PixiSandboxAbility, labels: Rec
 /** Whether these cards can each take a filter of their own ("a card of each type"). */
 export function pixiSandboxFillsFilters(filters: Array<Exclude<PixiSandboxCardFilter, string>>, typeLines: string[]): boolean;
 export function pixiSandboxCardFilter(filter: PixiSandboxCardFilter | undefined): Exclude<PixiSandboxCardFilter, string>;
-export function pixiSandboxSearchMatches(filter: Exclude<PixiSandboxCardFilter, string>, typeLine: string | null | undefined): boolean;
+/** `card`: the card, for a filter with a number, or its type line. */
+export function pixiSandboxSearchMatches(filter: Exclude<PixiSandboxCardFilter, string>, card: Record<string, unknown> | string | null | undefined): boolean;
 
 /** Cards moving between zones off the battlefield (draw, mill, discard…), read from two scenes. */
 export interface PixiZoneMove {
