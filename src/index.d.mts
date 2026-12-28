@@ -519,7 +519,8 @@ export interface PixiSandboxBar {
      * `stop` (Stop, Done, Choose none; empty: no such button) emits `sandbox-action`
      * `{ id: 'pick-stop' }`. A manual step has no zone: its `text`, the card's rules text
      * (`detail`) and `hints`, each a `sandbox-action` in one click; a "you may" step has no
-     * zone either: its one hint says yes, `stop` says no.
+     * zone either: its one hint says yes, `stop` says no; nor has a draw that dredge may
+     * replace: one hint per dredge card of the graveyard, `stop` draws.
      */
     pick: {
         zone: 'library' | 'hand' | 'revealed' | 'graveyard' | 'exile' | 'sideboard' | 'battlefield' | null;
@@ -633,7 +634,7 @@ export interface PixiSandboxDeckCard {
     linkedMana?: number;
     /** It has storm: the seat then counts the spells cast this turn. */
     storm?: boolean;
-    /** Its rules text, shown while the player finishes a manual step by hand. */
+    /** Its rules text, shown while the player finishes a manual step by hand; its "Dredge N" is read there. */
     oracleText?: string;
     /** Version 1: one operation per entry, read as one-step abilities. */
     effects?: Array<PixiSandboxStep & { when: PixiSandboxAbility['when'] }>;
@@ -856,6 +857,8 @@ export function pixiSandboxGameCardDrops(state: PixiSandboxGameState, card: Reco
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;
 export function pixiSandboxRow(card: { typeLine?: string; name?: string; token?: boolean }): 'land' | 'creature' | 'other';
 export function pixiSandboxIsSpell(typeLine: string): boolean;
+/** The N of a card's own "Dredge N" in its rules text; 0 without it. */
+export function pixiSandboxDredge(oracleText: string | null | undefined): number;
 export function pixiSandboxAttaches(typeLine: string): boolean;
 /** What a deck card taps for: its `mana` options, else its basic land types' colours. */
 export function pixiSandboxManaOptions(card: Record<string, unknown> | null | undefined): string[];

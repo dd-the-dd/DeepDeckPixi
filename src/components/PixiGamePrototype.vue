@@ -4097,7 +4097,7 @@ async function openKnownZone(player, zone) {
 // A search opens the library, a choice among revealed cards or a pile opens them, picking
 // mode; the viewer closes once the pick is made. A next step in the same zone is a new pick.
 const PICK_VIEWER_ZONES = ['library', 'revealed', 'graveyard', 'exile', 'sideboard'];
-watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?.step ?? ''], ([zone], [previous]) => {
+watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?.step ?? ''], ([zone, step], [previous]) => {
     const me = allPlayers.value.find(player => player.local);
     if (!me) return;
     if (PICK_VIEWER_ZONES.includes(zone)) {
@@ -4105,7 +4105,8 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
         resetZoneFilters();
         pickDestination.value = 'hand';
         nextTick(() => zoneInspectorElement.value?.focus());
-    } else if (PICK_VIEWER_ZONES.includes(previous)) {
+    } else if (PICK_VIEWER_ZONES.includes(previous) || (step && !zone)) {
+        // A question without a zone sits in the dock, which an open viewer would cover.
         closeKnownZone();
     }
 });

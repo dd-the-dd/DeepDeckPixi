@@ -389,4 +389,42 @@ describe('PixiSandboxTable', () => {
         expect(wrapper.vm.state.pending).toBeNull();
         wrapper.unmount();
     });
+
+    test('a draw that dredge can replace is asked in the dock; an open viewer closes for it', async () => {
+        const cards = [
+            { name: 'Swamp', quantity: 40, typeLine: 'Basic Land — Swamp' },
+            { name: 'Troll', quantity: 1, typeLine: 'Creature — Troll', oracleText: 'Dredge 6' },
+        ];
+        const wrapper = mount(PixiSandboxTable, { props: { deck: { name: 'Dredge', cards }, seed: 5 } });
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        const state = () => wrapper.vm.state;
+        await wrapper.get('.pixi-actions .pixi-control-primary').trigger('click');
+        const troll = Object.keys(state().cards).find(id => state().cards[id].name === 'Troll');
+        wrapper.vm.choose({ kind: 'card-action', actionId: 'move:graveyard', cardId: troll });
+        await wrapper.vm.$nextTick();
+        const prompt = () => wrapper.findAll('.pixi-sandbox-prompt button');
+        const size = state().zones.hand.length;
+
+        await wrapper.get('.pixi-actions .pixi-control-primary').trigger('click');
+        expect(state().turn).toBe(2);
+        expect(prompt().map(button => button.text())).toEqual(['Dredge 6: Troll', 'Draw a card']);
+        expect(wrapper.get('.pixi-actions .pixi-control-primary').attributes('disabled')).toBeDefined();
+        await prompt()[0].trigger('click');
+        expect(state().zones.hand).toHaveLength(size + 1);
+        expect(state().zones.hand).toContain(troll);
+        expect(state().zones.graveyard).toHaveLength(6);
+        expect(prompt()).toHaveLength(0);
+
+        wrapper.vm.choose({ kind: 'card-action', actionId: 'move:graveyard', cardId: troll });
+        await wrapper.vm.$nextTick();
+        await wrapper.get('.pixi-zone-list[data-zone="graveyard"] h3, .pixi-zone-list[data-zone="graveyard"] button').trigger('click');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(true);
+        game.vm.$emit('sandbox-zone-action', { actionId: 'zone:library:hand', count: 2 });
+        await wrapper.vm.$nextTick();
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
+        expect(prompt()).toHaveLength(2);
+        wrapper.unmount();
+    });
 });

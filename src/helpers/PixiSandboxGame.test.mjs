@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
     PIXI_SANDBOX_OPENING_HAND,
     createPixiSandboxGame,
+    pixiSandboxDredge,
     pixiSandboxGameAction,
     pixiSandboxGameCardMenu,
     pixiSandboxGameReduce,
@@ -1298,5 +1299,120 @@ describe('sandbox game: other zones, amounts, mana, exiled cards to play, trigge
         ] }] });
         expect(ability.steps).toEqual([{ op: 'manual' }, { op: 'draw', count: 1 }]);
         expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'loyalty', amount: 1 }] }] }), 'only a cost').toEqual([]);
+    });
+});
+
+describe('sandbox game: dredge replaces a draw', () => {
+    const dredgeDeck = {
+        name: 'Dredge',
+        cards: [
+            { name: 'Swamp', quantity: 30, typeLine: 'Basic Land — Swamp' },
+            { name: 'Big Troll', quantity: 2, typeLine: 'Creature — Troll', oracleText: 'Trample\nDredge 6 (If you would draw a card, you may mill six cards instead.)' },
+            { name: 'Small Imp', quantity: 2, typeLine: 'Creature — Imp', oracleText: 'Flying\nDredge 5' },
+            { name: 'Looting', quantity: 2, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'draw', count: 2 }, { op: 'discard', count: 2 }] }] },
+            { name: 'Odd Job', quantity: 2, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'manual', hints: [{ op: 'draw', count: 1 }] }, { op: 'gainLife', count: 1 }] }] },
+        ],
+    };
+    /** Turn 1, with the named cards in the graveyard and `library` Swamps left to draw. */
+    function setUp(graveyard = [], library = 20, hand = []) {
+        const state = play(createPixiSandboxGame(dredgeDeck, 4), { type: 'keep' });
+        const all = Object.keys(state.cards);
+        const take = names => names.map((name, index) => all.filter(id => state.cards[id].name === name)[names.slice(0, index).filter(other => other === name).length]);
+        const used = [...take(hand), ...take(graveyard)];
+        const swamps = all.filter(id => state.cards[id].name === 'Swamp' && !used.includes(id)).slice(0, library);
+        return { ...state, zones: { ...state.zones, library: swamps, hand: take(hand), graveyard: take(graveyard) } };
+    }
+    const pickOf = state => pixiSandboxBar(pixiSandboxGameScene(state)).pick;
+    const click = (state, actionId) => play(state, pixiSandboxGameAction(state, { kind: 'action', actionId }));
+    const sizes = state => [state.zones.library.length, state.zones.hand.length, state.zones.graveyard.length];
+    const choices = state => pickOf(state)?.hints.map(hint => hint.label);
+
+    test('N is read from the card\'s own keyword, never from a mention of dredge', () => {
+        expect(pixiSandboxDredge('Dredge 3')).toBe(3);
+        expect(pixiSandboxDredge('Flying\r\nDredge 5 (reminder)')).toBe(5);
+        expect(pixiSandboxDredge('Flying, dredge 2')).toBe(2);
+        expect(pixiSandboxDredge('Cards in your graveyard have dredge 2.')).toBe(0);
+        expect(pixiSandboxDredge('Creature cards you own gain “Dredge 2”.')).toBe(0);
+        expect(pixiSandboxDredge(undefined)).toBe(0);
+    });
+
+    test('no dredge card in the graveyard: the turn draws as before, no question', () => {
+        const state = play(setUp(['Swamp'], 20, ['Big Troll']), { type: 'nextTurn' });
+        expect([state.turn, sizes(state), state.pending, pickOf(state)]).toEqual([2, [19, 2, 1], null, null]);
+        expect(state.log.at(-1)).toBe('Turn 2: untapped and drew a card.');
+    });
+
+    test('dredge chosen: N milled, the card in hand, no draw', () => {
+        let state = play(setUp(['Big Troll']), { type: 'nextTurn' });
+        const [troll] = state.zones.graveyard;
+        const top = state.zones.library.slice(0, 6);
+        expect([state.turn, sizes(state)], 'nothing drawn yet').toEqual([2, [20, 0, 1]]);
+        expect([pickOf(state).title, pickOf(state).stop, choices(state)]).toEqual(['Draw a card, or dredge instead?', 'Draw a card', ['Dredge 6: Big Troll']]);
+        state = click(state, `dredge:${troll}`);
+        expect([state.zones.hand, state.zones.graveyard, state.zones.library.length, state.pending]).toEqual([[troll], top, 14, null]);
+        expect(state.log.slice(-3)).toEqual([
+            'Turn 2: untapped.',
+            '6 from Library to Graveyard: Swamp, Swamp, Swamp, Swamp, Swamp, Swamp.',
+            'Dredged Big Troll instead of drawing.',
+        ]);
+    });
+
+    test('draw chosen: one card drawn, the graveyard untouched', () => {
+        const waiting = play(setUp(['Big Troll']), { type: 'nextTurn' });
+        const state = click(waiting, 'pick-stop');
+        expect([sizes(state), state.pending, state.log.at(-1)]).toEqual([[19, 1, 1], null, 'Drew a card.']);
+        expect(sizes(click(waiting, 'draw')), 'the Draw command answers too').toEqual([19, 1, 1]);
+    });
+
+    test('a library smaller than N: not offered; exactly N: offered', () => {
+        expect(sizes(play(setUp(['Big Troll'], 5), { type: 'nextTurn' }))).toEqual([4, 1, 1]);
+        expect(choices(play(setUp(['Big Troll', 'Small Imp'], 5), { type: 'nextTurn' }))).toEqual(['Dredge 5: Small Imp']);
+        const state = play(setUp(['Big Troll'], 6), { type: 'nextTurn' });
+        expect(sizes(click(state, `dredge:${state.zones.graveyard[0]}`))).toEqual([0, 1, 6]);
+    });
+
+    test('two different dredge cards are two choices, two copies are one', () => {
+        const state = play(setUp(['Small Imp', 'Big Troll', 'Big Troll']), { type: 'extraTurn' });
+        expect(choices(state)).toEqual(['Dredge 6: Big Troll', 'Dredge 5: Small Imp']);
+        expect(state.log.at(-1)).toBe('Extra turn (turn 2): untapped.');
+    });
+
+    test('the turn does not pass over a waiting draw, and only an offered card dredges', () => {
+        const state = play(setUp(['Big Troll'], 20, ['Small Imp']), { type: 'nextTurn' });
+        expect(play(state, { type: 'nextTurn' })).toBe(state);
+        const disabled = pixiSandboxGameActions(state).filter(action => action.disabled).map(action => action.id);
+        expect(disabled).toEqual(['next-turn', 'extra-turn']);
+        expect(pixiSandboxGameAction(state, { kind: 'action', actionId: `dredge:${state.zones.hand[0]}` })).toBeNull();
+        expect(play(state, { type: 'dredge', id: state.zones.hand[0] })).toBe(state);
+        expect(play(state, { type: 'restart', seed: 1 }).pending).toBeNull();
+    });
+
+    test('Draw and Draw N ask too, one card at a time, until nothing can be dredged', () => {
+        expect(choices(play(setUp(['Small Imp']), { type: 'draw' }))).toEqual(['Dredge 5: Small Imp']);
+        let state = play(setUp(['Small Imp']), { type: 'zoneMove', from: 'library', to: 'hand', count: 3 });
+        const [imp] = state.zones.graveyard;
+        expect(pickOf(state).title).toBe('3 cards to draw, one at a time: draw, or dredge instead?');
+        state = click(state, 'pick-stop');
+        expect([state.pending.count, sizes(state)]).toEqual([2, [19, 1, 1]]);
+        state = click(state, `dredge:${imp}`);
+        expect([sizes(state), state.pending], 'the last one is drawn').toEqual([[13, 3, 5], null]);
+    });
+
+    test('a draw of an ability asks, then the ability goes on; a manual step waits again after its draw', () => {
+        let state = setUp(['Big Troll'], 20, ['Looting', 'Swamp']);
+        const [troll] = state.zones.graveyard;
+        const looting = state.zones.hand[0];
+        state = click(play(state, { type: 'ability', id: looting, ability: 0 }), `dredge:${troll}`);
+        expect([state.pending.op, state.pending.count, state.zones.hand.length]).toEqual(['discard', 2, 3]);
+        state = play(state, { type: 'pick', id: troll }, { type: 'pick', id: state.zones.hand[0] });
+        expect([state.pending, state.zones.stack, state.zones.graveyard.includes(looting)]).toEqual([null, [], true]);
+
+        state = setUp(['Big Troll'], 20, ['Odd Job']);
+        const job = state.zones.hand[0];
+        state = click(play(state, { type: 'ability', id: job, ability: 0 }), 'hint:0');
+        expect(state.pending.op).toBe('dredge');
+        state = click(state, 'pick-stop');
+        expect([state.pending.op, state.pending.done, state.zones.hand.length]).toEqual(['manual', [0], 1]);
+        expect(click(state, 'pick-stop').zones.graveyard).toContain(job);
     });
 });
