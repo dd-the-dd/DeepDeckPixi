@@ -928,17 +928,39 @@
           >
             {{ action.label }}
           </button>
+          <div v-if="attackChoiceOpen" class="pixi-attack-choice" role="group" :aria-label="labels.attackAllTarget">
+            <span>{{ labels.attackAllTarget }}</span>
+            <button
+              v-for="defender in attackChoices"
+              :key="defender.id"
+              type="button"
+              class="pixi-control-slot pixi-attack-defender"
+              :disabled="scene?.controls?.canAttackAll === false"
+              @click="attackDefender(defender.id)"
+            >
+              {{ defender.name }}
+            </button>
+            <button
+              type="button"
+              class="pixi-control-slot pixi-attack-choice-cancel"
+              :aria-label="labels.attackAllCancel"
+              :title="labels.attackAllCancel"
+              @click="attackChoiceRequested = false"
+            >
+              ×
+            </button>
+          </div>
           <button
-            v-if="attackAllShown"
+            v-else-if="attackAllShown"
             type="button"
             class="pixi-control-slot pixi-attack-all"
-            title="Declare every creature that can attack a player; review, then confirm"
+            :title="labels.attackAllTitle"
             :class="{ armed: attackAllArmed }"
             :aria-pressed="attackAllArmed ? 'true' : 'false'"
             :disabled="scene?.controls?.canAttackAll === false"
             @click="toggleAttackAll"
           >
-            {{ attackAll.allSelected ? labels.clearAttackers : labels.attackAll }}
+            {{ attackAll.allSelected && !attackDefenderList.length ? labels.clearAttackers : labels.attackAll }}
           </button>
           <button
             v-if="scene?.controls?.showPassStack"
@@ -1519,7 +1541,7 @@ import { pixiDeckPanel, pixiMatchContextReady } from '../helpers/broadcast/planP
 import { broadcastWinBar, estimateMomentum, explainMomentum } from '../helpers/broadcast/momentum.mjs';
 import { pixiCardChoiceText, pixiSceneChoices } from '../helpers/PixiGameChoices.mjs';
 import { pixiAppendStory, pixiCoachLine, pixiStoryEntriesFromEvents, pixiStoryLevel } from '../helpers/PixiStoryRail.mjs';
-import { attackAllPlan, sceneAttackOptions } from '../helpers/attackAll.mjs';
+import { attackAllPlan, attackDefenders, sceneAttackOptions } from '../helpers/attackAll.mjs';
 import {
     pixiDockActions,
     pixiSandboxBar,
@@ -1696,7 +1718,28 @@ const sandboxTouch = ref(false);
 const visualSceneLatch = new VisualSceneLatch();
 // Without a host scene the table shows a fixed sample game.
 const demoScene = pixiDemoScene();
-const activeScene = computed(() => props.scene ?? demoScene);
+// "Attack with everything" with several possible defenders: the player says whom,
+// on the bar or on the table, where those defenders are outlined meanwhile.
+const attackChoiceRequested = ref(false);
+const hostScene = computed(() => props.scene ?? demoScene);
+const attackDefenderList = computed(() => {
+    const local = (hostScene.value.players ?? []).find(player => player.local);
+    return isLiveGame.value && local ? attackDefenders(sceneAttackOptions(local)) : [];
+});
+const attackChoiceOpen = computed(() => attackChoiceRequested.value && attackDefenderList.value.length > 1);
+const activeScene = computed(() => {
+    const scene = hostScene.value;
+    if (!attackChoiceOpen.value) return scene;
+    const ids = new Set(attackDefenderList.value.map(defender => defender.id));
+    return {
+        ...scene,
+        players: scene.players.map(player => ({
+            ...player,
+            battlefield: (player.battlefield ?? []).map(card => ids.has(String(card.id)) ? { ...card, targetable: true } : card),
+            targetable: player.targetable || ids.has(String(player.id)),
+        })),
+    };
+});
 const counterCards = computed(() => (props.scene?.players ?? []).flatMap(player => {
     return (player.battlefield ?? []).flatMap(card => {
         const entries = pixiCounterEntries(card.counters ?? card.state?.counters ??
@@ -1882,8 +1925,30 @@ const attackAllBeforeCombat = computed(() => {
         controls.showPassPriority && controls.canPassPriority &&
         (local.battlefield ?? []).some(card => card.kind === 'creature' && !card.tapped));
 });
+// The defenders by the name the table shows for them.
+const attackChoices = computed(() => attackDefenderList.value.map(defender => {
+    const player = allPlayers.value.find(candidate => String(candidate.id) === defender.id);
+    const card = player ? null : allPlayers.value.flatMap(candidate => candidate.battlefield ?? [])
+        .find(candidate => String(candidate.id) === defender.id);
+    return { ...defender, name: player?.name ?? card?.raw?.name ?? card?.name ?? defender.id };
+}));
+// Whom to attack is asked only when there is more than one answer.
+function declareAttackAll(plan) {
+    if (attackDefenderList.value.length > 1) attackChoiceRequested.value = true;
+    else emit('attack-all', { actionIds: attackDefenderList.value[0]?.declare ?? plan.declare });
+}
+/** Attacks `id` with every creature still free to. False when no such choice is open. */
+function attackDefender(id) {
+    const defender = attackChoiceOpen.value && attackDefenderList.value.find(candidate => candidate.id === String(id));
+    if (!defender || props.scene?.controls?.canAttackAll === false) return false;
+    attackChoiceRequested.value = false;
+    emit('attack-all', { actionIds: defender.declare });
+    return true;
+}
+// The question goes with the attackers decision it was asked in.
+watch(() => attackDefenderList.value.length > 1, open => { if (!open) attackChoiceRequested.value = false; });
 const attackAllShown = computed(() => {
-    return attackAll.value.declare.length > 0 || attackAll.value.allSelected ||
+    return attackAll.value.declare.length > 0 || attackDefenderList.value.length > 0 || attackAll.value.allSelected ||
         attackAllBeforeCombat.value || attackAllArmed.value;
 });
 watch([attackAll, displayPhase, () => localPlayer.value?.active, () => props.scene?.controls?.canAttackAll], ([plan, phase, active]) => {
@@ -1892,15 +1957,15 @@ watch([attackAll, displayPhase, () => localPlayer.value?.active, () => props.sce
         attackAllArmed.value = false;
         return;
     }
-    if (plan.declare.length && props.scene?.controls?.canAttackAll !== false) {
+    if (attackDefenderList.value.length && props.scene?.controls?.canAttackAll !== false) {
         attackAllArmed.value = false;
-        emit('attack-all', { actionIds: plan.declare });
+        declareAttackAll(plan);
     }
 });
 function toggleAttackAll() {
     const plan = attackAll.value;
     if (props.scene?.controls?.canAttackAll === false) return;
-    if (!plan.declare.length && !plan.allSelected) {
+    if (!attackDefenderList.value.length && !plan.allSelected) {
         if (attackAllArmed.value) {
             attackAllArmed.value = false;
         } else if (attackAllBeforeCombat.value) {
@@ -1909,11 +1974,8 @@ function toggleAttackAll() {
         }
         return;
     }
-    if (plan.allSelected) {
-        emit('clear-attackers', { actionIds: plan.cancel });
-    } else if (plan.declare.length) {
-        emit('attack-all', { actionIds: plan.declare });
-    }
+    if (attackDefenderList.value.length) declareAttackAll(plan);
+    else emit('clear-attackers', { actionIds: plan.cancel });
 }
 const displayPlayers = computed(() => {
     if (!mobileFocusEnabled.value) {
@@ -3027,6 +3089,10 @@ function createCardView(model, options = {}) {
         view.on('pointertap', event => {
             // The end of a drag or of a long press is not a tap.
             if (sandboxBar.value && sandboxGesture.consumed) return;
+            if (attackDefender(view.sceneCard.id)) return;
+            // One of your creatures is sent alone: the question for all of them closes.
+            // A click beside a defender leaves it open.
+            if (view.sceneCard.actionable) attackChoiceRequested.value = false;
             const eventPayload = {
                 card: view.sceneCard.raw ?? view.sceneCard,
                 player: view.scenePlayer.raw ?? view.scenePlayer,
@@ -4795,6 +4861,7 @@ function commanderDamageStyle(damage) {
 }
 
 function handlePlayerClick(player, event) {
+    if (attackDefender(player.id)) return;
     if (isLiveGame.value && player.targetable) {
         emit('player-click', player.raw ?? player);
     }
@@ -6587,6 +6654,20 @@ button {
     justify-content: flex-end;
     gap: .8cqh;
 }
+
+.pixi-attack-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    padding: .7cqh .7cqh .7cqh 1.6cqh;
+    border: 1px solid var(--line);
+    border-radius: 2.6cqh;
+    background: #11151b;
+    gap: .8cqh;
+}
+
+.pixi-attack-choice .pixi-attack-defender { border-color: #ff6b5a; }
 
 .pixi-actions-secondary button,
 .pixi-settings-menu button {

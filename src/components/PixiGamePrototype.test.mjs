@@ -389,6 +389,40 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('Attack all asks whom to attack when a planeswalker can be attacked too.', async () => {
+        const attack = (id, defender) => ({ attackerId: id, id: `attack:${id}:${defender}`, kind: 'declareAttacker',
+            targets: { defender: defender === 'p2' ? { player: { playerId: 'p2' } } : { permanent: { instanceId: defender } } } });
+        const creature = (id, options = []) => ({ id, kind: 'creature', name: id, actionState: { options } });
+        const both = id => creature(id, [attack(id, 'p2'), attack(id, 'pw')]);
+        const opponent = { id: 'p2', life: 20, name: 'Opponent', hand: [], zones: [],
+            battlefield: [{ id: 'pw', kind: 'other', name: 'Tamiyo, Seasoned Scholar' }] };
+        const me = battlefield => ({ id: 'p1', active: true, local: true, priority: true, life: 20, name: 'Me',
+            hand: [], zones: [], battlefield });
+        const scene = { ...liveScene({ autoPassActive: false }), phase: 'main', players: [me([creature('a'), creature('b')]), opponent] };
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+
+        // Armed in the main phase, it never picks the player for you.
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        const attackers = { ...scene, phase: 'attack', players: [me([both('a'), both('b')]), opponent] };
+        await wrapper.setProps({ scene: attackers });
+        expect(wrapper.emitted('attack-all')).toBeUndefined();
+        expect(wrapper.findAll('.pixi-attack-defender').map(button => button.text())).toEqual(['Opponent', 'Tamiyo, Seasoned Scholar']);
+
+        await wrapper.findAll('.pixi-attack-defender')[1].trigger('click');
+        expect(wrapper.emitted('attack-all')).toEqual([[{ actionIds: ['attack:a:pw', 'attack:b:pw'] }]]);
+        expect(wrapper.find('.pixi-attack-choice').exists()).toBe(false);
+
+        // Asked again, the player's portrait answers too; the cross closes the question.
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        await wrapper.get('.pixi-attack-choice-cancel').trigger('click');
+        expect(wrapper.find('.pixi-attack-choice').exists()).toBe(false);
+        await wrapper.get('.pixi-attack-all').trigger('click');
+        await wrapper.get('[data-player-id="p2"] .pixi-avatar').trigger('click');
+        expect(wrapper.emitted('attack-all')[1]).toEqual([{ actionIds: ['attack:a:p2', 'attack:b:p2'] }]);
+        expect(wrapper.emitted('player-click')).toBeUndefined();
+        wrapper.unmount();
+    });
+
     test('keeps Attack all hidden outside your first main phase without Engine attack options.', () => {
         const creature = { id: 'a', kind: 'creature', name: 'a', actionState: { options: [] } };
         const me = (extra = {}) => ({ id: 'p1', active: true, local: true, priority: true, life: 20, name: 'Me',
