@@ -234,7 +234,6 @@ export const defaultPixiLabels = Object.freeze({
     zoneEmpty: 'Aucune carte',
     zoneHint: 'Survole pour lire la carte · ordre : la plus récente en premier',
     zoneHintTop: 'Survole pour lire la carte · ordre : le dessus en premier',
-    zoneHintSorted: 'Triées par type puis par nom · l’ordre reste caché tant que tu ne regardes pas le dessus',
     // A card whose place is known, `{n}` counted from the top of its library.
     zoneFromTop: 'N° {n} depuis le dessus',
     zoneTypes: 'Types de cartes',

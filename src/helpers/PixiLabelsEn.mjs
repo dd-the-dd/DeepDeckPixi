@@ -228,7 +228,6 @@ export const pixiLabelsEn = Object.freeze({
     zoneCountLess: 'One less',
     zoneCountMore: 'One more',
     zoneHintTop: 'Hover to read a card · top first',
-    zoneHintSorted: 'Sorted by type, then name · the order stays hidden until you look at the top',
     zoneFromTop: 'No. {n} from the top',
     zoneTypes: 'Card types',
     zoneSearch: 'Find a name',

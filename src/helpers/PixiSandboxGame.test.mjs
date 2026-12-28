@@ -323,22 +323,19 @@ describe('sandbox game', () => {
         expect(state.zones.library[0]).toBe(second);
     });
 
-    test('the library shows by type and name, never in its order, but for the top cards the player knows', () => {
+    test('the library lies face down, in its real order, and the table knows which top cards the player saw', () => {
         let state = play(createPixiSandboxGame(deck, 5), { type: 'keep' });
         const view = current => pixiSandboxGameScene(current).players[0].zones.find(zone => zone.id === 'library');
-        const names = current => view(current).cards.map(card => card.name);
-        const byType = list => ['Mountain', 'Orcish Bowmasters', 'Lightning Bolt'].flatMap(name => list.filter(entry => entry === name));
         expect(view(state).knownTop).toBe(0);
-        expect(names(state), 'lands, creatures, then instants').toEqual(byType(names(state)));
-        expect(view(state).cards.map(card => card.id)).not.toEqual(state.zones.library);
+        expect(view(state)).toEqual(expect.objectContaining({ closed: true, order: 'top-first' }));
+        expect(view(state).cards.map(card => card.id)).toEqual(state.zones.library);
         expect(view(play(state, { type: 'draw' })).knownTop, 'drawing tells nothing about the next one').toBe(0);
 
-        // Looking at the top shows those cards first, in their order; the others stay sorted.
+        // Looking at the top.
         const [first, second, third] = state.zones.library;
         state = play(state, { type: 'look', count: 3 });
         expect(view(state).knownTop).toBe(3);
         expect(view(state).cards.slice(0, 3).map(card => card.id)).toEqual([first, second, third]);
-        expect(names(state).slice(3)).toEqual(byType(names(state).slice(3)));
 
         // What the player knows follows the cards: one drawn, one to the bottom, one back on top.
         state = play(state, { type: 'draw' });
@@ -381,7 +378,9 @@ describe('sandbox game', () => {
             ['zone:library:look', 'Look at the top {count}', true],
             ['zone:library:libraryBottom', 'Put the top {count} on the bottom', true],
             ['zone:library:shuffle', 'Shuffle', false],
+            ['zone:library:search', 'Search', false],
         ]);
+        expect(pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:search' }), 'the table opens it').toBeNull();
         expect(pixiSandboxGameZoneMenu(state, 'graveyard'), 'an empty pile has no menu').toEqual([]);
         expect(pixiSandboxGameZoneMenu(state, 'sideboard').map(item => item.label)).toEqual([
             'All to Hand', 'All to Graveyard', 'All to Exile', 'All to Library bottom', 'Shuffle all into the library',
@@ -397,7 +396,6 @@ describe('sandbox game', () => {
 
         const player = pixiSandboxGameScene(state).players[0];
         const library = player.zones.find(zone => zone.id === 'library');
-        expect(library.order).toBe('sorted');
         expect(library.menu.map(item => item.id)).toContain('zone:library:graveyard');
         expect(player.zones.find(zone => zone.id === 'graveyard').menu).toEqual([]);
         state = play(state, pixiSandboxGameAction(state, { kind: 'zone-action', actionId: 'zone:library:graveyard', count: 2 }));

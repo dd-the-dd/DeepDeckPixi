@@ -32,8 +32,10 @@ export const PixiGame: DefineComponent<{
      * the viewer's own choice in the settings' "Visual preferences" wins.
      * Emits `sandbox-zone-action` ({ actionId, count, playerId, zoneId }) for a
      * sandbox zone's `menu`. A zone's `cards` read newest first; `order: 'top-first'`
-     * reads them as given, from the top; `order: 'sorted'` reads them as given too,
-     * the first `knownTop` numbered from the top and the others in no known order.
+     * reads them as given, from the top. A `closed` zone (a sandbox library) lies face down:
+     * opened, it shows its `menu` and names no card, until an entry with `shows` turns some up:
+     * `'top'`, the cards just looked at among its `knownTop` first ones, or `'all'`, numbered
+     * from the top (the table does this one alone and emits nothing).
      */
     visualPreferences?: Partial<PixiVisualPreferenceValues> | null;
 }>;
@@ -893,7 +895,7 @@ export function pixiSandboxGameOffers(state: PixiSandboxGameState, labels?: Pixi
 export function pixiSandboxGamePlayerMenu(state: PixiSandboxGameState, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
 export function pixiSandboxGameCardMenu(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): PixiSandboxItem[];
 /** A zone's operations (`zone:<from>:<to>`); a `counted` one takes the player's number. */
-export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: string, labels?: PixiSandboxGameLabels): Array<PixiSandboxItem & { counted?: boolean }>;
+export function pixiSandboxGameZoneMenu(state: PixiSandboxGameState, zone: string, labels?: PixiSandboxGameLabels): Array<PixiSandboxItem & { counted?: boolean; shows?: 'top' | 'all' }>;
 /** Where a card may be dragged from its zone, read from its menu. */
 export function pixiSandboxGameCardDrops(state: PixiSandboxGameState, card: Record<string, unknown>, zone: string, labels?: PixiSandboxGameLabels): Array<{ id: string; label: string; target?: string }>;
 export function pixiSandboxZoneOf(state: PixiSandboxGameState, id: string): string | null;

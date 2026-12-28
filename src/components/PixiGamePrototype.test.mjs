@@ -1924,22 +1924,37 @@ describe('zone lists', () => {
         wrapper.unmount();
     });
 
-    test('a sorted pile numbers its known top, finds a card by name, and an ability\'s picks come first', async () => {
+    test('a pile face down names no card until Search, then reads from its top; an ability\'s picks come first', async () => {
         const scene = matchScene();
         scene.sandbox = { actions: [{ id: 'draw', label: 'Draw' }] };
         const names = ['Ponder', 'Island', 'Swamp', 'Dark Ritual', 'Doomsday', 'Force of Will', 'Lim-Dûl’s Vault', 'Thoughtseize'];
         scene.players[0].zones[0] = {
-            id: 'library', count: 8, order: 'sorted', knownTop: 1,
+            id: 'library', count: 8, order: 'top-first', closed: true, knownTop: 0,
+            menu: [{ id: 'zone:library:look', label: 'Look at the top {count}', counted: true, shows: 'top' }, { id: 'zone:library:search', label: 'Search', shows: 'all' }],
             cards: names.map((name, index) => ({ id: `l${index}`, name, typeLine: index === 1 || index === 2 ? 'Land' : 'Instant', knownToViewer: true })),
         };
         const wrapper = mount(PixiGamePrototype, { props: { scene } });
         await seat(wrapper, 'me').get('.pixi-zone-chip[data-zone="library"]').trigger('click');
         const shown = () => wrapper.findAll('.pixi-zone-inspector-grid > button > span').map(name => name.text());
+        const viewer = wrapper.get('.pixi-zone-inspector');
+        for (const name of names) expect(viewer.html(), 'nor in an attribute').not.toContain(name);
+        expect(viewer.find('.pixi-zone-filters').exists(), 'the types would tell something').toBe(false);
+        const button = label => viewer.findAll('.pixi-zone-ops > button').find(entry => entry.text() === label);
+        await button('Search').trigger('click');
+        expect(wrapper.emitted('sandbox-zone-action'), 'the game does not change').toBeUndefined();
         expect(shown()).toEqual(names);
-        expect(wrapper.findAll('.pixi-zone-top').map(badge => [badge.text(), badge.attributes('title')])).toEqual([['1', 'N° 1 depuis le dessus']]);
-        expect(wrapper.get('.pixi-zone-hint').text()).toContain('l’ordre reste caché');
+        expect(wrapper.findAll('.pixi-zone-top').slice(0, 2).map(badge => [badge.text(), badge.attributes('title')]))
+            .toEqual([['1', 'N° 1 depuis le dessus'], ['2', 'N° 2 depuis le dessus']]);
+        await wrapper.get('.pixi-zone-filters [data-type="land"] input').setValue(true);
+        expect(shown(), 'a filter keeps the order').toEqual(['Island', 'Swamp']);
+        expect(wrapper.findAll('.pixi-zone-top').map(badge => badge.text())).toEqual(['2', '3']);
+        await wrapper.get('.pixi-zone-filters button').trigger('click');
         await wrapper.get('.pixi-zone-filters input[type="search"]').setValue('dul');
         expect(shown()).toEqual(['Lim-Dûl’s Vault']);
+        wrapper.vm.closeKnownZone();
+        await wrapper.vm.$nextTick();
+        await seat(wrapper, 'me').get('.pixi-zone-chip[data-zone="library"]').trigger('click');
+        expect(shown(), 'face down again').toEqual([]);
         wrapper.vm.closeKnownZone();
 
         const picking = { ...scene, sandbox: { ...scene.sandbox, pick: { zone: 'library', title: 'Search', destinations: [], pickable: ['l2'] } } };

@@ -1148,9 +1148,9 @@
       <div
         ref="zoneInspectorElement"
         class="pixi-zone-inspector"
-        :class="inspectedZone.player.local
+        :class="[inspectedZone.player.local
           ? 'pixi-zone-inspector-local'
-          : 'pixi-zone-inspector-opponent'"
+          : 'pixi-zone-inspector-opponent', { 'pixi-zone-closed': zoneClosed }]"
         role="dialog"
         aria-modal="true"
         :aria-label="zoneTitle(inspectedZone)"
@@ -1220,6 +1220,7 @@
                 min="1"
                 :max="inspectedZoneSize"
                 inputmode="numeric"
+                @change="zoneOperationCount = zoneCountNow"
               >
             </label>
             <button type="button" :aria-label="labels.zoneCountMore" :disabled="zoneOperationCount >= inspectedZoneSize" @click="stepZoneCount(1)">
@@ -1236,7 +1237,7 @@
             {{ zoneOperationLabel(item) }}
           </button>
         </div>
-        <div v-if="!zoneSortCards.length && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
+        <div v-if="!zoneSortCards.length && zoneShows === 'all' && (zoneFilters.length || zoneSearchable)" class="pixi-zone-filters" role="group" :aria-label="labels.zoneTypes">
           <template v-if="zoneFilters.length">
             <button
               type="button"
@@ -1264,7 +1265,7 @@
             :aria-label="labels.zoneSearch"
           >
         </div>
-        <div v-if="!zoneSortCards.length" ref="zoneGrid" class="pixi-zone-inspector-grid">
+        <div v-if="!zoneSortCards.length && !zoneClosed" ref="zoneGrid" class="pixi-zone-inspector-grid">
           <button
             v-for="{ card, top } in zoneCardsShown"
             :key="card.id"
@@ -1293,7 +1294,7 @@
             {{ labels.zoneEmpty }}
           </p>
         </div>
-        <p class="pixi-zone-hint">
+        <p v-if="!zoneClosed" class="pixi-zone-hint">
           {{ zoneHint(inspectedZone.zone) }}
         </p>
       </div>
@@ -1859,6 +1860,23 @@ const inspectedZone = computed(() => {
     return player && zone ? { player, zone } : null;
 });
 const inspectedZoneSize = computed(() => Math.max(1, Number(inspectedZone.value?.zone.count ?? inspectedZone.value?.zone.cards?.length ?? 0)));
+// How many cards an operation takes, whatever is typed: 1 to the size of the pile.
+const zoneCountNow = computed(() => Math.max(1, Math.min(inspectedZoneSize.value, Math.floor(Number(zoneOperationCount.value) || 1))));
+// A pile that lies face down (`closed`, a sandbox library) shows no card, nor names one, until an operation
+// turns some up (`shows`): the `top` ones just looked at, by id, or `all` of them. An ability's pick shows it all.
+const zoneTurnedUp = ref(null);
+const zoneShows = computed(() => {
+    if (!inspectedZone.value?.zone.closed || zonePick(inspectedZone.value)) return 'all';
+    if (zoneTurnedUp.value !== 'all' && !zoneLookedAt.value.length) return 'none';
+    return zoneTurnedUp.value === 'all' ? 'all' : 'top';
+});
+// The cards looked at that are still on top: one taken, put away or shuffled is face down again.
+const zoneLookedAt = computed(() => {
+    const zone = inspectedZone.value?.zone;
+    return Array.isArray(zoneTurnedUp.value)
+        ? (zone?.cards ?? []).slice(0, zone.knownTop ?? 0).filter(card => zoneTurnedUp.value.includes(String(card.id))) : [];
+});
+const zoneClosed = computed(() => zoneShows.value === 'none');
 const zoneFilters = computed(() => pixiZoneFilters(inspectedZone.value?.zone.cards ?? []));
 // A checked type whose last card left the zone no longer filters it.
 const zoneTypes = computed(() => zoneCheckedTypes.value.filter(type => zoneFilters.value.some(filter => filter.type === type)));
@@ -1868,17 +1886,17 @@ const zoneSearchable = computed(() => (inspectedZone.value?.zone.cards ?? []).le
 /**
  * The cards of the open viewer, filtered. A pile lists its oldest card first and
  * reads newest first; a zone with an `order` reads as it is given: `top-first`
- * from its top, `sorted` (a sandbox library) with its `knownTop` first cards
- * numbered from the top. The cards an ability asks for come first in the latter.
+ * from its top. The cards of a library are numbered from the top, and those an
+ * ability asks for come first.
  */
 const zoneCardsShown = computed(() => {
     const zone = inspectedZone.value?.zone;
-    if (!zone) return [];
-    const sorted = zone.order === 'sorted';
+    if (!zone || zoneClosed.value) return [];
+    if (zoneShows.value === 'top') return zoneLookedAt.value.map(card => ({ card, top: zone.cards.indexOf(card) + 1 }));
     const cards = (zone.order ? zone.cards : [...zone.cards].reverse())
-        .map((card, index) => ({ card, top: sorted && index < (zone.knownTop ?? 0) ? index + 1 : 0 }))
+        .map((card, index) => ({ card, top: zone.closed ? index + 1 : 0 }))
         .filter(({ card }) => pixiZoneCardShown(card, { search: zoneSearchable.value ? zoneSearch.value : '', types: zoneTypes.value }));
-    if (!sorted || !zonePick(inspectedZone.value)) return cards;
+    if (!zone.closed || !zonePick(inspectedZone.value)) return cards;
     const wanted = new Set(sandboxBar.value.pick.pickable);
     return [...cards.filter(({ card }) => wanted.has(String(card.id))), ...cards.filter(({ card }) => !wanted.has(String(card.id)))];
 });
@@ -1887,12 +1905,6 @@ const zoneSortCards = computed(() => {
     const pick = sandboxBar.value?.pick;
     if (!pick?.each || !zonePick(inspectedZone.value)) return [];
     return inspectedZone.value.zone.cards.filter(card => pick.pickable.includes(String(card.id)));
-});
-// The top of the library was just looked at: those cards show, whatever the filters.
-watch(() => [inspectedZoneKey.value, inspectedZone.value?.zone.knownTop ?? 0], ([key, known], [previousKey, previous]) => {
-    if (key !== previousKey || known <= previous) return;
-    resetZoneFilters();
-    if (zoneGrid.value) zoneGrid.value.scrollTop = 0;
 });
 const displayStackItems = computed(() => groupStackItems((activeScene.value.stack ?? [])
     .map(item => (item?.name ? { ...item, name: pixiStackItemName(item.name) } : item))));
@@ -3972,7 +3984,8 @@ function zoneChips(player) {
             count,
             id,
             label: shortLabels[id],
-            openable: id === 'library' ? known : true,
+            // A pile that lies face down opens on what can be done with it.
+            openable: zone?.closed ? Boolean(zone.menu?.length) : id === 'library' ? known : true,
             zone: zone ?? { cards: [], count: 0, id },
         }];
     });
@@ -4015,19 +4028,24 @@ function setVisualPreference({ key, value }) {
 }
 
 function zoneOperationLabel(item) {
-    return String(item.label ?? '').replace('{count}', String(zoneOperationCount.value || 1));
+    return String(item.label ?? '').replace('{count}', String(zoneCountNow.value));
 }
 
 function stepZoneCount(delta) {
-    const count = Math.floor(Number(zoneOperationCount.value) || 1) + delta;
-    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, count));
+    zoneOperationCount.value = Math.max(1, Math.min(inspectedZoneSize.value, zoneCountNow.value + delta));
 }
 
 // A sandbox zone operation (`zone.menu`): the host applies it to its game.
 function emitZoneAction({ player, zone }, item) {
     if (item.disabled) return;
-    const size = Number(zone.count ?? zone.cards?.length ?? 0);
-    const count = Math.max(1, Math.min(Math.max(1, size), Math.floor(Number(zoneOperationCount.value) || 1)));
+    const count = zoneCountNow.value;
+    if (item.shows) {
+        resetZoneFilters();
+        if (zoneGrid.value) zoneGrid.value.scrollTop = 0;
+        zoneTurnedUp.value = item.shows === 'all' ? 'all' : zone.cards.slice(0, count).map(card => String(card.id));
+        // Search only turns the cards up: the host has nothing to do.
+        if (item.shows === 'all') return;
+    }
     emit('sandbox-zone-action', {
         actionId: item.id,
         count,
@@ -4049,7 +4067,6 @@ function isZoneOpen(player, zoneId) {
 }
 
 function zoneHint(zone) {
-    if (zone.order === 'sorted') return labels.value.zoneHintSorted;
     return zone.order === 'top-first' ? labels.value.zoneHintTop : labels.value.zoneHint;
 }
 
@@ -4086,6 +4103,8 @@ async function openKnownZone(player, zone) {
         zone.id,
     );
     resetZoneFilters();
+    zoneTurnedUp.value = null;
+    zoneOperationCount.value = 1;
     if (!inspectedZoneKey.value) {
         leaveCardHover();
         return;
@@ -4103,6 +4122,7 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
     if (PICK_VIEWER_ZONES.includes(zone)) {
         inspectedZoneKey.value = pixiToggledZoneKey(null, me.id, zone);
         resetZoneFilters();
+        zoneTurnedUp.value = null;
         pickDestination.value = 'hand';
         nextTick(() => zoneInspectorElement.value?.focus());
     } else if (PICK_VIEWER_ZONES.includes(previous) || (step && !zone)) {
@@ -6518,6 +6538,10 @@ button {
     outline: none;
 }
 
+/* A pile face down: only what can be done with it, in a small window. */
+.pixi-zone-inspector.pixi-zone-closed { width: auto; max-width: min(78cqw, 720px); }
+.pixi-zone-closed .pixi-zone-ops button { min-height: 34px; }
+
 .pixi-zone-inspector > header {
     display: flex;
     align-items: center;
@@ -6634,6 +6658,8 @@ button {
     .pixi-zone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
     .pixi-zone-ops > *,
     .pixi-zone-filters > * { flex: none; white-space: nowrap; }
+    /* Without cards there is room for every button. */
+    .pixi-zone-closed .pixi-zone-ops { flex-wrap: wrap; overflow: visible; }
     .pixi-zone-inspector-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
     .pixi-zone-hint { display: none; }
 }

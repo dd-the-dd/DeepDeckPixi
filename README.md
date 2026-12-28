@@ -57,11 +57,12 @@ sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
 
-Opening the library never gives its order away: its cards read by type, then by
-name (`order: 'sorted'` on the scene's zone). The only ones in their real order
-come first, numbered from the top (`knownTop`): those the player looked at ("Look
-at the top N") or put back on top. They stay known as cards are drawn or moved,
-until the library is shuffled. In a match the library stays hidden.
+A click on the library shows no card (`closed: true` on the scene's zone): its window
+has How many and the operations, no name, no picture. "Look at the top N" turns up those
+cards only, with their menus. Search opens the whole window, filters included, with the
+cards in their real order, numbered from the top. Nothing is shuffled by closing it:
+Shuffle is one click away there, and "Take it (then shuffle)" does both. The window is
+face down again the next time. In a match the library stays hidden.
 
 A card may carry `abilities`, as the host projected them from the engine's
 rule IR: each ability is its steps in order, costs first (tap, sacrifice, lose

@@ -23,7 +23,6 @@ import {
     pixiSandboxPay,
 } from './PixiSandboxMana.mjs';
 import { PIXI_SANDBOX_MAX_PICK_HINTS } from './PixiSandbox.mjs';
-import { PIXI_CARD_TYPE_ORDER, pixiCardTypeCategory } from './PixiTableLayout.mjs';
 
 /**
  * The sandbox game: a one-player playtest (a "goldfish") that the table runs by
@@ -99,6 +98,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     zoneLook: 'Look at the top {count}',
     zoneTopToBottom: 'Put the top {count} on the bottom',
     zoneShuffle: 'Shuffle',
+    zoneSearch: 'Search',
     zoneAllTo: 'All to {zone}',
     zoneShuffleIn: 'Shuffle all into the library',
     logDealt: 'Shuffled {count} cards and drew {drawn}.',
@@ -657,18 +657,6 @@ export function pixiSandboxZoneOf(state, id) {
 function knownTop(state) {
     const unknown = state.zones.library.findIndex(id => !state.seen?.includes(id));
     return unknown < 0 ? state.zones.library.length : unknown;
-}
-
-/**
- * The library as the table shows it: the known top cards in their order, then
- * the others by type and name, so opening it never gives the order away.
- */
-function libraryView(state) {
-    const known = knownTop(state);
-    const rest = state.zones.library.slice(known)
-        .map(id => ({ id, name: state.cards[id].name, rank: PIXI_CARD_TYPE_ORDER.indexOf(pixiCardTypeCategory(state.cards[id].typeLine)) }))
-        .sort((left, right) => left.rank - right.rank || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
-    return { known, ids: [...state.zones.library.slice(0, known), ...rest.map(entry => entry.id)] };
 }
 
 function withoutCard(zones, id) {
@@ -1562,7 +1550,8 @@ export function pixiSandboxGameCardDrops(state, card, zone, labels = defaultPixi
  * The menu of a whole zone (the pile's menu in the zone viewer): one generic
  * operation per source and destination, `zone:<from>:<to>`. A `counted` entry
  * takes the number the player sets ({count} in its label); the others take
- * every card of the zone.
+ * every card of the zone. `shows` turns up cards of a zone that lies face down
+ * (the library): the `top` ones just looked at, or `all` of them, in their order.
  */
 export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandboxGameLabels) {
     const size = state.zones[zone]?.length ?? 0;
@@ -1573,8 +1562,11 @@ export function pixiSandboxGameZoneMenu(state, zone, labels = defaultPixiSandbox
                 id: `zone:library:${operation.to}`,
                 label: labels[operation.label],
                 counted: true,
+                ...(operation.to === 'look' ? { shows: 'top' } : {}),
             })),
             { id: 'zone:library:shuffle', label: labels.zoneShuffle },
+            // Nothing changes in the game: the table shows the cards.
+            { id: 'zone:library:search', label: labels.zoneSearch, shows: 'all' },
         ];
     }
     return PILE_TARGETS.filter(to => to !== zone).map(to => ({
@@ -1815,7 +1807,6 @@ const TABLE_ZONES = [
 export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabels) {
     const ids = zone => state.zones[zone].filter(id => state.cards[id]);
     const hand = ids('hand').map(id => sceneCard(state, id, 'hand', labels));
-    const library = libraryView(state);
     const pick = pixiSandboxGamePick(state, labels);
     // The cards a pick may take glow where they lie, as targets do in a match.
     const markPick = zone => card => (pick?.zone === zone && pick.matches(card.id) ? { ...card, targetable: true } : card);
@@ -1849,12 +1840,12 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
             priority: false,
             targetable: false,
             zones: TABLE_ZONES.map(({ id, zone }) => ({
-                cards: (zone === 'library' ? library.ids : ids(zone)).map(cardId => sceneCard(state, cardId, zone, labels)),
+                cards: ids(zone).map(cardId => sceneCard(state, cardId, zone, labels)),
                 count: state.zones[zone].length,
                 id,
                 menu: pixiSandboxGameZoneMenu(state, zone, labels),
-                // The library hides its order, but for the top cards the player knows; the other piles read newest first.
-                ...(zone === 'library' ? { knownTop: library.known, order: 'sorted' } : {}),
+                // The library lies face down: opened, it shows no card before Look or Search. It reads from its top.
+                ...(zone === 'library' ? { closed: true, knownTop: knownTop(state), order: 'top-first' } : {}),
                 // Revealed cards lie as they came off the library.
                 ...(zone === 'revealed' ? { order: 'top-first' } : {}),
             })),
@@ -1935,7 +1926,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
         // Only what the zone's menu offers now: `zone:<from>:<to>`.
         const [, from, to] = String(event.actionId ?? '').split(':');
         const offered = pixiSandboxGameZoneMenu(state, from).find(item => item.id === event.actionId);
-        if (!offered) return null;
+        if (!offered || offered.shows === 'all') return null;
         const count = offered.counted ? event.count : 'all';
         if (to === 'shuffle') return { type: 'shuffle' };
         if (to === 'look') return { type: 'look', count };
