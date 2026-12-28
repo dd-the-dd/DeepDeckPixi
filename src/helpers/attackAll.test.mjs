@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { attackAllPlan, engineAttackActions, sceneAttackOptions } from './attackAll.mjs';
+import { attackAllPlan, attackDefenders, engineAttackActions, sceneAttackOptions } from './attackAll.mjs';
 
 const attack = (creature, defender, extra = {}) => ({
     attackerId: creature,
@@ -21,6 +21,22 @@ const cancel = creature => ({
     kind: 'cancelAttacker',
 });
 const finish = { id: 'finishAttackers:3', kind: 'finishAttackers' };
+
+describe('attackDefenders', () => {
+    test('lists players first, then planeswalkers, each with the creatures free to attack it', () => {
+        const options = [attack('a', 'pw-1'), attack('a', 'p2'), attack('b', 'pw-1'), cancel('c'), finish];
+        expect(attackDefenders(options)).toEqual([
+            { declare: ['attack:a:p2'], id: 'p2', kind: 'player' },
+            { declare: ['attack:a:pw-1', 'attack:b:pw-1'], id: 'pw-1', kind: 'permanent' },
+        ]);
+    });
+
+    test('leaves out an attack that costs mana', () => {
+        const taxed = attack('a', 'p2', { decisions: { manaPayment: {} }, paymentSources: ['land'] });
+        expect(attackDefenders([taxed, attack('a', 'pw-1')]).map(defender => defender.id)).toEqual(['pw-1']);
+        expect(attackDefenders()).toEqual([]);
+    });
+});
 
 describe('attackAllPlan', () => {
     test('declares every offered attacker at the opponent player', () => {

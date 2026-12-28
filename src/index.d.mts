@@ -149,6 +149,9 @@ export interface PixiLabels {
     activity: { computing: string; seconds: string; thinking: string; waiting: string };
     advance: string;
     attackAll: string;
+    attackAllCancel: string;
+    attackAllTarget: string;
+    attackAllTitle: string;
     clearAttackers: string;
     counters: string;
     exitToMenu: string;
@@ -288,6 +291,12 @@ export function attackAllPlan(
     options?: Record<string, unknown>[],
     settings?: { preferredPlayerId?: string },
 ): AttackAllPlan;
+/** Every player, planeswalker or battle the offered creatures may attack, players first. */
+export function attackDefenders(options?: Record<string, unknown>[]): {
+    id: string;
+    kind: 'player' | 'permanent';
+    declare: string[];
+}[];
 export function engineAttackActions(options?: Record<string, unknown>[]): Record<string, unknown>[];
 export function sceneAttackOptions(player?: Record<string, unknown> | null): Record<string, unknown>[];
 

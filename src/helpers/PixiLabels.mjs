@@ -15,6 +15,9 @@ export const defaultPixiLabels = Object.freeze({
     }),
     advance: 'Continuer',
     attackAll: 'Attaquer avec tout',
+    attackAllCancel: 'Ne pas attaquer maintenant',
+    attackAllTarget: 'Attaquer qui ?',
+    attackAllTitle: 'Toutes les créatures qui peuvent attaquer. Pour les répartir, clique une créature, puis qui elle attaque.',
     autoPass: 'Auto-pass',
     // Broadcast director (src/helpers/broadcast): narration, highlights,
     // momentum reason and cues. Templates use {placeholders}, plural forms

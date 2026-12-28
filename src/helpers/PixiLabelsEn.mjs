@@ -13,6 +13,9 @@ export const pixiLabelsEn = Object.freeze({
     },
     advance: 'Continue',
     attackAll: 'Attack with everything',
+    attackAllCancel: 'Do not attack now',
+    attackAllTarget: 'Attack whom?',
+    attackAllTitle: 'Every creature that can attack. To split them, click a creature, then what it attacks.',
     autoPass: 'Auto-pass',
     captions: {
         ability: 'ABILITY',
