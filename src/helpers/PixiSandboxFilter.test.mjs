@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-    pixiAddFilter, pixiCardFilterEntries, pixiCardFits, pixiCreatureTypes, pixiCycleFilter, pixiEveryCreatureType, pixiFilterState, pixiFilterWords,
+    pixiAddFilter, pixiCardFilterEntries, pixiCardFits, pixiCreatureTypes, pixiCycleFilter, pixiEveryCreatureType, pixiEveryType, pixiFilterState, pixiFilterWords,
 } from './PixiSandboxFilter.mjs';
 
 const bolt = { name: 'Bolt', typeLine: 'Instant', manaValue: 1, colors: ['R'] };
@@ -52,6 +52,16 @@ describe('a card filter', () => {
         expect(pixiEveryCreatureType('Changeling (This card is every creature type.)')).toBe(true);
         expect(pixiEveryCreatureType('Flash, changeling')).toBe(true);
         expect(pixiEveryCreatureType('Create a token with changeling.')).toBe(false);
+    });
+
+    test('a land of every nonbasic land type has each of them, and no basic nor creature type', () => {
+        const nexus = 'This land is every nonbasic land type. (Nonbasic land types include Cave, Desert, Gate, Lair, Locus.)\n{T}: Add {C}.';
+        expect(pixiEveryType(nexus)).toBe('land');
+        expect(pixiEveryType('Changeling')).toBe(true);
+        expect(pixiEveryType('Search for a land card.')).toBe(false);
+        const card = { typeLine: 'Land', everyType: pixiEveryType(nexus) };
+        for (const value of ['Locus', 'Gate', 'Power-Plant', "Urza's", 'Tower']) expect(pixiCardFits([subtype(value)], card), value).toBe(true);
+        for (const value of ['Forest', 'Goblin', 'Aura']) expect(pixiCardFits([subtype(value)], card), value).toBe(false);
     });
 
     test('a card with two faces is read from its front one', () => {

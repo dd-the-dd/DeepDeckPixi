@@ -28,7 +28,7 @@ import { PIXI_SANDBOX_MAX_PICK_HINTS } from './PixiSandbox.mjs';
 import { pixiSandboxEnterAnswers, pixiSandboxEntersTapped } from './PixiSandboxEnter.mjs';
 import { PIXI_SANDBOX_MAX_FACES, pixiSandboxFaceUp, pixiSandboxFrontUp } from './PixiSandboxFaces.mjs';
 import { pixiNextCopy, pixiStormCopies } from './PixiSandboxStorm.mjs';
-import { pixiCreatureTypes, pixiEveryCreatureType, pixiFilterOffers } from './PixiSandboxFilter.mjs';
+import { pixiCreatureTypes, pixiEveryType, pixiFilterOffers, pixiKeptEveryType } from './PixiSandboxFilter.mjs';
 import {
     PIXI_SANDBOX_RANDOM_DESTINATIONS,
     PIXI_SANDBOX_RANDOM_ZONES,
@@ -479,7 +479,7 @@ function cardRules(card) {
         costChanges: pixiSandboxCostChanges(card),
         colors: cardColors(card),
         linkedMana: Math.max(0, Math.min(LINKED_MANA_MAX, Math.floor(Number(card.linkedMana) || 0))),
-        everyType: pixiEveryCreatureType(oracleText),
+        everyType: pixiEveryType(oracleText),
         entersTapped: pixiSandboxEntersTapped(card.entersTapped),
         oracleText,
     };
@@ -556,7 +556,7 @@ function newCard(id, source, origin, token = false) {
         costChanges: source.costChanges ?? [],
         colors: source.colors ?? [],
         linkedMana: source.linkedMana ?? 0,
-        everyType: source.everyType === true,
+        everyType: pixiKeptEveryType(source.everyType),
         entersTapped: token ? null : source.entersTapped ?? null,
         ...(source.faces && !token ? { faces: source.faces } : {}),
         exiledWith: null,
@@ -2226,7 +2226,7 @@ function sceneCard(state, id, zone, labels) {
     const raw = { id, name: card.name, token: card.token, typeLine: card.typeLine };
     if (card.power != null) Object.assign(raw, { power: card.power, toughness: card.toughness });
     // What a filter reads (see PixiSandboxFilter).
-    Object.assign(raw, { colors: card.colors, manaValue: card.manaValue, ...(card.everyType ? { everyType: true } : {}) });
+    Object.assign(raw, { colors: card.colors, manaValue: card.manaValue, ...(card.everyType ? { everyType: card.everyType } : {}) });
     return {
         actionable: state.kept,
         attachedTo: zone === 'battlefield' ? card.attachedTo ?? null : null,
