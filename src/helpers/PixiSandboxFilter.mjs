@@ -21,9 +21,10 @@ export const PIXI_FILTER_MAX_ENTRIES = 24;
 export const PIXI_FILTER_MAX_NUMBER = 99;
 const MAX_WORD = 30;
 
+const NONBASIC_LAND_TYPES = ['cave', 'desert', 'gate', 'lair', 'locus', 'mine', 'planet', 'power-plant', 'sphere', 'tower', 'town', 'urza’s', 'urza\'s'];
 // Subtypes that are not creature types: a card with every creature type has none of these.
 const OTHER_SUBTYPES = new Set([
-    'plains', 'island', 'swamp', 'mountain', 'forest', 'cave', 'desert', 'gate', 'lair', 'locus', 'mine', 'planet', 'power-plant', 'sphere', 'tower', 'town', 'urza’s', 'urza\'s',
+    'plains', 'island', 'swamp', 'mountain', 'forest', ...NONBASIC_LAND_TYPES,
     'equipment', 'vehicle', 'spacecraft', 'fortification', 'contraption', 'attraction', 'food', 'clue', 'treasure', 'blood', 'map', 'powerstone', 'gold', 'incubator', 'junk',
     'aura', 'background', 'cartouche', 'case', 'class', 'curse', 'role', 'room', 'rune', 'saga', 'shard', 'shrine',
     'adventure', 'arcane', 'lesson', 'omen', 'trap',
@@ -54,6 +55,17 @@ export function pixiEveryCreatureType(oracleText) {
     return /^\s*(?:[a-z][a-z ]*, )*changeling\b|\bis every creature type\b/imu.test(String(oracleText ?? ''));
 }
 
+/**
+ * What a card's text makes it every one of: `true` for every creature type,
+ * `'land'` for every nonbasic land type (Planar Nexus, in every zone), else false.
+ */
+export function pixiEveryType(oracleText) {
+    return pixiEveryCreatureType(oracleText) || (/\bis every nonbasic land type\b/iu.test(String(oracleText ?? '')) && 'land');
+}
+
+/** An `everyType` as it is kept: `true`, `'land'` or false. */
+export const pixiKeptEveryType = value => (value === 'land' ? value : value === true);
+
 const read = (card, key) => card?.[key] ?? card?.raw?.[key];
 
 /**
@@ -69,7 +81,7 @@ export function pixiCardFacts(card) {
     return {
         types,
         subtypes,
-        everyType: read(card, 'everyType') === true,
+        everyType: pixiKeptEveryType(read(card, 'everyType')),
         colors: Array.isArray(colors) ? colors : null,
         manaValue: land ? 0 : pixiCardNumber(read(card, 'manaValue')),
         power: pixiCardNumber(read(card, 'power')),
@@ -77,10 +89,11 @@ export function pixiCardFacts(card) {
     };
 }
 
-/** Whether a card has a subtype, by its whole word; a changeling has every creature type. */
+/** Whether a card has a subtype, by its whole word; a changeling has every creature type, some lands every nonbasic land type. */
 export function pixiHasSubtype(facts, subtype) {
     const word = pixiPlainWord(subtype);
-    return hasWord(facts.subtypes, word) || (facts.everyType && !OTHER_SUBTYPES.has(word));
+    if (hasWord(facts.subtypes, word)) return true;
+    return facts.everyType === 'land' ? NONBASIC_LAND_TYPES.includes(word) : facts.everyType && !OTHER_SUBTYPES.has(word);
 }
 
 export const pixiHasType = (facts, type) => hasWord(facts.types, pixiPlainWord(type));
