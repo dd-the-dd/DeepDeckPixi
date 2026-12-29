@@ -47,6 +47,7 @@ export * from './helpers/PixiSandbox.mjs';
 export * from './helpers/PixiSandboxDrag.mjs';
 export * from './helpers/PixiSandboxGame.mjs';
 export * from './helpers/PixiSandboxAbilities.mjs';
+export { PIXI_SANDBOX_MAX_OPPONENTS, loadPixiSandboxOpponents, pixiSandboxOpponentSetting, savePixiSandboxOpponents } from './helpers/PixiSandboxOpponents.mjs';
 export * from './helpers/PixiSandboxMana.mjs';
 export * from './helpers/PixiSandboxFree.mjs';
 export * from './helpers/PixiSandboxFilter.mjs';

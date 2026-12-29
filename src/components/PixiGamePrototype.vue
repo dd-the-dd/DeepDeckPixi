@@ -3515,7 +3515,7 @@ function drawTable(layout, height, seatBoards = []) {
         backgroundLayer.drawPolygon(points);
         backgroundLayer.endFill();
     }
-    for (const x of layout.dividers) {
+    for (const x of displayOpponents.value.every(player => player.passive) ? [] : layout.dividers) {
         backgroundLayer.lineStyle(1, 0xc9a24a, 0.22);
         backgroundLayer.moveTo(x, height * 0.08);
         backgroundLayer.lineTo(x, height * 0.44);
@@ -6204,13 +6204,20 @@ button {
 .pixi-seat-passive.pixi-seat-out .pixi-avatar { filter: grayscale(1) brightness(.6); }
 .pixi-seat-passive.pixi-seat-out .pixi-plate-name { text-decoration: line-through; }
 
+/* Three seats over the table: the notice leaves the middle one its name. */
+.pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 34px; right: 14px; left: auto; transform: none; }
+
 /* A phone on its side: the opponents' seats take the row above the taller board, and the notice leaves it to them. */
 @container (max-height: 520px) and (min-width: 701px) {
     .pixi-seat-passive .pixi-player-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
     .pixi-seat-passive .pixi-seat-steppers { flex-wrap: nowrap; }
     .pixi-table-passive.pixi-table-multi .pixi-seat-steppers { display: none; }
     .pixi-table-passive.pixi-table-multi .pixi-zone-chip[data-zone="library"] { display: inline-flex; }
-    .pixi-table-passive .pixi-sandbox-bar { top: 26px; right: 8px; left: auto; }
+    /* One line for each seat: the library and the graveyard; their window has the hand. */
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chips { flex-wrap: nowrap; }
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chip:not([data-zone]) { display: none; }
+    .pixi-table-passive .pixi-sandbox-bar,
+    .pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 26px; right: 8px; left: auto; }
     .pixi-sandbox.pixi-table-passive .pixi-prompt { top: 48px; right: 26px; left: auto; transform: none; }
 }
 

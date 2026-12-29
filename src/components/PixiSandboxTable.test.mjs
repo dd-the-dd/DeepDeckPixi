@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import PixiSandboxTable from './PixiSandboxTable.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
+import { pixiLabelsEn } from '../helpers/PixiLabelsEn.mjs';
 
 const deck = {
     name: 'Burn',
@@ -537,5 +538,71 @@ describe('PixiSandboxTable', () => {
             bounds.mockRestore();
             wrapper.unmount();
         }
+    });
+});
+
+describe('PixiSandboxTable with passive opponents', () => {
+    const facing = (opponents, rest = {}) => mount(PixiSandboxTable, { props: { deck: { ...deck, opponents, ...rest }, labels: pixiLabelsEn, seed: 11 } });
+    const command = (wrapper, text) => wrapper.findAll('.pixi-actions-secondary button').find(button => button.text() === text);
+    const keep = wrapper => wrapper.get('.pixi-actions .pixi-control-primary').trigger('click');
+    const seat = (wrapper, id) => wrapper.get(`[data-player-id="${id}"]`);
+    beforeEach(() => globalThis.localStorage.clear());
+
+    test('each has the table\'s own seat, with its counts and arrows; its window does the rest', async () => {
+        const wrapper = facing({ count: 1, library: 60, format: 'legacy' });
+        await keep(wrapper);
+        const foe = seat(wrapper, 'foe-1');
+        expect(foe.get('.pixi-seat-steppers').text()).toContain('Library 53');
+        await foe.get('[data-stepper="life"] .down').trigger('click');
+        expect(wrapper.vm.state.opponents[0].life).toBe(19);
+        await foe.get('.pixi-avatar').trigger('click');
+        const panel = wrapper.get('.pixi-foes-panel');
+        await panel.get('input').setValue('13');
+        await panel.get('[data-act="mill"]').trigger('click');
+        expect(wrapper.vm.state.opponents[0]).toEqual(expect.objectContaining({ library: 40, graveyard: 13 }));
+        await panel.get('[data-count="poison"] [data-step="up"]').trigger('click');
+        expect(wrapper.vm.state.opponents[0].poison).toBe(1);
+        await panel.get('[data-close]').trigger('click');
+        expect(wrapper.find('.pixi-foes-panel').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('attack: one window, each creature to its opponent', async () => {
+        const wrapper = facing({ count: 2, library: 60 });
+        await keep(wrapper);
+        const attack = () => command(wrapper, 'Attack');
+        expect(attack().attributes('disabled'), 'nothing to attack with').toBeDefined();
+        const game = wrapper.findComponent({ name: 'PixiGamePrototype' });
+        const token = wrapper.vm.scene.sandbox.playerMenu.find(item => item.label.startsWith('Create Goblin'));
+        for (let made = 0; made < 2; made += 1) game.vm.$emit('sandbox-action', { id: token.id });
+        await wrapper.vm.$nextTick();
+        await attack().trigger('click');
+        const rows = wrapper.findAll('[data-attacker]');
+        expect(rows).toHaveLength(2);
+        await rows[0].get('[data-foe="foe-1"]').trigger('click');
+        await rows[1].get('input').setValue('4');
+        await rows[1].get('[data-foe="foe-2"]').trigger('click');
+        await wrapper.get('[data-attack]').trigger('click');
+        expect(wrapper.vm.state.opponents.map(foe => foe.life)).toEqual([19, 16]);
+        wrapper.unmount();
+    });
+
+    test('a dead one says so, with its turn; the number and the life are remembered for the format', async () => {
+        const wrapper = facing({ count: 3, library: 99, commanderDamage: 21, format: 'commander' }, { startingLife: 40 });
+        await keep(wrapper);
+        wrapper.findComponent({ name: 'PixiGamePrototype' }).vm.$emit('sandbox-opponents', { verb: 'act', id: 'foe-2', act: 'damage', count: 40 });
+        await wrapper.vm.$nextTick();
+        expect(seat(wrapper, 'foe-2').get('.pixi-seat-note').text()).toBe('Dead on turn 1: life');
+        await command(wrapper, 'Opponents').trigger('click');
+        expect(wrapper.get('[data-total="damage"]').text()).toBe('40');
+        await wrapper.get('[data-number="1"]').trigger('click');
+        expect(wrapper.findAll('[data-player-id^="foe-"]')).toHaveLength(1);
+        wrapper.unmount();
+        const again = facing({ count: 3, library: 99, format: 'commander' }, { startingLife: 40 });
+        expect(again.vm.state.opponents).toHaveLength(1);
+        again.unmount();
+        const other = facing({ count: 1, library: 60, format: 'legacy' });
+        expect(other.vm.state.opponents[0].life).toBe(20);
+        other.unmount();
     });
 });

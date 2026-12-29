@@ -883,7 +883,7 @@ export interface PixiSandboxStep {
         | 'pick' | 'sort' | 'shuffle' | 'token' | 'search' | 'entryDiscard' | 'moveAll' | 'revealUntil' | 'gainLife'
         | 'addMana' | 'counter' | 'untap' | 'move' | 'loyalty' | 'later' | 'random' | 'castFree' | 'hit' | 'either' | 'manual';
     count?: number;
-    who?: 'self' | 'target' | 'each' | 'opponent';
+    who?: 'self' | 'target' | 'targetOpponent' | 'each' | 'opponent';
     /** The token's name, for `token`; its stats when the card defines it. */
     token?: string;
     power?: string | number;
@@ -1019,7 +1019,36 @@ export interface PixiSandboxDeck {
     tokens?: PixiSandboxDeckToken[];
     /** Mulligans that put no card on the bottom: 1 in Commander. */
     freeMulligans?: number;
+    /** Your life total (20 when absent). */
+    startingLife?: number;
+    /** Passive opponents: seats that never act and take what the deck does. Absent: none, and no command for them. */
+    opponents?: PixiSandboxOpponentSetting | null;
 }
+
+export interface PixiSandboxOpponentSetting {
+    /** 0 to 3. */
+    count: number;
+    /** `startingLife` when absent. */
+    life?: number;
+    /** The cards of their deck, before the opening hand (60 when absent). */
+    library?: number;
+    /** Combat damage from one commander that kills; 0 or absent: no such rule. */
+    commanderDamage?: number;
+    /** `PixiSandboxTable` keeps the player's own number and life on this device, one per format. */
+    format?: string;
+}
+export type PixiSandboxOpponentsEvent =
+    | { verb: 'open'; panel: string }
+    | { verb: 'close' }
+    | { verb: 'setting'; count?: number; life?: number }
+    | { verb: 'attack'; attacks: Array<{ id: string; foe: string; damage?: number }> }
+    | { verb: 'change'; id: string; key: 'life' | 'poison' | 'library' | 'hand' | 'graveyard' | 'commander'; delta: number; card?: string }
+    | { verb: 'act'; id: string; act: 'damage' | 'mill' | 'draw' | 'discard'; count: number };
+export const PIXI_SANDBOX_MAX_OPPONENTS: number;
+/** The setting, checked; null when the host asked for none. */
+export function pixiSandboxOpponentSetting(given: unknown, startingLife?: number): Required<Omit<PixiSandboxOpponentSetting, 'format'>> | null;
+export function loadPixiSandboxOpponents(given: PixiSandboxOpponentSetting | null | undefined): PixiSandboxOpponentSetting | null | undefined;
+export function savePixiSandboxOpponents(format: string | undefined, setting: Partial<PixiSandboxOpponentSetting> | null): void;
 
 export type PixiSandboxGameLabels = typeof defaultPixiSandboxGameLabels;
 export type PixiSandboxGameState = Record<string, unknown> & {
@@ -1038,7 +1067,8 @@ export type PixiSandboxGameEvent =
     | { kind: 'card-double-click'; cardId: string }
     /** A dragged card: `to` is one of its `drops`; `x` and `y` place it in the free area. */
     | { kind: 'card-drop'; cardId: string; to: string; x?: number; y?: number }
-    | { kind: 'zone-action'; actionId: string; count?: number };
+    | { kind: 'zone-action'; actionId: string; count?: number }
+    | ({ kind: 'opponents' } & PixiSandboxOpponentsEvent);
 
 export const PIXI_SANDBOX_OPENING_HAND: number;
 export const PIXI_SANDBOX_STARTING_LIFE: number;

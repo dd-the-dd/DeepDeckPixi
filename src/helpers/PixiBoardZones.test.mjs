@@ -84,6 +84,7 @@ describe('the unrolled zones around the board', () => {
         const reserve = pixiTopRowReserve(390, 28);
         expect(board({ topReserve: reserve }).y0).toBe(reserve);
         expect(board({ topReserve: reserve }).y1, 'it ends where it did, above the hand').toBeCloseTo(board().y1);
+        expect(board({ opponentCount: 3, passive: true, topReserve: reserve }), 'passive opponents have no board').toEqual(board({ topReserve: reserve }));
         const match = { height: 876, opponentCount: 1, width: 1870 };
         expect(pixiTableLayout({ ...match, topReserve: reserve })).toEqual(pixiTableLayout(match));
         expect(pixiAsideCardWidth(844, 390), 'a narrow table').toBeLessThan(pixiAsideCardWidth(844));
