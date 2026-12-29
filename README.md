@@ -347,6 +347,8 @@ h(PixiGame, { activity: pixiActivity(packet.activity, lastFrameAt), scene });
   player's plate. `activity.behind` counts the actions received and not shown yet, told from three
   ("+3 to show"); `PixiBroadcastStage` adds its own delayed frames to it.
 - The viewer's own turn shows nothing. The texts are the `activity` labels.
+- `activity.forPlayerId`, sent while a player makes another's decisions, turns the
+  notice into "Ann decides for Robo".
 
 Beside the name of each watched board, the table writes that player's mana: the
 sources still untapped (`players[].manaSources`, from `pixiManaSources`: printed
@@ -354,6 +356,15 @@ abilities only), the pool by colour, and what was just paid, for three seconds. 
 Engine pays in the step that casts the spell, so the pool is most often empty in
 every frame: the amount paid is read from the `manaAbilityActivated` events
 (`pixiManaPaid`). A recording without the events' `detail` shows less.
+
+## A player who controls another
+
+The Engine's `decision.playerId` is the player a decision is made for, and
+`decision.decidedByPlayerId`, present only under such a control, the one who
+answers. `decidingPlayerId(decision)` reads both; the projection carries
+`decisionPlayer`, `decidingPlayer` and, on each player, `controllerKey`. The
+controlled hand is `knownToViewer` for a controller whose role is `human`, and
+stays face down for everyone else.
 
 ## Sound
 

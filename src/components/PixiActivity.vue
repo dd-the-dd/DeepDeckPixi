@@ -105,7 +105,10 @@ const seconds = computed(() => Math.floor(elapsed.value / 1000));
 /** The words before the name, the name, the words after it. */
 const parts = computed(() => {
     if (!said.value) return [''];
-    const [before, after] = props.labels.activity[said.value.kind].split('{name}');
+    const other = said.value.forName ?? '';
+    const words = props.labels.activity[said.value.kind]
+        .replace('{other}', () => (watching.value ? pixiNameWithoutNickname(other) : other));
+    const [before, after] = words.split('{name}');
     return after === undefined ? [before] : [before, watching.value ? pixiNameWithoutNickname(said.value.name) : said.value.name, after];
 });
 const text = computed(() => parts.value.join(''));

@@ -10,6 +10,7 @@
  * The engine stays authoritative: these helpers only pick among the legal
  * actions it offered.
  */
+import { decidingPlayerId } from './PlayerControl.mjs';
 
 /** Decisions the engine fills in by itself (mana already floating in the pool). */
 const AUTOMATIC_ACTION_DECISIONS = new Set(['manaPoolPayment']);
@@ -27,7 +28,7 @@ function submit(action) {
  * asked, and the stack objects already seen (only new ones stop the run).
  */
 export function startPassTurn(projection) {
-    const playerId = projection?.decision?.playerId ?? '';
+    const playerId = decidingPlayerId(projection?.decision) ?? '';
     if (!playerId || !projection?.passAction) {
         return null;
     }
@@ -65,7 +66,7 @@ export function passTurnStep(projection, run) {
     if (!decision) {
         return { kind: 'wait' };
     }
-    if (decision.playerId !== run.playerId) {
+    if (decidingPlayerId(decision) !== run.playerId) {
         return { kind: 'wait' };
     }
     if (decision.kind === 'priority' && projection.passAction) {

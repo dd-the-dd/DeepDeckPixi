@@ -1,7 +1,9 @@
 /**
  * Who a live table waits for, from the Engine's `activity` (beside the frames
  * of `GET /game/sessions/<id>/spectator`):
- * `{ phase: 'computing' | 'awaitingDecision' | 'finished', playerId, startedAtUnixMs, elapsedMs }`.
+ * `{ phase: 'computing' | 'awaitingDecision' | 'finished', playerId, forPlayerId, startedAtUnixMs, elapsedMs }`.
+ * `playerId` answers; `forPlayerId` is there only when it answers for another
+ * player, the one it controls.
  *
  * A frame is recorded once its decision is answered, so the frames alone never
  * tell a thinking player from a computing Engine: without a known phase the
@@ -34,12 +36,12 @@ export function pixiActivity(activity, lastFrameAt, now = Date.now()) {
 
 /** The same wait keeps its key from one read to the next: its clock goes on. */
 export function pixiActivityKey(activity) {
-    return activity ? [activity.phase, activity.playerId ?? '', activity.startedAtUnixMs ?? ''].join('|') : '';
+    return activity ? [activity.phase, activity.playerId ?? '', activity.forPlayerId ?? '', activity.startedAtUnixMs ?? ''].join('|') : '';
 }
 
 /**
  * What the table says for this activity: `{ kind, playerId, name }`, `kind`
- * being 'thinking', 'computing' or 'waiting'; null when there is nothing to
+ * being 'thinking', 'deciding' (for the player `forName`), 'computing' or 'waiting'; null when there is nothing to
  * wait for: the game is over, or it is the viewer's own turn to choose.
  */
 export function pixiActivityNotice(activity, scene, viewMode) {
@@ -50,6 +52,10 @@ export function pixiActivityNotice(activity, scene, viewMode) {
     if (player?.local && viewMode === 'player') return null;
     // A player the scene does not know: no name to give, so no claim either.
     if (!player?.name) return { kind: 'waiting', name: '', playerId: null };
+    const other = activity.forPlayerId && activity.forPlayerId !== player.id
+        ? (scene.players ?? []).find(candidate => candidate.id === activity.forPlayerId)
+        : null;
+    if (other?.name) return { forName: other.name, kind: 'deciding', name: player.name, playerId: player.id };
     return { kind, name: player.name, playerId: player.id };
 }
 

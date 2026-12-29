@@ -57,6 +57,12 @@ describe('the table says who it waits for', () => {
         expect(wrapper.find('.pixi-activity').attributes('aria-hidden')).toBe('true');
     });
 
+    test('a controlled player: who decides, and for whom', async () => {
+        const wrapper = show({ ...thinking(2000), forPlayerId: 'me' });
+        await nextTick();
+        expect(wrapper.find('.pixi-activity-text').text()).toBe('Robo decides for Ann');
+    });
+
     test('the viewer’s own turn shows nothing', async () => {
         const wrapper = show({ ...thinking(9000), playerId: 'me' });
         await run(2000);

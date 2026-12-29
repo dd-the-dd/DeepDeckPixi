@@ -5,6 +5,7 @@ import { pixiChosenValues } from './PixiGameChoices.mjs';
 import { pixiPlayerMarkers } from './PixiPlayerMarkers.mjs';
 import { pixiManaSources } from './PixiSeatMana.mjs';
 import { pixiTargetRefs } from './PixiTargetRefs.mjs';
+import { controllingPlayerId, decidingPlayerId } from './PlayerControl.mjs';
 
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
 
@@ -1233,7 +1234,7 @@ export function decisionRevealedCards(state, decision, candidateIds, cardCatalog
     for (const grant of state?.ruleModifiers ?? []) {
         if (
             grant?.kind !== 'cardVisibility' ||
-            grant.viewerId !== decision?.playerId ||
+            ![decision?.playerId, decidingPlayerId(decision)].includes(grant.viewerId) ||
             (decision?.sourceCardInstanceId &&
                 grant.sourceCardInstanceId !== decision.sourceCardInstanceId)
         ) {
@@ -1516,6 +1517,10 @@ export function projectGameSessionView(view, options = {}) {
     const cardCatalog = options.cardCatalog ?? {};
     const roles = options.playerRoles ?? [];
     const roleByPlayerId = options.playerRoleById ?? {};
+    const roleOf = playerId => {
+        const index = (state.players ?? []).findIndex(player => player.id === playerId);
+        return roleByPlayerId[playerId] ?? roles[index] ?? 'ai';
+    };
     const revealedHandPlayerIds = new Set(
         (state.ruleModifiers ?? [])
             .filter(modifier => {
@@ -1551,12 +1556,16 @@ export function projectGameSessionView(view, options = {}) {
             return [[modifier.cardInstanceId, modifier.sourceCardInstanceId]];
         }),
     );
-    const players = (state.players ?? []).map((player, playerIndex) => {
+    const players = (state.players ?? []).map(player => {
+        // Whoever makes a player's decisions sees that player's hand, and nobody else does.
+        const controllerKey = controllingPlayerId(state, player.id);
+        const controlledByViewer = controllerKey !== null && roleOf(controllerKey) === 'human';
         const hand = (player.hand ?? []).map(instance => {
             return {
                 ...withCastCost(displayCard(instance, cardCatalog, actions, 'hand', {}, { playable })),
                 knownToViewer: Boolean(instance.flags?.knownToViewer) ||
                     revealedHandPlayerIds.has(player.id) ||
+                    controlledByViewer ||
                     knownHandCardIdsByPlayer.get(player.id)?.has(instance.instanceId) === true,
             };
         });
@@ -1594,6 +1603,7 @@ export function projectGameSessionView(view, options = {}) {
             return card.actionState.actionable;
         });
         return {
+            controllerKey,
             hasLost: Boolean(player.hasLost),
             key: player.id,
             life: Number(player.life ?? 0),
@@ -1607,7 +1617,7 @@ export function projectGameSessionView(view, options = {}) {
                 ownerId: damage.ownerId,
             })),
             name: player.name,
-            role: roleByPlayerId[player.id] ?? roles[playerIndex] ?? 'ai',
+            role: roleOf(player.id),
             zones: {
                 battlefield: battlefieldView(
                     player.battlefield ?? [],
@@ -1637,6 +1647,10 @@ export function projectGameSessionView(view, options = {}) {
     const activePlayer = players[state.activePlayer] ?? null;
     const decisionPlayer = decision
         ? players.find(player => player.key === decision.playerId) ?? null
+        : null;
+    // The same player, unless another one controls them.
+    const decidingPlayer = decision
+        ? players.find(player => player.key === decidingPlayerId(decision)) ?? null
         : null;
     const stepPlayer = ['mulligan', 'mulliganBottom'].includes(decision?.kind)
         ? decisionPlayer
@@ -1709,7 +1723,9 @@ export function projectGameSessionView(view, options = {}) {
         actions,
         cardNameChoice,
         combat: state.combat ?? { attackers: [], blockers: [] },
+        decidingPlayer,
         decision,
+        decisionPlayer,
         decisionSourceCard,
         dungeonChoice,
         gameNotes,
