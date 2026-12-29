@@ -923,7 +923,12 @@ export interface PixiSandboxStep {
     mana?: string;
     /** `addMana`: the choices; `either`: the steps of each option. */
     options?: string[] | Array<{ text?: string; steps: PixiSandboxStep[] }>;
-    ask?: 'mode' | 'condition';
+    /**
+     * `either`: `mode` or `condition`. On a step with a `count`: the name of a number only the player
+     * knows (`x`, or any other), asked before the step; steps with the same one share the answer, and
+     * `x` is the X the card was cast with when the table knows it.
+     */
+    ask?: 'mode' | 'condition' | 'x' | (string & {});
     min?: number;
     max?: number;
     by?: 'damage' | 'life';
@@ -951,6 +956,8 @@ export interface PixiSandboxAbility {
         | 'mainPhase' | 'combat' | 'endStep' | 'attacks' | 'damage' | 'chapter' | 'trigger';
     /** `chapter`: the Saga's chapters that do this. */
     chapters?: number[];
+    /** Where the card must be for this ability, when that is not in play: it is on the menu there only. */
+    zone?: 'hand' | 'graveyard' | 'exile' | 'stack';
     steps: PixiSandboxStep[];
     filter?: PixiSandboxCardFilter;
     other?: boolean;

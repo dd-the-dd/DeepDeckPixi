@@ -413,3 +413,64 @@ describe('triggers the table does not see happen are on the card\'s menu', () =>
         expect(pixiSandboxAbilities({ abilities: [{ when: 'chapter', steps: draw }] })).toEqual([]);
     });
 });
+
+describe('an amount only the player knows, and abilities outside the battlefield', () => {
+    const menu = (state, name) => pixiSandboxGameCardMenu(state, state.cards[idOf(state, name)], pixiSandboxZoneOf(state, idOf(state, name)));
+    const run = (state, name, ability = 0) => play(state, { type: 'ability', id: idOf(state, name), ability });
+
+    test('the number is asked once, for every step that shares it', () => {
+        const ring = { typeLine: 'Artifact', at: 'battlefield', abilities: [{ when: 'activated', steps: [
+            { op: 'draw', ask: 'burden', count: 0 }, { op: 'loseLife', ask: 'burden', count: 0 }, { op: 'gainLife', ask: 'other', count: 0 },
+        ] }] };
+        const start = game({ Ring: ring });
+        expect(menu(start, 'Ring')[0].label).toBe('Draw X, Lose X, Gain X');
+        const asked = run(start, 'Ring');
+        const pick = pickOf(asked);
+        expect(pick.number).toEqual(expect.objectContaining({ id: 'pick-amount', minimum: 0, maximum: start.zones.library.length }));
+        expect(pick.title).toBe('Ring: Draw X. How many?');
+        const two = click(asked, 'pick-amount:2');
+        expect([two.zones.hand.length - start.zones.hand.length, two.life - start.life, two.pending.op]).toEqual([2, -2, 'amount']);
+        const done = click(two, 'pick-amount:0');
+        expect([done.life, done.pending]).toEqual([two.life, null]);
+        expect(click(asked, 'pick-amount:9999')).toBe(asked);
+    });
+
+    test('a "you may" is asked before its number', () => {
+        const card = { typeLine: 'Artifact', at: 'battlefield', abilities: [{ when: 'trigger', steps: [{ op: 'mill', ask: 'damage', count: 0, may: true }] }] };
+        const asked = run(game({ Card: card }), 'Card');
+        expect(asked.pending.op).toBe('confirm');
+        const done = click(click(asked, 'pick-yes'), 'pick-amount:3');
+        expect([done.zones.graveyard.length, done.pending]).toEqual([3, null]);
+    });
+
+    test('the X a spell was cast with answers its steps', () => {
+        const spell = { typeLine: 'Sorcery', manaCost: '{X}{R}', at: 'hand', abilities: [{ when: 'resolve', steps: [{ op: 'token', token: 'Knight', ask: 'x', count: 0 }] }] };
+        const start = { ...game({ Spell: spell }), mana: { R: 4 } };
+        const asked = play(start, { type: 'play', id: idOf(start, 'Spell') });
+        const cast = click(asked, 'pick-x:3');
+        const done = run(cast, 'Spell');
+        expect(done.zones.battlefield).toHaveLength(3);
+        // Cast without its cost known, the number is asked.
+        const poor = play({ ...start, mana: {} }, { type: 'play', id: idOf(start, 'Spell') });
+        expect(run(poor, 'Spell').pending.op).toBe('amount');
+    });
+
+    test('cycling is on the menu in hand, and does not play the card', () => {
+        const wraith = { typeLine: 'Creature — Wraith', at: 'hand', abilities: [
+            { when: 'activated', zone: 'hand', steps: [{ op: 'loseLife', count: 2 }, { op: 'move', to: 'graveyard' }, { op: 'draw', count: 1 }] },
+        ] };
+        const start = game({ Wraith: wraith });
+        expect(menu(start, 'Wraith')[0]).toEqual(expect.objectContaining({ id: 'ability:0', primary: true }));
+        const done = run(start, 'Wraith');
+        expect([zone(done, 'Wraith'), done.life - start.life, done.zones.hand.length, done.spellsThisTurn]).toEqual(['graveyard', -2, start.zones.hand.length, start.spellsThisTurn]);
+        expect(menu(done, 'Wraith').map(entry => entry.id)).not.toContain('ability:0');
+    });
+
+    test('an ability of the graveyard is there, never offered from the battlefield', () => {
+        const ghast = at => ({ typeLine: 'Creature — Vampire', at, abilities: [{ when: 'trigger', zone: 'graveyard', steps: [{ op: 'move', to: 'battlefield', may: true }] }] });
+        expect(menu(game({ Ghast: ghast('battlefield') }), 'Ghast').map(entry => entry.id)).not.toContain('ability:0');
+        const start = game({ Ghast: ghast('graveyard') });
+        expect(menu(start, 'Ghast')[0].label).toMatch(/^When it triggers: You may: /u);
+        expect(zone(click(run(start, 'Ghast'), 'pick-yes'), 'Ghast')).toBe('battlefield');
+    });
+});

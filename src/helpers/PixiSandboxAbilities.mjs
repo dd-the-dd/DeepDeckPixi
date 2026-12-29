@@ -28,7 +28,13 @@ import { PIXI_FILTER_NUMBERS, pixiCardFacts, pixiHasSubtype, pixiHasType } from 
  * found on the card's menu, since the table does not see them happen:
  * `mainPhase`, `combat` and `endStep` (their beginning), `attacks`, `damage`
  * (dealt by the card), `chapter` (of a Saga, its `chapters`) and `trigger`
- * (anything else the card's text says).
+ * (anything else the card's text says). `zone` is where the card must be for
+ * the ability, when that is not in play: `hand` (cycling), `graveyard`, `exile`
+ * or `stack` ("when you cast this"); it is then on the menu there, and only there.
+ *
+ * A step with `ask` in place of a count ("draw X cards", "for each artifact you
+ * control") asks the player for the number; steps of one ability with the same
+ * `ask` share the answer.
  */
 export const PIXI_SANDBOX_STEP_OPS = Object.freeze([
     'tap', 'sacrifice', 'loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'rest',
@@ -40,6 +46,10 @@ const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'loyalty', 
 // Steps whose `who` names a player; `opponent` has no one to act on in a one-player sandbox.
 const PLAYER_OPS = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'moveAll', 'revealUntil']);
 const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token', 'gainLife', 'counter', 'random', 'hit']);
+// Steps whose amount the player can give when the table does not know it.
+const ASK_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'token', 'gainLife', 'counter', 'hit']);
+/** The zones a card's ability may work from, other than in play. */
+const ABILITY_ZONES = ['hand', 'graveyard', 'exile', 'stack'];
 /** Steps whose cards the player picks among several: `may` is answered by picking none. */
 export const PIXI_SANDBOX_CHOICE_OPS = Object.freeze(['choose', 'pick']);
 // Steps that ask nothing else: `may` asks yes or no first.
@@ -204,6 +214,7 @@ function sandboxStep(step, depth = 0) {
     if (PLAYER_OPS.has(op) && !['self', 'target', 'each'].includes(step.who ?? 'self')) return manualStep(step);
     const clean = { op };
     if (PER_OPS.has(op) && PER.includes(step.per)) clean.per = step.per;
+    else if (ASK_OPS.has(op) && text(step.ask, 20)) clean.ask = text(step.ask, 20);
     else if (COUNTED_OPS.has(op)) {
         const count = counted(step.count);
         if (!count) return manualStep(step);
@@ -373,6 +384,7 @@ export function pixiSandboxAbilities(card) {
         // A loyalty ability moves the counters even when all it does is left to the player.
         if (!compact.some(step => step.op === 'loyalty' || !COST_OPS.has(step.op))) return [];
         const clean = { when: ability.when, steps: compact };
+        if (ABILITY_ZONES.includes(ability.zone)) clean.zone = ability.zone;
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
         if (filter) clean.filter = filter;
         if (ability.when === 'arrives' && ability.other === true) clean.other = true;
@@ -431,7 +443,7 @@ export function pixiSandboxStepLabel(step, labels) {
         sort: step.to === 'graveyard' ? 'stepSurveil' : 'stepScry',
         shuffle: 'stepShuffle',
         rest: 'stepRest',
-        token: step.count > 1 ? 'effectTokens' : 'effectToken',
+        token: step.ask || step.count > 1 ? 'effectTokens' : 'effectToken',
         search: 'stepSearch',
         entryDiscard: 'stepEntryDiscard',
         random: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardRandom' : 'stepRandom',
@@ -440,7 +452,7 @@ export function pixiSandboxStepLabel(step, labels) {
     }[step.op];
     if (!key) return '';
     const values = {
-        count: () => String(step.count ?? ''),
+        count: () => (step.ask ? 'X' : String(step.count ?? '')),
         name: () => pixiSandboxTokenName(step),
         zone: () => labels[`to${capitalized(step.to ?? 'hand')}`] ?? step.to,
         from: () => labels[`to${capitalized(step.from ?? 'hand')}`] ?? step.from,

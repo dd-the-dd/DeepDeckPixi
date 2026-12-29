@@ -11,9 +11,12 @@ function text(value, max = 60) {
     return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-function item(entry) {
+// What an ability of a card or an answer does may take several steps to say.
+const LONG_LABEL = 160;
+
+function item(entry, longest = 60) {
     const id = text(entry?.id, 80);
-    const label = text(entry?.label);
+    const label = text(entry?.label, longest);
     if (!id || !label) return null;
     return {
         disabled: entry.disabled === true,
@@ -28,15 +31,15 @@ function item(entry) {
 
 /** An answer of a pick says what it does: room for a whole effect. A `quiet` one comes after the main one. */
 function hintItem(entry) {
-    const hint = item(entry);
-    return hint && { ...hint, label: text(entry.label, 160), ...(entry.quiet === true ? { quiet: true } : {}) };
+    const hint = item(entry, LONG_LABEL);
+    return hint && { ...hint, ...(entry.quiet === true ? { quiet: true } : {}) };
 }
 
 /** A bar action; one with `items` opens them as a menu (the deck's tokens, say). */
 function barItem(entry) {
     const action = item(entry);
     if (!action || !Array.isArray(entry.items)) return action;
-    const items = entry.items.map(item).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_MENU_ITEMS);
+    const items = entry.items.map(entry => item(entry)).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_MENU_ITEMS);
     return items.length ? { ...action, items } : null;
 }
 
@@ -69,7 +72,7 @@ function sandboxPick(pick) {
     const zone = PICK_ZONES.includes(pick.zone) ? pick.zone : null;
     if (!zone && pick.zone != null) return null;
     return {
-        destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(item).filter(Boolean),
+        destinations: (Array.isArray(pick.destinations) ? pick.destinations : []).map(entry => item(entry)).filter(Boolean),
         detail: text(pick.detail, 1000),
         each: pick.each === true,
         hints: (Array.isArray(pick.hints) ? pick.hints : []).map(hintItem).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_PICK_HINTS),
@@ -107,7 +110,7 @@ function sandboxRandom(random) {
         creatureTypes: names(random.creatureTypes),
         picked: Array.isArray(random.picked)
             ? random.picked.map(card => ({ id: text(card?.id, 80), name: text(card?.name, 120), imageUrl: text(card?.imageUrl, 500) })).filter(card => card.id) : null,
-        destinations: (Array.isArray(random.destinations) ? random.destinations : []).map(item).filter(Boolean),
+        destinations: (Array.isArray(random.destinations) ? random.destinations : []).map(entry => item(entry)).filter(Boolean),
     };
 }
 
@@ -145,7 +148,7 @@ export function pixiSandboxCardMenu(scene, card) {
     if (!pixiSandboxBar(scene)) return [];
     const menu = card?.menu ?? card?.raw?.menu;
     return (Array.isArray(menu) ? menu : [])
-        .map(item)
+        .map(entry => item(entry, LONG_LABEL))
         .filter(Boolean)
         .slice(0, PIXI_SANDBOX_MAX_MENU_ITEMS);
 }
