@@ -12,6 +12,7 @@
     @sandbox-zone-action="choose({ kind: 'zone-action', actionId: $event?.actionId, count: $event?.count })"
     @sandbox-pick="choose({ kind: 'pick', cardId: $event?.cardId, to: $event?.to })"
     @sandbox-random="choose({ ...$event, kind: 'random' })"
+    @sandbox-opponents="choose({ ...$event, kind: 'opponents' })"
     @sandbox-drop="choose({ kind: 'card-drop', ...$event })"
     @card-double-click="choose({ kind: 'card-double-click', cardId: $event?.card?.id })"
   />
@@ -32,10 +33,12 @@ import {
     pixiSandboxGameScene,
     resolvePixiSandboxGameLabels,
 } from '../helpers/PixiSandboxGame.mjs';
+import { loadPixiSandboxOpponents, savePixiSandboxOpponents } from '../helpers/PixiSandboxOpponents.mjs';
 
 const props = defineProps({
     // { name, cards: [{ name, quantity, zone, typeLine, imageUrl, power, toughness }],
-    //   tokens: [{ name, typeLine, imageUrl, power, toughness, makers }] }
+    //   tokens: [{ name, typeLine, imageUrl, power, toughness, makers }],
+    //   startingLife, opponents: { count, life, library, commanderDamage, format } }
     deck: {
         required: true,
         type: Object,
@@ -75,7 +78,9 @@ const sandboxLabels = computed(() => resolvePixiSandboxGameLabels(props.sandboxL
 const state = shallowRef(null);
 
 watch(() => props.deck, deck => {
-    state.value = createPixiSandboxGame(deck, props.seed ?? randomSeed(), sandboxLabels.value);
+    // The number of opponents and their life, as the player last set them for this format.
+    const faced = { ...deck, opponents: loadPixiSandboxOpponents(deck.opponents) };
+    state.value = createPixiSandboxGame(faced, props.seed ?? randomSeed(), sandboxLabels.value);
     emit('change', state.value);
 }, { immediate: true });
 
@@ -86,6 +91,7 @@ function choose(event) {
     if (!action) return;
     const next = pixiSandboxGameReduce(state.value, action, sandboxLabels.value);
     if (next === state.value) return;
+    if (action.verb === 'setting') savePixiSandboxOpponents(props.deck.opponents?.format, next.opponentSetting);
     state.value = next;
     emit('change', next);
 }

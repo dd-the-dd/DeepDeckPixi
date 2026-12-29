@@ -326,6 +326,38 @@ export const defaultPixiLabels = Object.freeze({
         action: 'Continuer avec X = {count}',
         refused: 'X = {count} n’est pas permis ou ne peut pas être payé.',
     }),
+    // Les adversaires passifs d'un essai (PixiSandboxOpponents.vue).
+    opponents: {
+        title: 'Adversaires et cette partie',
+        howMany: 'Adversaires passifs',
+        startingLife: 'Vie de départ',
+        seat: '{life} de vie, {library} cartes en bibliothèque',
+        attackTitle: 'Attaquer',
+        noAttacker: 'Aucune créature dégagée sur votre champ de bataille.',
+        everyone: 'Tout le monde attaque',
+        sick: 'arrivée ce tour',
+        attacks: 'Attaque',
+        attack: 'Attaquer pour {count}',
+        number: 'Nombre',
+        damage: 'Infliger {count}',
+        damageField: 'Blessures',
+        mill: 'Meuler {count}',
+        draw: 'Pioche {count}',
+        discard: 'Défausse {count}',
+        correct: 'Corriger les comptes',
+        life: 'Vie',
+        poison: 'Poison',
+        library: 'Bibliothèque',
+        hand: 'Main',
+        graveyard: 'Cimetière',
+        commander: 'Blessures de {name}',
+        figureDamage: 'Blessures',
+        figureMilled: 'Meulées',
+        figureDrawn: 'Piochées',
+        figureMana: 'Mana dépensé',
+        total: 'Total',
+        about: 'Ce qui est arrivé dans cette partie seulement. Les blessures comprennent la vie perdue ; le mana dépensé est celui que vos sorts ont pris dans la réserve. Les adversaires ne font que piocher une carte par tour.',
+    },
     zoneListHidden: 'face cachée',
     zoneListOpen: 'Voir les cartes',
     zoneOperations: 'Opérations sur la zone',
@@ -447,7 +479,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'opponents', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

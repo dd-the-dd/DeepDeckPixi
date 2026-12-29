@@ -14,6 +14,7 @@
       'pixi-portrait-grid': portrait && tableLayout?.grid,
       'pixi-directed': directed,
       'pixi-sandbox': Boolean(sandboxBar),
+      'pixi-table-passive': displayOpponents.length > 0 && displayOpponents.every(player => player.passive),
       'pixi-sandbox-dragging': Boolean(sandboxDrag),
     }"
     :data-mode="mode"
@@ -106,7 +107,7 @@
             targetable: player.targetable,
           }"
           :style="avatarStyle(player)"
-          :disabled="isLiveGame && !player.targetable && !(sandboxBar && player.local)"
+          :disabled="isLiveGame && !player.targetable && !sandboxBar"
           :aria-label="`${player.name} · ${player.life}`"
           @click="handlePlayerClick(player, $event)"
         >
@@ -177,6 +178,17 @@
               :style="commanderDamageStyle(damage)"
             >
               {{ labelValue(damage.commanderName, damage.amount) }}
+            </span>
+          </div>
+          <!-- A passive opponent: how it died, or is about to. -->
+          <p v-if="player.note" class="pixi-seat-note">
+            {{ player.note }}
+          </p>
+          <div v-if="seatSteppers(player).length" class="pixi-seat-steppers">
+            <span v-for="stepper in seatSteppers(player)" :key="stepper.id" class="pixi-seat-stepper" :data-stepper="stepper.id">
+              {{ stepper.label }} <b v-if="stepper.count !== ''">{{ stepper.count }}</b>
+              <button type="button" class="down" :disabled="stepper.disabled" :aria-label="`${player.name} · ${stepper.label} −1`" @click="changeSeat(player, stepper, -1)">▾</button>
+              <button type="button" class="up" :disabled="stepper.disabled" :aria-label="`${player.name} · ${stepper.label} +1`" @click="changeSeat(player, stepper, 1)">▴</button>
             </span>
           </div>
           <!-- A pool the player corrects by hand (sandbox): every kind of mana, always there. -->
@@ -1429,6 +1441,14 @@
       @act="emit('sandbox-random', $event)"
     />
 
+    <PixiSandboxOpponents
+      v-if="sandboxBar?.opponents?.panel"
+      :key="sandboxBar.opponents.panel"
+      :opponents="sandboxBar.opponents"
+      :labels="labels"
+      @act="emit('sandbox-opponents', $event)"
+    />
+
     <PixiFloatingMenu
       v-if="sandboxMenu"
       :anchor="sandboxMenu.anchor"
@@ -1528,6 +1548,7 @@ import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
 import PixiNumberField from './PixiNumberField.vue';
 import PixiRandomPick from './PixiRandomPick.vue';
+import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
 import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
 import { zoneMoveEvents } from '../helpers/broadcast/zoneMoves.mjs';
@@ -1699,6 +1720,7 @@ const emit = defineEmits([
     'sandbox-pick',
     'sandbox-drop',
     'sandbox-random',
+    'sandbox-opponents',
     'stack-click',
     'toggle-pass-stack',
     'toggle-pass-turn',
@@ -2118,7 +2140,7 @@ const opponentHandCounts = computed(() => {
     if (!layout) return [];
     return displayOpponents.value.flatMap((player, index) => {
         const hand = layout.opponents[index]?.hand;
-        return hand ? [{
+        return hand && !player.passive ? [{
             count: handCount(player),
             id: player.id,
             style: { left: `${Math.round(hand.centerX)}px`, top: `${Math.round(hand.backWidth * 0.5)}px` },
@@ -3493,7 +3515,7 @@ function drawTable(layout, height, seatBoards = []) {
         backgroundLayer.drawPolygon(points);
         backgroundLayer.endFill();
     }
-    for (const x of layout.dividers) {
+    for (const x of displayOpponents.value.every(player => player.passive) ? [] : layout.dividers) {
         backgroundLayer.lineStyle(1, 0xc9a24a, 0.22);
         backgroundLayer.moveTo(x, height * 0.08);
         backgroundLayer.lineTo(x, height * 0.44);
@@ -3803,6 +3825,7 @@ function layoutScene() {
             drawerWidth: drawerCoverWidth(width),
             height,
             opponentCount: opponents.length,
+            passive: opponents.length > 0 && opponents.every(entry => entry.player.passive),
             topReserve: boardStrips.value.some(strip => strip.zone.id === 'sideboard' && strip.count) ? pixiTopRowReserve(height, TOP_ROW) : 0,
             width,
         });
@@ -3835,7 +3858,8 @@ function layoutScene() {
     layoutLinkedExileViews();
     const seatBoards = pixiSeatBoards([
         ...(localEntry ? [{ board: layout.local.board, player: localEntry.player }] : []),
-        ...opponents.map((entry, index) => ({ board: layout.opponents[index]?.board, player: entry.player })),
+        // A passive opponent puts nothing in play: no board to outline.
+        ...opponents.map((entry, index) => ({ board: entry.player.passive ? null : layout.opponents[index]?.board, player: entry.player })),
     ], allPlayers.value);
     // The quadrant plates already name each seat.
     boardTags.value = multi ? [] : seatBoards.map(seat => seat.tag).filter(Boolean);
@@ -4134,7 +4158,7 @@ function updateAnimations() {
 }
 
 function seatCompact(player) {
-    return spectatorMulti.value || (!player.local && multiOpponent.value);
+    return spectatorMulti.value || (!player.local && (multiOpponent.value || Boolean(player.passive)));
 }
 
 function multiSeat(player) {
@@ -4148,7 +4172,8 @@ function seatClasses(player) {
         'pixi-player-hud-opponent': !player.local,
         'pixi-player-hud-targetable': Boolean(player.targetable),
         'pixi-seat-compact': seatCompact(player),
-        'pixi-seat-out': spectatorMulti.value && pixiPlayerEliminated(player),
+        'pixi-seat-out': (spectatorMulti.value || player.passive) && pixiPlayerEliminated(player),
+        'pixi-seat-passive': Boolean(player.passive),
         'pixi-seat-threat': threatPlayerId.value === player.id,
     };
 }
@@ -4166,6 +4191,7 @@ function seatStyle(player) {
     const index = allPlayers.value.indexOf(player);
     const seat = pixiSeatColors(allPlayers.value).get(player.id);
     const quadrant = multiSeat(player);
+    const column = tableLayout.value?.opponents?.[displayOpponents.value.findIndex(candidate => candidate.id === player.id)]?.column;
     if (quadrant && avatar) {
         // A plate in the quadrant's outer column, against its outer edge.
         const { plate } = quadrant;
@@ -4183,6 +4209,7 @@ function seatStyle(player) {
     return {
         '--pixi-player-accent': playerAccent(player, index),
         ...(seat ? { '--seat-color': seat.color } : {}),
+        ...(avatar && player.passive && column ? { maxWidth: px(column.x1 - avatar.x + avatar.radius) } : {}),
         ...(avatar ? {
             '--av': `${Math.round(avatar.radius * 2)}px`,
             left: `${Math.round(avatar.x - avatar.radius)}px`,
@@ -4251,7 +4278,7 @@ function handCount(player) {
 function zoneChips(player) {
     const zones = player?.zones ?? [];
     const order = seatCompact(player) && !spectatorMulti.value
-        ? ['graveyard', 'exile', 'commandZone', 'sideboard', 'revealed']
+        ? [...(player.passive ? ['library'] : []), 'graveyard', 'exile', 'commandZone', 'sideboard', 'revealed']
         : ['library', 'graveyard', 'exile', 'commandZone', 'sideboard', 'revealed'];
     const shortLabels = {
         revealed: labels.value.revealedShort,
@@ -4263,7 +4290,7 @@ function zoneChips(player) {
     };
     return order.flatMap(id => {
         const zone = zones.find(candidate => candidate.id === id);
-        if (!zone && id !== 'library') return [];
+        if (!zone && (id !== 'library' || player.passive)) return [];
         const cards = zone?.cards ?? [];
         const count = Number(zone?.count ?? cards.length);
         if (['commandZone', 'sideboard', 'revealed'].includes(id) && !count) return [];
@@ -4274,7 +4301,8 @@ function zoneChips(player) {
             id,
             label: shortLabels[id],
             // A pile that lies face down opens on what can be done with it.
-            openable: zone?.closed ? Boolean(zone.menu?.length) : id === 'library' ? known : true,
+            // A passive opponent's cards are only counted.
+            openable: player.passive ? false : zone?.closed ? Boolean(zone.menu?.length) : id === 'library' ? known : true,
             zone: zone ?? { cards: [], count: 0, id },
         }];
     });
@@ -4310,6 +4338,18 @@ const { measure: measureBoardZones, places: zonePlaces, seat: seatBox } = usePix
     tableRoot,
 });
 watch(() => boardStrips.value.map(strip => `${strip.zone.id}:${strip.count > 0}`).join(), () => layoutScene(), { flush: 'post' });
+
+// The counts of a passive opponent, corrected one by one on its seat.
+function seatSteppers(player) {
+    const words = { life: labels.value.opponents.life, library: labels.value.libraryShort };
+    // The life total itself is on the portrait.
+    return sandboxBar.value && Array.isArray(player.steppers)
+        ? player.steppers.map(stepper => ({ ...stepper, label: words[stepper.id], count: stepper.id === 'life' ? '' : stepper.count })) : [];
+}
+
+function changeSeat(player, stepper, delta) {
+    emit('sandbox-opponents', { verb: 'change', id: player.id, key: stepper.id, delta });
+}
 
 function seatCounters(player) {
     return pixiSeatCounters(player);
@@ -4868,6 +4908,12 @@ function handlePlayerClick(player, event) {
     if (attackDefender(player.id)) return;
     if (isLiveGame.value && player.targetable) {
         emit('player-click', player.raw ?? player);
+    }
+    // A passive opponent: the one an ability asks for, else its own window.
+    if (sandboxBar.value && player.passive) {
+        if (player.targetable) emit('sandbox-action', { id: `pick-foe:${player.id}` });
+        else emit('sandbox-opponents', { verb: 'open', panel: player.id });
+        return;
     }
     // A sandbox seat's own menu: life and the deck's tokens.
     if (sandboxBar.value?.playerMenu.length && player.local) {
@@ -6131,6 +6177,54 @@ button {
     width: 2.4cqh;
     height: 2.4cqh;
     filter: drop-shadow(0 .2cqh .3cqh rgb(0 0 0 / 60%));
+}
+
+/* A passive opponent's counts, each with its two arrows. */
+.pixi-seat-steppers { display: flex; flex-wrap: wrap; gap: .5cqh .8cqh; }
+.pixi-seat-stepper { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: max(11px, 1.45cqh); white-space: nowrap; }
+.pixi-seat-stepper b { min-width: 2ch; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.pixi-seat-stepper button {
+    min-width: max(24px, 2.4cqh);
+    height: max(22px, 2.4cqh);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: rgb(0 0 0 / 35%);
+    color: inherit;
+    font-size: max(11px, 1.4cqh);
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.pixi-seat-stepper button:hover:not(:disabled) { background: rgb(255 255 255 / 18%); }
+.pixi-seat-stepper button:disabled { opacity: .35; cursor: default; }
+/* The library has its arrows, but on a phone with several opponents: their window has them. */
+.pixi-seat-passive .pixi-zone-chip[data-zone="library"] { display: none; }
+.pixi-seat-note { margin: 0; color: #ffb4a8; font-size: max(11px, 1.45cqh); font-weight: 700; }
+.pixi-seat-passive.pixi-seat-out .pixi-avatar { filter: grayscale(1) brightness(.6); }
+.pixi-seat-passive.pixi-seat-out .pixi-plate-name { text-decoration: line-through; }
+
+/* Three seats over the table: the notice leaves the middle one its name. */
+.pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 34px; right: 14px; left: auto; max-width: min(260px, 20cqw); transform: none; }
+.pixi-table-passive.pixi-table-multi .pixi-sandbox-notice { border-radius: 10px; }
+
+/* A phone on its side: the opponents' seats take the row above the taller board, and the notice leaves it to them. */
+@container (max-height: 520px) and (min-width: 701px) {
+    .pixi-seat-passive .pixi-player-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+    .pixi-seat-passive .pixi-seat-steppers { flex-wrap: nowrap; }
+    .pixi-table-passive.pixi-table-multi .pixi-seat-steppers { display: none; }
+    .pixi-table-passive.pixi-table-multi .pixi-zone-chip[data-zone="library"] { display: inline-flex; }
+    /* One line for each seat: the library and the graveyard; their window has the hand. */
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chips { flex-wrap: nowrap; }
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chip:not([data-zone]) { display: none; }
+    /* What killed it takes the place of its counts; its window has them all. */
+    .pixi-table-passive.pixi-table-multi .pixi-seat-out .pixi-zone-chips,
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-commander-damages { display: none; }
+    /* The notice, however long the host's is, wraps in the margin right of the board. */
+    .pixi-table-passive .pixi-sandbox-bar,
+    .pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 80px; right: 20px; left: auto; width: 98px; }
+    .pixi-table-passive .pixi-sandbox-notice { border-radius: 10px; text-align: center; }
+    .pixi-sandbox.pixi-table-passive .pixi-prompt { top: 48px; right: 26px; left: auto; transform: none; }
 }
 
 /* Symbol and number, with the two arrows beside them. */

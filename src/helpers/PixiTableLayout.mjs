@@ -219,15 +219,18 @@ export const PIXI_SOLO_MAX_HEIGHT = 520;
  * No opponent on a phone on its side (a playtest): the local board takes the
  * opponent's half too, with a bigger hand and bigger cards.
  *
+ * `passive`: opponents without a board (a playtest's). On a phone on its side their seats
+ * fit above that taller local board, one or several.
+ *
  * `drawerWidth` is the width the open "Pile · journal" drawer covers on the
  * right; boards stop before it. `topReserve` is the height a player alone
  * keeps above the board (the sideboard's row).
  */
-export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth = 0, topReserve = 0 }) {
+export function pixiTableLayout({ width, height, opponentCount = 1, drawerWidth = 0, passive = false, topReserve = 0 }) {
     const vw = width / 100;
     const vh = height / 100;
     const multi = opponentCount >= 2;
-    const solo = opponentCount === 0 && height <= PIXI_SOLO_MAX_HEIGHT;
+    const solo = (opponentCount === 0 || passive) && height <= PIXI_SOLO_MAX_HEIGHT;
     const localY0 = solo ? Math.max(12 * vh, topReserve) : 51 * vh;
     // Its cards shrink by what the reserve takes: the board still ends above the hand.
     const soloCards = tall(22 * vh) + tall(17 * vh);

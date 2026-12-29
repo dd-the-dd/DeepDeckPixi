@@ -132,6 +132,8 @@ export function pixiSandboxBar(scene) {
         playerMenu: pixiDockActions(sandbox.playerMenu, PIXI_SANDBOX_MAX_MENU_ITEMS),
         random: sandboxRandom(sandbox.random),
         creatureTypes: names(sandbox.creatureTypes),
+        // The passive opponents (PixiSandboxOpponents.vue), when the host asked for some.
+        opponents: Array.isArray(sandbox.opponents?.foes) ? sandbox.opponents : null,
     };
 }
 

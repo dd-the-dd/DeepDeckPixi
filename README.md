@@ -63,6 +63,18 @@ cards in their real order, numbered from the top. Nothing is shuffled by closing
 Shuffle is one click away there, and "Take it (then shuffle)" does both. The window is
 face down again the next time. In a match the library stays hidden.
 
+**Passive opponents** (`deck.opponents`): zero to three seats that never act, so the player sees
+what the deck does. They use the table's own opponent seats. An attack taps the creatures and
+deals their power at once, to one opponent or split between several; a step that says who
+(`opponent`, `target`, `targetOpponent`, `each`) makes them lose life, draw, discard or mill, and
+the table asks which one only when there is a choice. Their cards are counts, never names: the
+library starts at the deck's size less the opening hand and loses one card each round, their own
+draw (they discard down to seven). One dies at no life, ten poison, the format's commander damage,
+or when it must draw from an empty library; the seat says on which turn and why, and the game goes
+on. Arrows correct every count. The Opponents window changes their number and life, and lists this
+game's damage, mill, cards drawn and mana paid from the pool, turn by turn. They have no blockers
+and no answers. Without `deck.opponents` the table is the one-player playtest, unchanged.
+
 **The card filter** (`PixiCardFilter`, over the pure `PixiSandboxFilter`) is the same in
 every pile's window, the library's Search and the random pick. A box per card type and
 colour, a number (mana value, power, toughness) and a typed creature type; each click on a
@@ -219,6 +231,8 @@ h(PixiSandboxTable, {
         cards: [{ name: 'Mountain', quantity: 20, typeLine: 'Basic Land — Mountain', imageUrl }, ...],
         // zone: 'sideboard' or 'command' (a commander or a companion) keeps a card out of the library
         tokens: [{ name: 'Goblin', typeLine: 'Token Creature — Goblin', power: '1', toughness: '1', imageUrl, makers: ['Goblin Instigator'] }],
+        startingLife: 20,
+        opponents: { count: 1, library: 60, format: 'legacy' },  // Commander: { count: 3, library: 99, commanderDamage: 21 }
     },
     labels,         // the table's text (defaultPixiLabels)
     sandboxLabels,  // the actions, menus and log (defaultPixiSandboxGameLabels)
@@ -242,7 +256,7 @@ acts on the card that slid under it. They do what its menu offers, nothing else.
 `pixiSandboxGameScene`, `pixiSandboxGameAction`) are exported for hosts that
 keep the state themselves. A scene with `sandbox` drawn by `PixiGame` shows its
 commands in the dock, its offers, its pick, the seat's menu and the cards' menus.
-`npm run demo`, then `/?sandbox=1`, plays a sample deck.
+`npm run demo`, then `/?sandbox=1`, plays a sample deck; `&opponents=1` or `3` adds passive opponents.
 
 ## Who controls the stack
 
