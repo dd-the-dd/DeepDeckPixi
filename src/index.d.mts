@@ -58,6 +58,14 @@ export function pixiActivity(activity: unknown, lastFrameAt: number, now?: numbe
 export function pixiActivityKey(activity: PixiActivity | null): string;
 export function pixiActivityNotice(activity: PixiActivity | null, scene: Record<string, unknown> | null, viewMode: string): { kind: 'thinking' | 'computing' | 'waiting'; name: string; playerId: string | null } | null;
 
+export interface PixiManaAmount { symbol: string; amount: number }
+/** A player's pool, in the order of the colours. */
+export function pixiManaPool(player: Record<string, unknown> | null): PixiManaAmount[];
+/** The mana a player paid between two frames that follow each other, from the Engine's events. */
+export function pixiManaPaid(previous: Record<string, unknown> | null, scene: Record<string, unknown> | null, playerId: string): PixiManaAmount[];
+/** The permanents that tap for mana, and those still untapped (`players[].manaSources`). */
+export function pixiManaSources(battlefield?: unknown[], calculatedStats?: Record<string, unknown>): { ready: number; total: number };
+
 /** A visual preference, declared once; the settings menu draws its control. */
 export interface PixiVisualPreference {
     key: string;
@@ -148,6 +156,7 @@ export interface PixiLabels {
      */
     broadcast: Record<string, string>;
     /** Who a live table waits for; `{name}` in `thinking`, `{seconds}` in `seconds`. */
+    seatMana: { paid: string; paidTitle: string; pool: string; sources: string; sourcesTitle: string };
     activity: { behind: string; behindTitle: string; computing: string; playing: string; seconds: string; thinking: string; waiting: string };
     advance: string;
     attackAll: string;
@@ -263,8 +272,9 @@ export interface PixiStoryEntry {
 
 export type PixiPhaseId = 'blockers' | 'combat' | 'end' | 'main' | 'main2' | 'untap';
 
-export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'activity' | 'phases' | 'phaseSteps' | 'broadcast' | 'stackKinds' | 'table'>> & {
+export type PixiLabelOverrides = Partial<Omit<PixiLabels, 'activity' | 'phases' | 'phaseSteps' | 'broadcast' | 'seatMana' | 'stackKinds' | 'table'>> & {
     activity?: Partial<PixiLabels['activity']>;
+    seatMana?: Partial<PixiLabels['seatMana']>;
     broadcast?: Record<string, string>;
     phases?: Partial<PixiLabels['phases']>;
     phaseSteps?: Partial<PixiLabels['phaseSteps']>;

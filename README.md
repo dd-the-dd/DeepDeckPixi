@@ -344,9 +344,16 @@ h(PixiGame, { activity: pixiActivity(packet.activity, lastFrameAt), scene });
   it only once it shows the newest frame.
 - A watched game always keeps the notice, at one place: it names a wait after
   0.3 s, keeps the last one named through quicker steps, and lights the thinking
-  player's plate. `activity.behind` counts the actions received and not shown yet
+  player's plate. `activity.behind` counts the actions received and not shown yet, told from three
   ("+3 to show"); `PixiBroadcastStage` adds its own delayed frames to it.
 - The viewer's own turn shows nothing. The texts are the `activity` labels.
+
+Beside the name of each watched board, the table writes that player's mana: the
+sources still untapped (`players[].manaSources`, from `pixiManaSources`: printed
+abilities only), the pool by colour, and what was just paid, for three seconds. The
+Engine pays in the step that casts the spell, so the pool is most often empty in
+every frame: the amount paid is read from the `manaAbilityActivated` events
+(`pixiManaPaid`). A recording without the events' `detail` shows less.
 
 ## Sound
 

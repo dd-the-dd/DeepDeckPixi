@@ -142,6 +142,13 @@ export const pixiLabelsEn = Object.freeze({
     log: 'Game log',
     logEmpty: 'Nothing yet.',
     manaPool: 'Mana pool',
+    seatMana: {
+        paid: 'Paid',
+        paidTitle: 'Mana paid just now',
+        pool: 'Mana',
+        sources: 'Sources',
+        sourcesTitle: 'Permanents that make mana: untapped / all',
+    },
     manaAdd: 'Add one {color} mana',
     manaRemove: 'Remove one {color} mana',
     manaColors: { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless' },

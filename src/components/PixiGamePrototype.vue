@@ -220,7 +220,7 @@
               >▾</button>
             </span>
           </div>
-          <div v-else-if="manaIcons(player).icons.length" class="pixi-mana-pool" :aria-label="labels.manaPool">
+          <div v-else-if="manaIcons(player).icons.length && !(viewMode === 'spectator' && boardTags.length)" class="pixi-mana-pool" :aria-label="labels.manaPool">
             <img
               v-for="icon in manaIcons(player).icons"
               :key="icon.key"
@@ -1081,22 +1081,27 @@
 
     <!-- Whose board is whose: a name tag in the seat colour at each board's
          outer edge. Spectators only: players already read names on the plates. -->
-    <span
+    <div
       v-for="tag in viewMode === 'spectator' ? boardTags : []"
       :key="tag.id"
-      class="pixi-board-tag"
-      :class="`pixi-board-tag-${tag.side}`"
-      :data-player-id="tag.id"
-      :data-seat="tag.key"
+      class="pixi-board-head"
+      :class="`pixi-board-head-${tag.side}`"
       :style="{ left: `${Math.round(tag.x)}px`, top: `${Math.round(tag.y)}px`, '--seat-color': tag.color }"
       aria-hidden="true"
-    ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}<b
-      v-if="portrait && tableLayout?.grid"
-      class="pixi-board-tag-life"
-    >{{ playerById(tag.id)?.life }}</b><span
-      v-if="portrait && tableLayout?.grid && standings[tag.id]"
-      class="pixi-standing"
-    ><b v-if="standings[tag.id].rank">{{ standings[tag.id].rank }}</b>{{ standings[tag.id].record }}</span></span>
+    >
+      <span
+        class="pixi-board-tag"
+        :class="`pixi-board-tag-${tag.side}`"
+        :data-player-id="tag.id"
+        :data-seat="tag.key"
+      ><i class="pixi-seat-glyph">{{ tag.glyph }}</i> {{ tag.name }}<b
+        v-if="portrait && tableLayout?.grid"
+        class="pixi-board-tag-life"
+      >{{ playerById(tag.id)?.life }}</b><span
+        v-if="portrait && tableLayout?.grid && standings[tag.id]"
+        class="pixi-standing"
+      ><b v-if="standings[tag.id].rank">{{ standings[tag.id].rank }}</b>{{ standings[tag.id].record }}</span></span><PixiSeatMana :labels="labels" :player-id="tag.id" :scene="scene" />
+    </div>
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
     <template v-if="layers.cinematic">
@@ -1539,6 +1544,7 @@ import {
 import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiActivity from './PixiActivity.vue';
+import PixiSeatMana from './PixiSeatMana.vue';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
@@ -7618,9 +7624,17 @@ button {
 }
 
 /* Board name tags: small, in the seat colour, at the board's outer corner. */
-.pixi-board-tag {
+.pixi-board-head {
     position: absolute;
     z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: .8cqh;
+    font-size: max(12px, 1.5cqh);
+    pointer-events: none;
+}
+
+.pixi-board-tag {
     display: inline-flex;
     align-items: center;
     gap: .6cqh;
@@ -7642,8 +7656,8 @@ button {
 
 
 /* Bottom board: just under its near-left corner; the others: just above their far-left corner. */
-.pixi-board-tag-local { transform: translate(0, 35%); }
-.pixi-board-tag-opponent { transform: translate(0, -115%); }
+.pixi-board-head-local { transform: translate(0, 35%); }
+.pixi-board-head-opponent { transform: translate(0, -115%); }
 
 /* The watch dock: one dark-glass bar, every control the same height. */
 .pixi-actions.pixi-spectator-controls {
@@ -8873,7 +8887,9 @@ button {
 
 /* Board names stay left; a grid table shows each life on its tag. */
 .pixi-portrait .pixi-board-tag { max-width: 38cqw; font-size: 1.15cqh; opacity: 1; }
-.pixi-portrait .pixi-board-tag-local { transform: translate(0, -110%); }
+.pixi-portrait .pixi-board-head { font-size: 1.3cqh; }
+/* The lower third sits just below our board: the mana goes above the name, beside the lands. */
+.pixi-portrait .pixi-board-head-local { flex-direction: column-reverse; align-items: flex-start; transform: translate(0, -105%); }
 .pixi-board-tag-life { margin-left: .6cqh; color: var(--ink); font-size: 1.4cqh; font-weight: 900; }
 
 /* The watch dock stays usable but out of the recorded frame. */
