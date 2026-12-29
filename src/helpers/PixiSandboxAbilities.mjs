@@ -53,6 +53,9 @@ export const PIXI_SANDBOX_CHOICE_OPS = Object.freeze(['choose', 'pick']);
 // Steps that ask nothing else: `may` asks yes or no first.
 const YES_NO_OPS = new Set(['loseLife', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'sacrifice', 'tap', 'moveAll', 'revealUntil', 'gainLife', 'counter', 'untap', 'move', 'later', 'random']);
 // "Life equal to that card's mana value": an amount read on the cards the ability just picked.
+// Done to other players too: the host's `who` is kept (see PixiSandboxOpponents.mjs).
+const FOE_OPS = new Set(['draw', 'mill', 'discard', 'hit']);
+const WHO = ['target', 'targetOpponent', 'opponent', 'each'];
 const PER_OPS = new Set(['loseLife', 'gainLife', 'draw', 'hit']);
 const PER = ['manaValue', 'power', 'toughness'];
 export const PIXI_SANDBOX_SEARCH_DESTINATIONS = Object.freeze(['hand', 'battlefield', 'libraryTop', 'graveyard']);
@@ -209,8 +212,9 @@ function manualStep(step) {
 function sandboxStep(step, depth = 0) {
     if (!PIXI_SANDBOX_STEP_OPS.includes(step?.op) || step.op === 'manual') return manualStep(step);
     const op = step.op;
-    if (PLAYER_OPS.has(op) && !['self', 'target', 'each'].includes(step.who ?? 'self')) return manualStep(step);
-    const clean = { op };
+    const foes = FOE_OPS.has(op) && WHO.includes(step.who);
+    if (PLAYER_OPS.has(op) && !foes && !['self', 'target', 'each'].includes(step.who ?? 'self')) return manualStep(step);
+    const clean = { op, ...(foes ? { who: step.who } : {}) };
     if (PER_OPS.has(op) && PER.includes(step.per)) clean.per = step.per;
     else if (ASK_OPS.has(op) && text(step.ask, 20)) clean.ask = text(step.ask, 20);
     else if (COUNTED_OPS.has(op)) {
@@ -447,7 +451,7 @@ export function pixiSandboxStepLabel(step, labels) {
         entryDiscard: 'stepEntryDiscard',
         random: step.from === 'hand' && step.to === 'graveyard' ? 'stepDiscardRandom' : 'stepRandom',
         castFree: 'stepCastFree',
-        hit: step.by === 'life' ? 'stepHitLife' : 'stepHit',
+        hit: step.by !== 'life' ? 'stepHit' : step.who === 'opponent' ? 'stepHitLifeEach' : 'stepHitLife',
     }[step.op];
     if (!key) return '';
     const values = {
@@ -462,7 +466,9 @@ export function pixiSandboxStepLabel(step, labels) {
         per: () => labels[`per${capitalized(step.per)}`] ?? step.per,
         effect: () => pixiSandboxAbilityLabel(step, labels),
     };
-    const label = String(labels[key] ?? step.op).replace(/\{(\w+)\}/gu, (match, name) => values[name]?.() ?? match);
+    const own = String(labels[key] ?? step.op).replace(/\{(\w+)\}/gu, (match, name) => values[name]?.() ?? match);
+    const theirs = step.op !== 'hit' && ['opponent', 'targetOpponent'].includes(step.who);
+    const label = theirs ? String(labels[step.who === 'opponent' ? 'whoOpponents' : 'whoOpponent'] ?? '{effect}').replace('{effect}', () => own) : own;
     const asks = asksNone && !['stepMayChoose', 'stepMayPick'].includes(key);
     return asks ? String(labels.stepMay ?? '{effect}').replace('{effect}', () => label) : label;
 }

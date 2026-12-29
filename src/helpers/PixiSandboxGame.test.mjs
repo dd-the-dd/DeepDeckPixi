@@ -430,8 +430,8 @@ describe('sandbox game', () => {
         expect(state.cards[named('Polluted Delta')[0]].abilities[0].steps[3]).toEqual({
             op: 'search', filter: { types: [], subtypes: ['Island', 'Swamp'], basic: false }, to: 'battlefield', tapped: false, shuffle: true,
         });
-        expect(state.cards[named('Stitcher')[0]].abilities, 'no opponent; unknown op is manual; 60 at most')
-            .toEqual([{ when: 'enters', steps: [{ op: 'mill', count: 60 }] }]);
+        expect(state.cards[named('Stitcher')[0]].abilities, 'unknown op is manual; 60 at most')
+            .toEqual([{ when: 'enters', steps: [{ op: 'mill', count: 60 }] }, { when: 'enters', steps: [{ op: 'mill', who: 'opponent', count: 2 }, { op: 'manual' }] }]);
 
         // The fetchland: one entry runs every step, each step stays on its own.
         const delta = named('Polluted Delta')[0];

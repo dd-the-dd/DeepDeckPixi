@@ -37,6 +37,11 @@ if (query.get('markers') === '1') {
 const sandbox = query.get('sandbox') === '1';
 const scene = shallowRef(initial);
 const demoCard = (key, name, typeLine, quantity, extra = {}) => ({ imageUrl: pixiDemoImageUrl(key), name, quantity, typeLine, ...extra });
+// &opponents=1 (20 life) or 3 (Commander's 40): the sample deck faces passive opponents.
+const demoOpponents = query.has('opponents') && {
+    startingLife: query.get('opponents') === '3' ? 40 : 20,
+    opponents: { count: Number(query.get('opponents')), format: `demo-${query.get('opponents')}`, ...(query.get('opponents') === '3' ? { library: 99, commanderDamage: 21 } : { library: 60 }) },
+};
 const sandboxDeck = {
     name: 'Sample deck',
     cards: [
@@ -204,7 +209,7 @@ const stage = query.get('stage');
 
 createApp({
     render: () => (sandbox
-        ? h(PixiSandboxTable, { brandName: 'DeepDeck', deck: sandboxDeck, ...(query.get('labels') === 'en' ? { labels: pixiLabelsEn } : {}) })
+        ? h(PixiSandboxTable, { brandName: 'DeepDeck', deck: demoOpponents ? { ...sandboxDeck, ...demoOpponents, cards: query.get('opponents') === '3' ? sandboxDeck.cards.map(card => (card.zone === 'sideboard' ? { ...card, power: '3', quantity: 1, toughness: '2', zone: 'command' } : card)) : sandboxDeck.cards } : sandboxDeck, ...(query.get('labels') === 'en' ? { labels: pixiLabelsEn } : {}) })
         : stage
         ? h(PixiBroadcastStage, { ...tableProps(), bufferFrames: 0, settings: stage })
         : h(PixiGame, { ...tableProps(), format: query.get('format') })),
