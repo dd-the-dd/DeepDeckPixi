@@ -3,6 +3,7 @@ import { defaultEngineBaseUrl } from './EngineBaseUrl.mjs';
 import { pixiCardKeywords } from './broadcast/keywords.mjs';
 import { pixiChosenValues } from './PixiGameChoices.mjs';
 import { pixiPlayerMarkers } from './PixiPlayerMarkers.mjs';
+import { pixiManaSources } from './PixiSeatMana.mjs';
 import { pixiTargetRefs } from './PixiTargetRefs.mjs';
 
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
@@ -1626,6 +1627,7 @@ export function projectGameSessionView(view, options = {}) {
                 libraryCount: player.library?.length ?? 0,
                 libraryTop,
                 manaPool: manaPoolView(player.manaPool),
+                manaSources: pixiManaSources(player.battlefield, engineCalculatedStats(view)),
                 maxHandSize: Number(player.maxHandSize ?? 7),
                 playableHand: [...commandZone.cards, ...hand, ...permissionCards],
                 sideboard: zoneView(player.sideboard ?? [], cardCatalog, actions, 'sideboard', playable),

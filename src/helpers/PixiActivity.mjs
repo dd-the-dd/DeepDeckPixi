@@ -11,6 +11,14 @@
 /** Shorter steps show nothing, so the table never flickers. */
 export const PIXI_ACTIVITY_DELAY_MS = 1000;
 
+/**
+ * Watching: the notice stays at its place for the whole game. It names a wait
+ * once it has lasted this long, keeps the last one named meanwhile, and after
+ * `PIXI_WATCH_IDLE_MS` of shorter steps only says the game goes on.
+ */
+export const PIXI_WATCH_DELAY_MS = 300;
+export const PIXI_WATCH_IDLE_MS = 1200;
+
 const PHASES = Object.freeze({ awaitingDecision: 'thinking', computing: 'computing', waiting: 'waiting' });
 
 /**

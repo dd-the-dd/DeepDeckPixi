@@ -8,7 +8,10 @@ import { defaultBroadcastLabels } from './PixiBroadcastLabels.mjs';
 export const defaultPixiLabels = Object.freeze({
     // Who a live table waits for (helpers/PixiActivity.mjs).
     activity: Object.freeze({
+        behind: '+{count} à voir',
+        behindTitle: 'Actions déjà jouées, pas encore montrées',
         computing: 'Le moteur calcule',
+        playing: 'La partie avance',
         seconds: '{seconds} s',
         thinking: '{name} réfléchit',
         waiting: 'En attente…',
@@ -201,6 +204,14 @@ export const defaultPixiLabels = Object.freeze({
     logEmpty: 'Rien pour l’instant.',
     localBattlefield: 'VOTRE BATTLEFIELD',
     manaPool: 'Réserve de mana',
+    // Watching: a player's mana beside their board (components/PixiSeatMana.vue).
+    seatMana: Object.freeze({
+        paid: 'Payé',
+        paidTitle: 'Mana payé à l’instant',
+        pool: 'Mana',
+        sources: 'Sources',
+        sourcesTitle: 'Permanents qui donnent du mana : dégagés / en tout',
+    }),
     manaAdd: 'Ajouter un mana {color}',
     manaRemove: 'Retirer un mana {color}',
     manaColors: { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert', C: 'incolore' },
@@ -479,7 +490,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'opponents', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'opponents', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'seatMana', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

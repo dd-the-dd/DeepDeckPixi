@@ -22,6 +22,7 @@ export { default as PixiNumberField } from './components/PixiNumberField.vue';
 export { default as PixiMatchSound } from './components/PixiMatchSound.vue';
 export * from './helpers/attackAll.mjs';
 export * from './helpers/PixiActivity.mjs';
+export * from './helpers/PixiSeatMana.mjs';
 export * from './helpers/audio/index.mjs';
 export * from './helpers/broadcast/index.mjs';
 export * from './helpers/broadcast/keywords.mjs';

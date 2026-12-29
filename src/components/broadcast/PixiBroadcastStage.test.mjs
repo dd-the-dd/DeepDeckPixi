@@ -260,12 +260,13 @@ describe('PixiBroadcastStage', () => {
         const wrapper = mountStage({ activity, bufferFrames: 3, matchContext: duelContext, scene: all[0], settings: 'broadcast' });
         for (let index = 1; index < 8; index += 1) await wrapper.setProps({ scene: all[index] });
         const table = wrapper.findComponent(PixiGameStub);
-        expect(table.props('activity')).toBeNull();
+        expect(table.props('activity')).toMatchObject({ ...activity, behind: expect.any(Number) });
+        expect(table.props('activity').behind).toBeGreaterThan(0);
         await vi.advanceTimersByTimeAsync(60000);
         await nextTick();
         expect(table.props('activity')).toEqual(activity);
-        await wrapper.setProps({ scene: all[8] });
-        expect(table.props('activity')).toBeNull();
+        await wrapper.setProps({ activity: { ...activity, behind: 2 }, scene: all[8] });
+        expect(table.props('activity').behind).toBeGreaterThan(2);
 
         // A replay waits for no one.
         const replay = mountStage({ activity, frameIndex: 0, scenes: all, settings: 'spectator' });

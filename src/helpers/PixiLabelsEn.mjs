@@ -6,7 +6,10 @@
  */
 export const pixiLabelsEn = Object.freeze({
     activity: {
+        behind: '+{count} to show',
+        behindTitle: 'Actions already played, not shown yet',
         computing: 'Engine is computing',
+        playing: 'The game goes on',
         seconds: '{seconds} s',
         thinking: '{name} is thinking',
         waiting: 'Waiting…',
@@ -139,6 +142,13 @@ export const pixiLabelsEn = Object.freeze({
     log: 'Game log',
     logEmpty: 'Nothing yet.',
     manaPool: 'Mana pool',
+    seatMana: {
+        paid: 'Paid',
+        paidTitle: 'Mana paid just now',
+        pool: 'Mana',
+        sources: 'Sources',
+        sourcesTitle: 'Permanents that make mana: untapped / all',
+    },
     manaAdd: 'Add one {color} mana',
     manaRemove: 'Remove one {color} mana',
     manaColors: { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless' },
