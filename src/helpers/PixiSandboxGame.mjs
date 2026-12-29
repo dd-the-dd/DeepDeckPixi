@@ -154,6 +154,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     pickX: '{card}: choose X',
     pickXValue: 'X = {count}',
     pickXCancel: 'Cancel',
+    pickAmount: '{card}: {effect}. How many?',
+    pickAmountValue: 'OK',
     logResolve: '{name} resolved.',
     logMove: '{name} moved to {zone}.',
     toFree: 'Set aside',
@@ -971,7 +973,7 @@ function withOffers(previous, next, answered) {
     };
     const offerAll = (ids, when, wanted = () => true) => ids.forEach(cardId => (next.cards[cardId]?.abilities ?? [])
         .forEach((ability, index) => {
-            if (ability.when === when && wanted(ability, cardId)) offer({ cardId, ability: index });
+            if (ability.when === when && !ability.zone && wanted(ability, cardId)) offer({ cardId, ability: index });
         }));
     // A new turn: what waited for the next upkeep, then the upkeep and the draw step.
     const newTurn = next.kept && next.turn > previous.turn;
@@ -1262,6 +1264,17 @@ function runAbility(state, run, labels) {
     return current;
 }
 
+// Steps that take cards off the library: no more than it has.
+const FROM_LIBRARY = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort']);
+
+/** The number a step with `ask` waits for: the player's answer, or the X the card was cast with; null while unknown. */
+function amountAsked(card, ability, step, run) {
+    // The `ask` of a choice (`either`) is a mode or a condition.
+    if (!step.ask || step.op === 'either') return undefined;
+    const cast = step.ask === 'x' && ['resolve', 'enters'].includes(ability.when) ? card.castX : null;
+    return run.amounts?.[step.ask] ?? cast ?? null;
+}
+
 /** The steps of one run, up to the end or to the first one that waits for the player. */
 function runSteps(state, run, card, ability, labels) {
     let current = state;
@@ -1271,6 +1284,8 @@ function runSteps(state, run, card, ability, labels) {
             index += step.skip;
             continue;
         }
+        const amount = amountAsked(card, ability, step, run);
+        if (amount === 0) continue;
         const taken = run.chosen?.[index] ?? [];
         if (step.op === 'either' && taken.length >= step.max) {
             index += step.size;
@@ -1287,10 +1302,12 @@ function runSteps(state, run, card, ability, labels) {
         const asks = step.may && !PIXI_SANDBOX_CHOICE_OPS.includes(step.op) && !(run.agreed && index === run.from);
         const { declined, ...done } = asks
             ? { ...current, pending: { op: 'confirm', zone: null, count: 0 } }
+            : amount === null
+                ? { ...current, pending: { op: 'amount', zone: null, count: FROM_LIBRARY.has(step.op) ? current.zones.library.length : PIXI_SANDBOX_MAX_STEP_COUNT } }
             : step.op === 'later'
                 // Kept by its place in the card: the next upkeep offers it.
                 ? log({ ...current, later: [...current.later, { cardId: card.id, ability: run.ability, later: index }] }, fill(labels.logLater, { name: card.name }))
-                : STEPS[step.op](current, card, step, labels);
+                : STEPS[step.op](current, card, amount === undefined ? step : { ...step, count: amount }, labels);
         current = done;
         // The step's own pick (op, zone, count), in the run it belongs to.
         if (current.pending) {
@@ -1304,6 +1321,7 @@ function runSteps(state, run, card, ability, labels) {
                     ...(run.later == null ? {} : { later: run.later }),
                     ...(copy ? { copy } : {}),
                     ...(run.chosen ? { chosen: run.chosen } : {}),
+                    ...(run.amounts ? { amounts: run.amounts } : {}),
                     only: run.only,
                     from: index,
                 },
@@ -1675,7 +1693,9 @@ function reduceAction(state, action, labels) {
             const most = pixiSandboxMaxX(state.mana, due.cost, { change: due.change, needs: handNeeds(state, action.id) });
             if (most > 0) return { ...state, pending: { op: 'x', zone: null, count: most, cardId: action.id, then: action, resume: state.pending } };
         }
-        const [cast, paid] = due ? payCast(counted, card, due, action.x ?? 0, labels) : [counted, ''];
+        const [spent, paid] = due ? payCast(counted, card, due, action.x ?? 0, labels) : [counted, ''];
+        // The X it was cast with, for what it does with it.
+        const cast = Number.isInteger(action.x) || Number.isInteger(card.castX) ? updateCard(spent, action.id, current => ({ ...current, castX: action.x ?? null })) : spent;
         const say = line => `${fill(line, { name: card.name })}${paid}`;
         if (pixiSandboxIsSpell(card.typeLine)) {
             return log(moveCard(cast, action.id, 'stack', labels, true), say(labels.logCast));
@@ -1720,7 +1740,8 @@ function reduceAction(state, action, labels) {
         });
         const copy = action.copy ? state.offers.find(entry => entry.cardId === action.id && entry.copy)?.copy : null;
         if (action.copy && !copy) return state;
-        const played = pixiSandboxZoneOf(state, action.id) === 'hand' ? reduceAction(state, { type: 'play', id: action.id, x: action.x }, labels) : state;
+        // An ability that works from the hand is not a play of the card.
+        const played = pixiSandboxZoneOf(state, action.id) === 'hand' && ability.zone !== 'hand' ? reduceAction(state, { type: 'play', id: action.id, x: action.x }, labels) : state;
         // X or an entry cost asked while playing it comes first.
         if (played.pending) return played.pending.op === 'x' ? { ...played, pending: { ...played.pending, then: action } } : played;
         const ran = runAbility({ ...played, offers, lastPicked: [] },
@@ -1779,6 +1800,13 @@ function reduceAction(state, action, labels) {
         if (run?.op !== 'x' || !Number.isInteger(action.x) || action.x < 0 || action.x > run.count) return state;
         return reduceAction({ ...state, pending: run.resume }, { ...run.then, x: action.x }, labels);
     }
+    // A number the card gives and the table does not know: the step runs with it, and so do those that share it.
+    case 'pickAmount': {
+        const run = state.pending;
+        const step = runStep(state, run);
+        if (run?.op !== 'amount' || !step?.ask || !Number.isInteger(action.count) || action.count < 0 || action.count > run.count) return state;
+        return runAbility({ ...state, pending: null }, { ...run, agreed: true, amounts: { ...run.amounts, [step.ask]: action.count } }, labels);
+    }
     case 'dismiss':
         return { ...state, offers: [] };
     case 'token': {
@@ -1832,16 +1860,16 @@ function pixiSandboxAbilityMenu(card, zone, labels) {
     const fromHand = zone === 'hand' ? (pixiSandboxIsSpell(card.typeLine) ? 'resolve' : 'enters') : null;
     const wanted = fromHand ? [fromHand] : ABILITIES_BY_ZONE[zone] ?? [];
     const abilities = (card.abilities ?? []).map((ability, index) => ({ ability, index }))
-        .filter(({ ability }) => wanted.includes(ability.when));
+        .filter(({ ability }) => (ability.zone ? ability.zone === zone : wanted.includes(ability.when)));
     const whole = abilities.map(({ ability, index }) => ({
         id: `ability:${index}`,
-        label: fill(fromHand ? labels.playThen : labels[WHEN_LABELS[ability.when]] ?? '{effect}', {
+        label: fill(fromHand && !ability.zone ? labels.playThen : labels[WHEN_LABELS[ability.when]] ?? '{effect}', {
             chapters: ability.chapters?.join(', '),
             effect: pixiSandboxAbilityLabel(ability, labels),
         }),
         primary: true,
     }));
-    const steps = fromHand ? [] : abilities.flatMap(({ ability, index }) => (ability.steps.length < 2 ? [] : ability.steps
+    const steps = abilities.flatMap(({ ability, index }) => ((fromHand && !ability.zone) || ability.steps.length < 2 ? [] : ability.steps
         // A choice runs with the whole ability only.
         .map((step, at) => ({ id: `step:${index}:${at}`, label: ability.steps.some(entry => entry.op === 'either') ? '' : pixiSandboxStepLabel(step, labels) }))
         .filter(entry => entry.label)));
@@ -2190,6 +2218,14 @@ function waitingPick(state, labels) {
             matches: () => false,
         };
     }
+    case 'amount': return {
+        ...base,
+        title: fill(labels.pickAmount, { card: card.name, effect: pixiSandboxStepLabel({ ...step, may: false }, labels) }),
+        detail: card.oracleText ?? '',
+        stop: null,
+        number: { id: 'pick-amount', action: labels.pickAmountValue, minimum: 0, maximum: run.count, start: 1 },
+        matches: () => false,
+    };
     case 'mana': return {
         ...base,
         title: fill(labels.pickMana, { card: card.name, count: run.count }),
@@ -2426,6 +2462,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             'cast-free': () => (state.pending?.op === 'castFree' && state.pending.ids.includes(argument) ? { type: 'castFree', id: argument } : null),
             enter: () => (state.pending?.op === 'enterTapped' && /^[01]$/u.test(argument ?? '') ? { type: 'enterTapped', index: Number(argument) } : null),
             'pick-x': () => (state.pending?.op === 'x' && /^\d+$/u.test(argument ?? '') ? { type: 'pickX', x: Number(argument) } : null),
+            'pick-amount': () => (state.pending?.op === 'amount' && /^\d+$/u.test(argument ?? '') ? { type: 'pickAmount', count: Number(argument) } : null),
             // `play-exiled:<cardId>`: a card an ability exiled and lets the player play.
             'play-exiled': () => (canPlayExiled(state, argument) && !state.pending ? { type: 'play', id: argument } : null),
             'pick-mana': () => (state.pending?.op === 'mana' && /^\d+$/u.test(argument ?? '') ? { type: 'pickMana', option: Number(argument) } : null),

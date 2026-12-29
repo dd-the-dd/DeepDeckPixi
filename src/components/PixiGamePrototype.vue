@@ -4414,7 +4414,7 @@ async function openKnownZone(player, zone) {
 // mode; the viewer closes once the pick is made. A next step in the same zone is a new pick.
 const PICK_VIEWER_ZONES = ['library', 'revealed', 'graveyard', 'exile', 'sideboard'];
 watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?.step ?? ''], ([zone, step], [previous]) => {
-    pickNumber.value = sandboxBar.value?.pick?.number?.maximum ?? 0;
+    pickNumber.value = sandboxBar.value?.pick?.number?.start ?? 0;
     const me = allPlayers.value.find(player => player.local);
     if (!me) return;
     if (PICK_VIEWER_ZONES.includes(zone)) {

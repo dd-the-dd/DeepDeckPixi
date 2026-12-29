@@ -134,6 +134,11 @@ The others need no choice, or one click:
 - `castFree`: "Cast it for free", for the cards just taken; X is 0, and they go to exile.
 - `hit`: damage or life loss for a player who is not there: a log line.
 
+A step with `ask` in place of `count` ("create X tokens", "draw a card for each artifact") asks
+for the number first; steps with the same `ask` share the answer, and `x` is the X the card was
+cast with. An ability with a `zone` (`hand` for cycling, `graveyard`, `exile`, `stack`) is on the
+card's menu there, and only there; run from the hand, it does not play the card.
+
 `either` asks one question: which mode (`ask: 'mode'`), or whether the card's condition is met
 (`ask: 'condition'`); only the steps of the answer run. A spell with storm runs its ability once per copy,
 then for itself: a copy that asks nothing goes by itself, and "Stop the copies" ends them.

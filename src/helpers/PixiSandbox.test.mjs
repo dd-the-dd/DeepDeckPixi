@@ -70,6 +70,9 @@ describe('sandbox table', () => {
         expect(pixiSandboxCardMenu(scene, { menu: [{ id: 'tap', label: 'Tap' }] }).map(entry => entry.id)).toEqual(['tap']);
         expect(pixiSandboxCardMenu(scene, { raw: { menu: [{ id: 'exile', label: 'Exile' }] } }).map(entry => entry.id)).toEqual(['exile']);
         expect(pixiSandboxCardMenu(scene, { menu: 'nope' })).toEqual([]);
+        // An ability of several steps is said in full.
+        const label = `End step: ${'Draw 1, '.repeat(12)}…`;
+        expect(pixiSandboxCardMenu(scene, { menu: [{ id: 'ability:0', label }, { id: 'ability:1', label }] }).map(entry => entry.label)).toEqual([label, label]);
     });
 
     test('a floating menu opens at the pointer, flips above or left when the page lacks room, and stays inside', () => {
