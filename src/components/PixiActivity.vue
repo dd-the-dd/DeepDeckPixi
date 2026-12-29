@@ -33,7 +33,7 @@
  * Watching, it never leaves its place while the game lasts.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { PIXI_ACTIVITY_DELAY_MS, PIXI_WATCH_DELAY_MS, PIXI_WATCH_IDLE_MS, pixiActivityKey, pixiActivityNotice } from '../helpers/PixiActivity.mjs';
+import { PIXI_ACTIVITY_DELAY_MS, PIXI_WATCH_DELAY_MS, PIXI_WATCH_IDLE_MS, pixiActivityKey, pixiActivityNotice, pixiNameWithoutNickname } from '../helpers/PixiActivity.mjs';
 
 const props = defineProps({
     activity: { default: null, type: Object },
@@ -106,7 +106,7 @@ const seconds = computed(() => Math.floor(elapsed.value / 1000));
 const parts = computed(() => {
     if (!said.value) return [''];
     const [before, after] = props.labels.activity[said.value.kind].split('{name}');
-    return after === undefined ? [before] : [before, said.value.name, after];
+    return after === undefined ? [before] : [before, watching.value ? pixiNameWithoutNickname(said.value.name) : said.value.name, after];
 });
 const text = computed(() => parts.value.join(''));
 // The table lights this player's plate.
@@ -145,10 +145,11 @@ watch(() => (watching.value && shown.value ? said.value.playerId : null), id => 
     pointer-events: none;
     transform: translateY(-50%);
 }
+.pixi-activity-text > span:not(.pixi-activity-name) { flex: none; }
 .pixi-activity-text { display: flex; min-width: 0; white-space: pre; }
 .pixi-activity-name { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
 /* One width for the whole game: a new name or a new count moves nothing. */
-.pixi-activity.is-watched { width: 24cqw; font-size: max(13px, 1.75cqh); font-weight: 600; }
+.pixi-activity.is-watched { width: 28cqw; max-width: none; font-size: max(13px, 1.75cqh); font-weight: 600; }
 .pixi-activity-behind { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .is-playing .pixi-activity-dots { color: var(--muted); }
 .pixi-activity-seconds { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }

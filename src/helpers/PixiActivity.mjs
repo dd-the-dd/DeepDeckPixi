@@ -52,3 +52,9 @@ export function pixiActivityNotice(activity, scene, viewMode) {
     if (!player?.name) return { kind: 'waiting', name: '', playerId: null };
     return { kind, name: player.name, playerId: player.id };
 }
+
+/** `Ada Byron « Night Owl »` without the nickname, for a narrow slot: the name alone. */
+export function pixiNameWithoutNickname(name = '') {
+    const text = String(name ?? '');
+    return text.replace(/\s*«[^»]*»\s*/gu, ' ').trim() || text;
+}

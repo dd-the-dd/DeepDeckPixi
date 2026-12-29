@@ -8887,6 +8887,11 @@ button {
 
 /* Board names stay left; a grid table shows each life on its tag. */
 .pixi-portrait .pixi-board-tag { max-width: 38cqw; font-size: 1.15cqh; opacity: 1; }
+/* A phone held sideways, in broadcast: the plate already names the seat where the tag would sit, so only the mana stays, past the plate. */
+@container (max-height: 520px) and (min-width: 701px) {
+    .pixi-directed.pixi-spectator-duel .pixi-board-tag { display: none; }
+    .pixi-directed.pixi-spectator-duel .pixi-board-head { margin-left: 22cqw; }
+}
 .pixi-portrait .pixi-board-head { font-size: 1.3cqh; }
 /* The lower third sits just below our board: the mana goes above the name, beside the lands. */
 .pixi-portrait .pixi-board-head-local { flex-direction: column-reverse; align-items: flex-start; transform: translate(0, -105%); }

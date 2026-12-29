@@ -95,6 +95,16 @@ describe('a watched game always keeps the notice', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    test('a watched player goes by name, without the nickname, so the verb has room', async () => {
+        const players = [{ id: 'ai', name: 'Rosalba Colombo « Fantasma Timido »' }, { id: 'me', name: '« Solo »' }];
+        const wrapper = watchGame(wait('ai', 1, 900));
+        await wrapper.setProps({ scene: { players } });
+        await wrapper.setProps({ activity: wait('ai', 3, 900) });
+        expect(said(wrapper)).toBe('Rosalba Colombo is thinking');
+        await wrapper.setProps({ activity: wait('me', 2, 900) });
+        expect(said(wrapper)).toBe('« Solo » is thinking');
+    });
+
     test('nothing but quick steps names nobody, and the Engine is named like a player', async () => {
         const wrapper = watchGame(wait('ai', 1, 500));
         await nextTick();
