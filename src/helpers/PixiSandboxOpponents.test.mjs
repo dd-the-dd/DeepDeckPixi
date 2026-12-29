@@ -172,6 +172,20 @@ describe('what the cards do to them', () => {
         expect([theirs.life, lives(theirs), theirs.opponents[0].library]).toEqual([20, [18], 44]);
     });
 
+    test('an amount the table cannot count is asked first, up to more than one\'s own library, then who', () => {
+        const start = game({ Grind: spell([{ op: 'mill', who: 'targetOpponent', ask: 'that' }]) }, { opponents: COMMANDER });
+        const few = { ...start, zones: { ...start.zones, library: start.zones.library.slice(0, 3) } };
+        const asked = click(cast(few, 'Grind'), 'pick-amount:10');
+        expect(asked.pending.op).toBe('foe');
+        expect(click(asked, 'pick-foe:foe-3').opponents.map(foe => foe.graveyard)).toEqual([0, 0, 10]);
+    });
+
+    test('the menu says when each opponent takes it', () => {
+        const state = game({ Each: spell([{ op: 'hit', who: 'opponent', count: 3, by: 'life' }, { op: 'mill', who: 'opponent', count: 2 }]) }, { opponents: COMMANDER });
+        const id = idOf(state, 'Each');
+        expect(pixiSandboxGameCardMenu(state, state.cards[id], 'stack')[0].label).toContain('Each opponent loses 3, Each opponent: Mill 2');
+    });
+
     test('without an opponent, a step for one is only said', () => {
         const state = cast(game({ Trap: spell([{ op: 'mill', who: 'opponent', count: 13 }]) }, { opponents: { count: 0 } }), 'Trap');
         expect(state.log).toContain('Trap: an opponent, Mill 13.');

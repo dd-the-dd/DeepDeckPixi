@@ -6216,8 +6216,13 @@ button {
     /* One line for each seat: the library and the graveyard; their window has the hand. */
     .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chips { flex-wrap: nowrap; }
     .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-zone-chip:not([data-zone]) { display: none; }
+    /* What killed it takes the place of its counts; its window has them all. */
+    .pixi-table-passive.pixi-table-multi .pixi-seat-out .pixi-zone-chips,
+    .pixi-table-passive.pixi-table-multi .pixi-seat-passive .pixi-commander-damages { display: none; }
+    /* The notice, however long the host's is, wraps in the margin right of the board. */
     .pixi-table-passive .pixi-sandbox-bar,
-    .pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 26px; right: 8px; left: auto; }
+    .pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 80px; right: 20px; left: auto; width: 98px; }
+    .pixi-table-passive .pixi-sandbox-notice { border-radius: 10px; text-align: center; }
     .pixi-sandbox.pixi-table-passive .pixi-prompt { top: 48px; right: 26px; left: auto; transform: none; }
 }
 
