@@ -29,6 +29,7 @@ export * from './helpers/broadcast/keywords.mjs';
 export * from './helpers/broadcast/planProgress.mjs';
 export * from './helpers/EngineBaseUrl.mjs';
 export * from './helpers/GameSessionClient.mjs';
+export * from './helpers/PlayerControl.mjs';
 export * from './helpers/PixiDemoScene.mjs';
 export * from './helpers/PixiGameLayout.mjs';
 export * from './helpers/PixiBroadcastLabels.mjs';

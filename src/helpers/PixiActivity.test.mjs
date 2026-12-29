@@ -15,6 +15,14 @@ describe('who a live table waits for', () => {
         expect(pixiActivityNotice(awaiting('me'), scene, 'spectator')).toMatchObject({ kind: 'thinking', name: 'Ann' });
     });
 
+    test('says who decides for a controlled player', () => {
+        const controlled = { ...awaiting('ai'), forPlayerId: 'me' };
+        expect(pixiActivityNotice(controlled, scene, 'player')).toEqual({ forName: 'Ann', kind: 'deciding', name: 'Robo', playerId: 'ai' });
+        expect(pixiActivityNotice({ ...awaiting('me'), forPlayerId: 'ai' }, scene, 'player')).toBeNull();
+        expect(pixiActivityNotice({ ...awaiting('ai'), forPlayerId: 'unknown' }, scene, 'spectator').kind).toBe('thinking');
+        expect(pixiActivityKey(controlled)).not.toBe(pixiActivityKey(awaiting('ai')));
+    });
+
     test('says nothing once the game is over, or without the prop', () => {
         expect(pixiActivityNotice(awaiting('ai'), { ...scene, outcome: { winnerId: 'me' } }, 'spectator')).toBeNull();
         expect(pixiActivityNotice({ phase: 'finished' }, scene, 'spectator')).toBeNull();

@@ -45,6 +45,8 @@ export interface PixiActivity {
     phase: 'computing' | 'awaitingDecision' | 'finished' | 'waiting';
     /** The player who has a decision to answer (`awaitingDecision`). */
     playerId?: string;
+    /** The player it answers for, when it controls another one. */
+    forPlayerId?: string;
     /** The same for as long as the phase lasts. */
     startedAtUnixMs?: number;
     /** Measured by the Engine when it answered. */
@@ -58,7 +60,12 @@ export function pixiActivity(activity: unknown, lastFrameAt: number, now?: numbe
 /** `Ada Byron « Night Owl »` without the nickname, for a narrow slot. */
 export function pixiNameWithoutNickname(name?: string): string;
 export function pixiActivityKey(activity: PixiActivity | null): string;
-export function pixiActivityNotice(activity: PixiActivity | null, scene: Record<string, unknown> | null, viewMode: string): { kind: 'thinking' | 'computing' | 'waiting'; name: string; playerId: string | null } | null;
+export function pixiActivityNotice(activity: PixiActivity | null, scene: Record<string, unknown> | null, viewMode: string): { kind: 'thinking' | 'deciding' | 'computing' | 'waiting'; name: string; playerId: string | null; forName?: string } | null;
+
+/** The player who answers this decision: `decidedByPlayerId ?? playerId`. */
+export function decidingPlayerId(decision: { playerId?: string; decidedByPlayerId?: string } | null | undefined): string | null;
+/** The player who makes this player's decisions now; null while they make their own. */
+export function controllingPlayerId(state: Record<string, unknown> | null | undefined, playerId: string): string | null;
 
 export interface PixiManaAmount { symbol: string; amount: number }
 /** A player's pool, in the order of the colours. */
@@ -157,9 +164,9 @@ export interface PixiLabels {
      * French elision {de:name}.
      */
     broadcast: Record<string, string>;
-    /** Who a live table waits for; `{name}` in `thinking`, `{seconds}` in `seconds`. */
+    /** Who a live table waits for; `{name}` in `thinking`, `{name}` and `{other}` in `deciding`, `{seconds}` in `seconds`. */
     seatMana: { paid: string; paidTitle: string; pool: string; sources: string; sourcesTitle: string };
-    activity: { behind: string; behindTitle: string; computing: string; playing: string; seconds: string; thinking: string; waiting: string };
+    activity: { behind: string; behindTitle: string; computing: string; deciding: string; playing: string; seconds: string; thinking: string; waiting: string };
     advance: string;
     attackAll: string;
     attackAllCancel: string;

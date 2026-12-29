@@ -11,6 +11,7 @@ export const defaultPixiLabels = Object.freeze({
         behind: '+{count} à voir',
         behindTitle: 'Actions déjà jouées, pas encore montrées',
         computing: 'Le moteur calcule',
+        deciding: '{name} décide pour {other}',
         playing: 'La partie avance',
         seconds: '{seconds} s',
         thinking: '{name} réfléchit',
