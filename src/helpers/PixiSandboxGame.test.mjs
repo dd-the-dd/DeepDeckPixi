@@ -411,7 +411,7 @@ describe('sandbox game', () => {
         const abilities = {
             name: 'Abilities',
             cards: [
-                { name: 'Polluted Delta', quantity: 4, typeLine: 'Land', abilities: [fetch, { when: 'activated', steps: [{ op: 'tap' }] }] },
+                { name: 'Polluted Delta', quantity: 4, typeLine: 'Land', abilities: [fetch, { when: 'activated', steps: [{ op: 'daydream' }] }] },
                 { name: 'Island', quantity: 20, typeLine: 'Basic Land — Island' },
                 { name: 'Mountain', quantity: 16, typeLine: 'Basic Land — Mountain' },
                 { name: 'Tome Scour', quantity: 4, typeLine: 'Sorcery', abilities: [{ when: 'resolve', steps: [{ op: 'mill', count: 5, who: 'target' }] }] },
@@ -425,7 +425,7 @@ describe('sandbox game', () => {
         };
         let state = play(createPixiSandboxGame(abilities, 2), { type: 'keep' });
         const named = name => Object.values(state.cards).filter(card => card.name === name).map(card => card.id);
-        expect(state.cards[named('Polluted Delta')[0]].abilities.map(ability => ability.steps.map(step => step.op)), 'costs alone are no ability')
+        expect(state.cards[named('Polluted Delta')[0]].abilities.map(ability => ability.steps.map(step => step.op)), 'one left whole to the player is not offered')
             .toEqual([['tap', 'loseLife', 'sacrifice', 'search']]);
         expect(state.cards[named('Polluted Delta')[0]].abilities[0].steps[3]).toEqual({
             op: 'search', filter: { types: [], subtypes: ['Island', 'Swamp'], basic: false }, to: 'battlefield', tapped: false, shuffle: true,
@@ -1332,7 +1332,7 @@ describe('sandbox game: other zones, amounts, mana, exiled cards to play, trigge
             { op: 'draw', count: 1 },
         ] }] });
         expect(ability.steps).toEqual([{ op: 'manual' }, { op: 'draw', count: 1 }]);
-        expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'loseLife', count: 1 }] }] }), 'only a cost').toEqual([]);
+        expect(pixiSandboxAbilities({ abilities: [{ when: 'activated', steps: [{ op: 'daydream' }] }] }), 'all of it by hand').toEqual([]);
     });
 
     test('every loyalty ability is offered, at zero and by hand too', () => {

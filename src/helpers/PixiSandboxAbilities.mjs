@@ -41,8 +41,6 @@ export const PIXI_SANDBOX_STEP_OPS = Object.freeze([
     'pick', 'sort', 'shuffle', 'token', 'search', 'entryDiscard', 'moveAll', 'revealUntil', 'gainLife', 'addMana',
     'counter', 'untap', 'move', 'loyalty', 'later', 'random', 'castFree', 'hit', 'either', 'manual',
 ]);
-// Steps that only pay for an ability: an ability made of these alone is not offered.
-const COST_OPS = new Set(['tap', 'sacrifice', 'loseLife', 'discard', 'loyalty', 'manual', 'either', 'goto']);
 // Steps whose `who` names a player; `opponent` has no one to act on in a one-player sandbox.
 const PLAYER_OPS = new Set(['draw', 'mill', 'exileTop', 'look', 'reveal', 'sort', 'shuffle', 'token', 'moveAll', 'revealUntil']);
 const COUNTED_OPS = new Set(['loseLife', 'discard', 'draw', 'mill', 'exileTop', 'look', 'reveal', 'choose', 'pick', 'sort', 'token', 'gainLife', 'counter', 'random', 'hit']);
@@ -381,8 +379,9 @@ export function pixiSandboxAbilities(card) {
     return declared.flatMap(ability => {
         if (!TIMINGS.includes(ability?.when) || !Array.isArray(ability.steps)) return [];
         const compact = sandboxSteps(ability.steps);
-        // A loyalty ability moves the counters even when all it does is left to the player.
-        if (!compact.some(step => step.op === 'loyalty' || !COST_OPS.has(step.op))) return [];
+        // "Sacrifice it" is a price in one ability and all another one does: the host tells them
+        // apart, and sends no ability that only pays. One left whole to the player is not offered.
+        if (!compact.some(step => step.op !== 'manual')) return [];
         const clean = { when: ability.when, steps: compact };
         if (ABILITY_ZONES.includes(ability.zone)) clean.zone = ability.zone;
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;

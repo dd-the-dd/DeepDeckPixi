@@ -473,4 +473,15 @@ describe('an amount only the player knows, and abilities outside the battlefield
         expect(menu(start, 'Ghast')[0].label).toMatch(/^When it triggers: You may: /u);
         expect(zone(click(run(start, 'Ghast'), 'pick-yes'), 'Ghast')).toBe('battlefield');
     });
+
+    test('an upkeep that only makes you lose life, and a trigger that only sacrifices, are offered', () => {
+        const start = game({ Ring: { typeLine: 'Artifact', at: 'battlefield', abilities: [
+            { when: 'upkeep', steps: [{ op: 'loseLife', ask: 'burden', count: 0 }] },
+            { when: 'trigger', steps: [{ op: 'sacrifice' }] },
+            { when: 'activated', steps: [{ op: 'manual', text: 'Grant haste.' }] },
+        ] } });
+        expect(start.cards[idOf(start, 'Ring')].abilities.map(ability => ability.when)).toEqual(['upkeep', 'trigger']);
+        const next = play(start, { type: 'nextTurn' });
+        expect(next.offers).toEqual([expect.objectContaining({ cardId: idOf(start, 'Ring'), ability: 0 })]);
+    });
 });
