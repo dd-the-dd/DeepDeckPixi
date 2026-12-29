@@ -340,10 +340,12 @@ h(PixiGame, { activity: pixiActivity(packet.activity, lastFrameAt), scene });
 
 - An Engine without the field gives a neutral "Waiting…", counted from
   `lastFrameAt` (`Date.now()` when the newest frame arrived).
-- Pass it only when the table shows the newest frame, null otherwise: a replay
-  or a table still playing buffered frames waits for no one.
-  `PixiBroadcastStage` takes the same prop and holds it back while its own
-  delayed frames play.
+- A replay or a paused table waits for no one: pass null. A player's table takes
+  it only once it shows the newest frame.
+- A watched game always keeps the notice, at one place: it names a wait after
+  0.3 s, keeps the last one named through quicker steps, and lights the thinking
+  player's plate. `activity.behind` counts the actions received and not shown yet
+  ("+3 to show"); `PixiBroadcastStage` adds its own delayed frames to it.
 - The viewer's own turn shows nothing. The texts are the `activity` labels.
 
 ## Sound

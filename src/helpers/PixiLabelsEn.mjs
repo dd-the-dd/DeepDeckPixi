@@ -6,7 +6,10 @@
  */
 export const pixiLabelsEn = Object.freeze({
     activity: {
+        behind: '+{count} to show',
+        behindTitle: 'Actions already played, not shown yet',
         computing: 'Engine is computing',
+        playing: 'The game goes on',
         seconds: '{seconds} s',
         thinking: '{name} is thinking',
         waiting: 'Waiting…',

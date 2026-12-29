@@ -8,7 +8,10 @@ import { defaultBroadcastLabels } from './PixiBroadcastLabels.mjs';
 export const defaultPixiLabels = Object.freeze({
     // Who a live table waits for (helpers/PixiActivity.mjs).
     activity: Object.freeze({
+        behind: '+{count} à voir',
+        behindTitle: 'Actions déjà jouées, pas encore montrées',
         computing: 'Le moteur calcule',
+        playing: 'La partie avance',
         seconds: '{seconds} s',
         thinking: '{name} réfléchit',
         waiting: 'En attente…',

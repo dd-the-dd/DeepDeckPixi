@@ -139,7 +139,7 @@
           />
         </div>
         <div class="pixi-player-identity">
-          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority, ranked: standings[player.id] }">
+          <div class="pixi-plate" :class="{ turn: player.active, prio: player.priority, ranked: standings[player.id], thinking: activity && thinkingPlayerId === player.id }">
             <i v-if="viewMode === 'spectator' && seatGlyph(player)" class="pixi-seat-glyph" aria-hidden="true">{{ seatGlyph(player) }}</i>
             <img v-if="player.flag?.url" class="pixi-plate-flag" :src="player.flag.url" :alt="player.flag.name" :title="player.flag.name">
             <strong class="pixi-plate-name">{{ player.name }}</strong>
@@ -575,6 +575,7 @@
       :labels="labels"
       :scene="scene"
       :view-mode="viewMode"
+      @thinking="thinkingPlayerId = $event"
     />
 
     <div v-if="promptVisible && layers.prompt" class="pixi-game-hint pixi-prompt" role="status">
@@ -4242,6 +4243,9 @@ function playerInitial(player) {
     return String(player?.name ?? '?').trim().charAt(0).toUpperCase() || '?';
 }
 
+/** Watching: the player whose decision the game waits for (PixiActivity). */
+const thinkingPlayerId = ref(null);
+
 function manaIcons(player) {
     const result = pixiManaIcons(player?.mana ?? []);
     const base = props.manaSymbolBaseUrl;
@@ -6093,6 +6097,8 @@ button {
     background: linear-gradient(90deg, rgb(201 162 74 / 28%), rgb(201 162 74 / 6%));
     box-shadow: 0 0 1.6cqh rgb(201 162 74 / 45%);
 }
+/* Watching: the player the game waits for. An outline moves nothing. */
+.pixi-plate.thinking { outline: 2px solid #4aa8ff; outline-offset: 2px; }
 
 .pixi-plate.prio {
     border-color: var(--prio);

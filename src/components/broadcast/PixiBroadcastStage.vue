@@ -96,7 +96,7 @@ const props = defineProps({
     scene: { type: Object, default: null },
     /** Live: false pauses the stage's own clock. */
     playing: { type: Boolean, default: true },
-    /** Live: who the game waits for (PixiActivity); shown once the stage has no frame left to play. */
+    /** Live: who the game waits for (PixiActivity); the stage adds its own delayed frames to `behind`. */
     activity: { type: Object, default: null },
     matchContext: { type: Object, default: null },
     /** A preset name, a settings object or `{ preset, ...overrides }`. */
@@ -319,13 +319,13 @@ const tableScene = computed(() => {
     return { ...scene, evaluation: share, evaluationSource: bar.final ? 'result' : 'estimate' };
 });
 
-/** While delayed frames still play, the table is not waiting for anyone. */
+/** Live, whatever the table still has to show: the notice says how many actions it is behind. */
 const shownActivity = computed(() => {
     if (!props.activity || replay.value || openingOnScreen.value) return null;
     // Read first: they tell when the director's last ready frame moves.
     const frames = liveScenes.value.length;
-    if (directed.value && frames && liveFrame.value < (director.value?.readyFrame() ?? 0)) return null;
-    return props.activity;
+    const delayed = directed.value && frames ? Math.max(0, (director.value?.readyFrame() ?? 0) - liveFrame.value) : 0;
+    return delayed ? { ...props.activity, behind: (Number(props.activity.behind) || 0) + delayed } : props.activity;
 });
 
 const overlayPlayers = computed(() => {

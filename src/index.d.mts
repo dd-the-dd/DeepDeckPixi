@@ -49,6 +49,8 @@ export interface PixiActivity {
     startedAtUnixMs?: number;
     /** Measured by the Engine when it answered. */
     elapsedMs?: number;
+    /** Watching: how many actions already received are not shown yet; the wait is the game's own, ahead of them. */
+    behind?: number;
 }
 export const PIXI_ACTIVITY_DELAY_MS: number;
 /** The `activity` prop from the Engine's field, or a neutral wait since `lastFrameAt` (`Date.now()`) without it. */
@@ -146,7 +148,7 @@ export interface PixiLabels {
      */
     broadcast: Record<string, string>;
     /** Who a live table waits for; `{name}` in `thinking`, `{seconds}` in `seconds`. */
-    activity: { computing: string; seconds: string; thinking: string; waiting: string };
+    activity: { behind: string; behindTitle: string; computing: string; playing: string; seconds: string; thinking: string; waiting: string };
     advance: string;
     attackAll: string;
     attackAllCancel: string;
