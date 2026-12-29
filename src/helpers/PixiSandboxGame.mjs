@@ -155,7 +155,7 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     pickXValue: 'X = {count}',
     pickXCancel: 'Cancel',
     pickAmount: '{card}: {effect}. How many?',
-    pickAmountValue: '{count}',
+    pickAmountValue: 'OK',
     logResolve: '{name} resolved.',
     logMove: '{name} moved to {zone}.',
     toFree: 'Set aside',
@@ -2223,7 +2223,7 @@ function waitingPick(state, labels) {
         title: fill(labels.pickAmount, { card: card.name, effect: pixiSandboxStepLabel({ ...step, may: false }, labels) }),
         detail: card.oracleText ?? '',
         stop: null,
-        number: { id: 'pick-amount', action: labels.pickAmountValue, minimum: 0, maximum: run.count },
+        number: { id: 'pick-amount', action: labels.pickAmountValue, minimum: 0, maximum: run.count, start: 1 },
         matches: () => false,
     };
     case 'mana': return {

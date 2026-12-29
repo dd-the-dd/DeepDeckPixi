@@ -1568,7 +1568,7 @@ describe('sandbox game: casting pays from the mana pool', () => {
         const { pick } = pixiSandboxBar(pixiSandboxGameScene(asked));
         expect(zoneOfCard(asked, 'Blaze'), 'nothing moved yet').toBe('hand');
         expect(pick.title).toBe('Blaze: choose X');
-        expect(pick.number).toEqual({ action: 'X = {count}', id: 'pick-x', maximum: 3, minimum: 0 });
+        expect(pick.number).toEqual({ action: 'X = {count}', id: 'pick-x', maximum: 3, minimum: 0, start: 3 });
         expect(play(asked, { type: 'pickX', x: 4 }), 'no more than the pool').toBe(asked);
         const done = play(asked, pixiSandboxGameAction(asked, { kind: 'action', actionId: 'pick-x:2' }));
         expect(done.mana).toEqual({ R: 1 });

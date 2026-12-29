@@ -426,7 +426,7 @@ describe('an amount only the player knows, and abilities outside the battlefield
         expect(menu(start, 'Ring')[0].label).toBe('Draw X, Lose X, Gain X');
         const asked = run(start, 'Ring');
         const pick = pickOf(asked);
-        expect(pick.number).toEqual(expect.objectContaining({ id: 'pick-amount', minimum: 0, maximum: start.zones.library.length }));
+        expect(pick.number).toEqual(expect.objectContaining({ action: 'OK', id: 'pick-amount', minimum: 0, maximum: start.zones.library.length, start: 1 }));
         expect(pick.title).toBe('Ring: Draw X. How many?');
         const two = click(asked, 'pick-amount:2');
         expect([two.zones.hand.length - start.zones.hand.length, two.life - start.life, two.pending.op]).toEqual([2, -2, 'amount']);

@@ -53,7 +53,9 @@ export const PIXI_SANDBOX_MAX_PICK_HINTS = 32;
 function pickedNumber(entry) {
     const [minimum, maximum] = [entry?.minimum, entry?.maximum].map(Number);
     const id = text(entry?.id, 40);
-    return id && minimum <= maximum ? { action: text(entry.action, 80), id, maximum, minimum } : null;
+    // The number shown first: the most, unless the pick names another.
+    const start = Math.min(maximum, Math.max(minimum, Number(entry?.start ?? maximum)));
+    return id && minimum <= maximum ? { action: text(entry.action, 80), id, maximum, minimum, start } : null;
 }
 
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
