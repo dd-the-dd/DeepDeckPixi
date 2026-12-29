@@ -6205,7 +6205,8 @@ button {
 .pixi-seat-passive.pixi-seat-out .pixi-plate-name { text-decoration: line-through; }
 
 /* Three seats over the table: the notice leaves the middle one its name. */
-.pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 34px; right: 14px; left: auto; transform: none; }
+.pixi-table-passive.pixi-table-multi .pixi-sandbox-bar { top: 34px; right: 14px; left: auto; max-width: min(260px, 20cqw); transform: none; }
+.pixi-table-passive.pixi-table-multi .pixi-sandbox-notice { border-radius: 10px; }
 
 /* A phone on its side: the opponents' seats take the row above the taller board, and the notice leaves it to them. */
 @container (max-height: 520px) and (min-width: 701px) {
