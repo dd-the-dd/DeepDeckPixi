@@ -315,6 +315,17 @@ export const defaultPixiLabels = Object.freeze({
     zoneCount: 'Combien',
     zoneCountLess: 'Un de moins',
     zoneCountMore: 'Un de plus',
+    // The number field: its ends, and why a number does not fit.
+    numberMinimum: 'Min',
+    numberMaximum: 'Max',
+    numberWhole: 'Entre un nombre entier.',
+    numberTooLow: 'Le minimum est {count}.',
+    numberTooHigh: 'Le maximum est {count}.',
+    // An X announced to the Engine: the button that sends it, and its refusal.
+    announced: Object.freeze({
+        action: 'Continuer avec X = {count}',
+        refused: 'X = {count} n’est pas permis ou ne peut pas être payé.',
+    }),
     zoneListHidden: 'face cachée',
     zoneListOpen: 'Voir les cartes',
     zoneOperations: 'Opérations sur la zone',

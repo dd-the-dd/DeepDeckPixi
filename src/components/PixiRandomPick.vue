@@ -43,16 +43,7 @@
           {{ fitting == null ? (filter.length ? words.matchesUnknown : '') : words.matches.replace('{count}', String(fitting)) }}
         </p>
         <div class="pixi-random-go">
-          <button type="button" :aria-label="labels.zoneCountLess" :disabled="wanted <= 1" @click="count = wanted - 1">
-            −
-          </button>
-          <label>
-            {{ labels.zoneCount }}
-            <input v-model.number="count" type="number" min="1" :max="size" inputmode="numeric" @change="count = wanted">
-          </label>
-          <button type="button" :aria-label="labels.zoneCountMore" :disabled="wanted >= size" @click="count = wanted + 1">
-            +
-          </button>
+          <PixiNumberField v-model="count" clamp :labels="labels" :label="labels.zoneCount" :minimum="1" :maximum="size" />
           <button type="button" class="primary" :disabled="fitting === 0" @click="pick(false)">
             {{ words.pick.replace('{count}', String(wanted)) }}
           </button>
@@ -119,6 +110,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import PixiCardFilter from './PixiCardFilter.vue';
+import PixiNumberField from './PixiNumberField.vue';
 import { pixiCardFits, pixiFilterWords } from '../helpers/PixiSandboxFilter.mjs';
 
 /**

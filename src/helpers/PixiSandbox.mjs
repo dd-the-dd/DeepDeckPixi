@@ -45,8 +45,14 @@ export function pixiDockActions(entries, max = PIXI_SANDBOX_MAX_ACTIONS) {
     return (Array.isArray(entries) ? entries : []).map(barItem).filter(Boolean).slice(0, max);
 }
 
-// Enough for the values of an X.
 export const PIXI_SANDBOX_MAX_PICK_HINTS = 32;
+/** A number the pick asks for: sent as the action `<id>:<number>`, by the button `action` names. */
+function pickedNumber(entry) {
+    const [minimum, maximum] = [entry?.minimum, entry?.maximum].map(Number);
+    const id = text(entry?.id, 40);
+    return id && minimum <= maximum ? { action: text(entry.action, 80), id, maximum, minimum } : null;
+}
+
 const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sideboard', 'battlefield'];
 
 /**
@@ -55,7 +61,7 @@ const PICK_ZONES = ['library', 'hand', 'revealed', 'graveyard', 'exile', 'sidebo
  * card shows its own buttons, one tap sends it), or answer without a card (`stop`: Stop, Done, Choose none; empty when the
  * ability gives no such way out). `step` names the ability's step, so two in a
  * row in the same zone are two picks. A manual step has no zone: its `text`, the
- * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`). A draw
+ * card's rules text (`detail`) and its one-click `hints` (`hint:<index>`). An X asks for a `number`. A draw
  * that dredge may replace has no zone either: a hint per dredge card, `stop` draws.
  */
 function sandboxPick(pick) {
@@ -67,6 +73,7 @@ function sandboxPick(pick) {
         detail: text(pick.detail, 1000),
         each: pick.each === true,
         hints: (Array.isArray(pick.hints) ? pick.hints : []).map(hintItem).filter(Boolean).slice(0, PIXI_SANDBOX_MAX_PICK_HINTS),
+        number: pickedNumber(pick.number),
         pickable: zone && Array.isArray(pick.pickable) ? pick.pickable.map(String) : [],
         step: text(pick.step, 80),
         stop: pick.stop === null ? '' : text(pick.stop) || 'Stop',

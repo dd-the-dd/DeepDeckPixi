@@ -1107,6 +1107,29 @@ export type PixiSoundSettings = { enabled: boolean; volume: number; chimes: bool
 /** A card as decklists give it; only these fields are read for the theme. */
 export type MusicThemeCard = { typeLine?: unknown; manaCost?: unknown; quantity?: unknown; isToken?: unknown; isGamePiece?: unknown };
 
+/**
+ * The table's one field for a whole number: typed, or a step up and down;
+ * neither end needs to be known. Emits `update:modelValue`, and `confirm` with
+ * the number when `action` or Enter sends it.
+ */
+export const PixiNumberField: DefineComponent<{
+    modelValue: number | string;
+    labels: Record<string, unknown>;
+    label?: string;
+    minimum?: number | null;
+    maximum?: number | null;
+    /** A button for each end that is known. */
+    shortcuts?: boolean;
+    /** Brings a number typed past an end back to it; otherwise it stays, with the reason. */
+    clamp?: boolean;
+    /** The sending button's text, `{count}` standing for the number. */
+    action?: string;
+    /** Why the host refused the number. */
+    error?: string;
+    busy?: boolean;
+    focused?: boolean;
+}>;
+
 /** The `sound` prop of PixiGame and PixiBroadcastStage (see PixiMatchSound.vue). */
 export type PixiTableSound = {
     settings?: Partial<PixiSoundSettings> | null;

@@ -1032,6 +1032,8 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
         faceIndex: showingBackFace ? 1 : 0,
     });
     const chosenValues = options.battlefield ? pixiChosenValues(instance, options.chosenValues) : [];
+    // Told only that a card can be used, the table opens it to learn how.
+    const opens = presentationActions.length === 0 && options.playable?.has(instance.instanceId) === true;
     return {
         ...metadata,
         canonicalRules: definition.rules ?? [],
@@ -1068,19 +1070,20 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
         toughness: definition.toughness ?? null,
         typeLine: definition.typeLine ?? '',
         actionState: {
-            actionable: presentationActions.length > 0,
+            actionable: presentationActions.length > 0 || opens,
             actions: presentationActions.map(action => action.label),
+            ...(opens ? { opens } : {}),
             options: presentationActions,
         },
     };
 }
 
-function zoneView(instances, cardCatalog, actions, sourceZone) {
+function zoneView(instances, cardCatalog, actions, sourceZone, playable) {
     // Local spectator streams deliberately replace private sideboard cards
     // with null. Preserve the zone count without resolving identities/artwork
     // from the catalog or passing a concealed slot to displayCard.
     const cards = instances.filter(instance => instance && typeof instance === 'object').map(instance => {
-        return displayCard(instance, cardCatalog, actions, sourceZone);
+        return displayCard(instance, cardCatalog, actions, sourceZone, {}, { playable });
     });
     return {
         actionable: cards.some(card => card.actionState.actionable),
@@ -1102,9 +1105,9 @@ function engineCalculatedStats(view) {
     return view.state?.calculatedStats ?? {};
 }
 
-function battlefieldView(instances, cardCatalog, actions, calculatedStats = {}, chosenValues = null) {
+function battlefieldView(instances, cardCatalog, actions, calculatedStats = {}, chosenValues = null, playable = null) {
     const cards = instances.map(instance => {
-        return displayCard(instance, cardCatalog, actions, '', calculatedStats, { battlefield: true, chosenValues });
+        return displayCard(instance, cardCatalog, actions, '', calculatedStats, { battlefield: true, chosenValues, playable });
     });
     return {
         creatures: cards.filter(card => /\bcreature\b/iu.test(card.typeLine)),
@@ -1473,6 +1476,23 @@ export function gameSessionSideboardChanges(matchState, cardCatalog = {}) {
     });
 }
 
+/**
+ * The card a seat opened, for a seat told only its playable cards: the
+ * `actions` it offers now, the `choices` already made for it, and the
+ * `numbers` still to announce, each with the actions that wait for it.
+ */
+function openedCard(playableCards, actions) {
+    const opened = playableCards?.opened;
+    if (!opened) return null;
+    return {
+        actions: actions.filter(action => action.cardInstanceId === opened.cardInstanceId),
+        cardInstanceId: opened.cardInstanceId,
+        choices: opened.choices ?? {},
+        numbers: opened.numbers ?? [],
+        refusal: playableCards.refusal ?? null,
+    };
+}
+
 export function projectGameSessionView(view, options = {}) {
     validateSessionView(view);
     const matchScore = gameSessionMatchScore(view.matchState);
@@ -1482,9 +1502,14 @@ export function projectGameSessionView(view, options = {}) {
     const decision = view.decision ?? null;
     const actions = decision?.options ?? [];
     const castCosts = view.castCosts ?? {};
+    // A seat told only its playable cards: the options are the opened one's.
+    const playable = view.playableCards
+        ? new Map((view.playableCards.cards ?? []).map(card => [card.cardInstanceId, card]))
+        : null;
     // A castable card shows the engine's total cost (taxes, reductions).
     const withCastCost = card => {
-        const castCost = castCostChange(card.manaCost, offeredCastCost(card.id, actions, castCosts));
+        const offered = playable?.get(card.id)?.castCost ?? offeredCastCost(card.id, actions, castCosts);
+        const castCost = castCostChange(card.manaCost, offered);
         return castCost ? { ...card, castCost } : card;
     };
     const cardCatalog = options.cardCatalog ?? {};
@@ -1528,13 +1553,13 @@ export function projectGameSessionView(view, options = {}) {
     const players = (state.players ?? []).map((player, playerIndex) => {
         const hand = (player.hand ?? []).map(instance => {
             return {
-                ...withCastCost(displayCard(instance, cardCatalog, actions, 'hand')),
+                ...withCastCost(displayCard(instance, cardCatalog, actions, 'hand', {}, { playable })),
                 knownToViewer: Boolean(instance.flags?.knownToViewer) ||
                     revealedHandPlayerIds.has(player.id) ||
                     knownHandCardIdsByPlayer.get(player.id)?.has(instance.instanceId) === true,
             };
         });
-        const exile = zoneView(player.exile ?? [], cardCatalog, actions, 'exile');
+        const exile = zoneView(player.exile ?? [], cardCatalog, actions, 'exile', playable);
         exile.cards = exile.cards.map(card => {
             const linkedTo = linkedExileSourceByCardId.get(card.id);
             return linkedTo
@@ -1548,7 +1573,7 @@ export function projectGameSessionView(view, options = {}) {
                 : card;
         });
         exile.top = exile.cards.at(-1) ?? null;
-        const graveyard = zoneView(player.graveyard ?? [], cardCatalog, actions, 'graveyard');
+        const graveyard = zoneView(player.graveyard ?? [], cardCatalog, actions, 'graveyard', playable);
         const libraryTopInstance = (player.library ?? []).at(-1) ?? null;
         const libraryTop = libraryTopInstance?.flags?.knownToViewer
             ? {
@@ -1561,6 +1586,7 @@ export function projectGameSessionView(view, options = {}) {
             cardCatalog,
             actions,
             'commandZone',
+            playable,
         );
         commandZone.cards = commandZone.cards.map(withCastCost);
         const permissionCards = [...graveyard.cards, ...exile.cards].filter(card => {
@@ -1588,6 +1614,7 @@ export function projectGameSessionView(view, options = {}) {
                     actions,
                     engineCalculatedStats(view),
                     view.chosenValues,
+                    playable,
                 ),
                 commandZone,
                 exile,
@@ -1601,7 +1628,7 @@ export function projectGameSessionView(view, options = {}) {
                 manaPool: manaPoolView(player.manaPool),
                 maxHandSize: Number(player.maxHandSize ?? 7),
                 playableHand: [...commandZone.cards, ...hand, ...permissionCards],
-                sideboard: zoneView(player.sideboard ?? [], cardCatalog, actions, 'sideboard'),
+                sideboard: zoneView(player.sideboard ?? [], cardCatalog, actions, 'sideboard', playable),
             },
         };
     });
@@ -1691,6 +1718,7 @@ export function projectGameSessionView(view, options = {}) {
                 !gameSessionActionCardId(action);
         }),
         numberChoice,
+        opened: openedCard(view.playableCards, actions),
         passAction: actions.find(action => action.kind === 'passPriority') ?? null,
         players,
         priorityPlayer,
