@@ -55,6 +55,8 @@ export interface PixiActivity {
 export const PIXI_ACTIVITY_DELAY_MS: number;
 /** The `activity` prop from the Engine's field, or a neutral wait since `lastFrameAt` (`Date.now()`) without it. */
 export function pixiActivity(activity: unknown, lastFrameAt: number, now?: number): PixiActivity | null;
+/** `Ada Byron « Night Owl »` without the nickname, for a narrow slot. */
+export function pixiNameWithoutNickname(name?: string): string;
 export function pixiActivityKey(activity: PixiActivity | null): string;
 export function pixiActivityNotice(activity: PixiActivity | null, scene: Record<string, unknown> | null, viewMode: string): { kind: 'thinking' | 'computing' | 'waiting'; name: string; playerId: string | null } | null;
 
