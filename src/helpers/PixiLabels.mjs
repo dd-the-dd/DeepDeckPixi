@@ -502,7 +502,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'opponents', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'seatMana', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = Object.keys(defaultPixiLabels).filter(key => typeof defaultPixiLabels[key] === 'object');
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

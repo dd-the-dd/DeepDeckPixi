@@ -1,3 +1,5 @@
+import { defaultPixiLabels, resolvePixiLabels } from './PixiLabels.mjs';
+import { pixiLabelsEn } from './PixiLabelsEn.mjs';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { describe, expect, test } from 'vitest';
@@ -87,4 +89,11 @@ test('several objects paid for one cost are one declaration, whatever the object
     const grouped = gameSessionActionPresentations([tap('1', ['a', 'b']), tap('2', ['a', 'c'])]);
     expect(grouped).toHaveLength(1);
     expect(grouped[0].engineTargetActions).toHaveLength(2);
+});
+
+test('a host puts every group of labels in its language', () => {
+    const labels = resolvePixiLabels(pixiLabelsEn);
+    for (const [group, texts] of Object.entries(defaultPixiLabels)) {
+        if (typeof texts === 'object') expect(labels[group]).toEqual(pixiLabelsEn[group]);
+    }
 });
