@@ -929,7 +929,8 @@ function engineTargetKeysForActions(actions) {
 const engineTargetIdentityDecision = /^__deepdeck\w*IdentitiesV\d+$/u;
 
 function engineDeclarationSignature(action, targetKeys) {
-    const targetKeySet = new Set(targetKeys);
+    // `cost:0`, `cost:1`… are the objects of one choice, mirrored whole under `cost`.
+    const targetKeySet = new Set(targetKeys.flatMap(key => [key, key.replace(/:\d+$/u, '')]));
     const decisions = Object.entries(action.decisions ?? {})
         .filter(([key]) => !targetKeySet.has(key) && !engineTargetIdentityDecision.test(key))
         .sort(([left], [right]) => left.localeCompare(right));

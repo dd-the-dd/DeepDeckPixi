@@ -341,6 +341,14 @@ export const defaultPixiLabels = Object.freeze({
         action: 'Continuer avec X = {count}',
         refused: 'X = {count} n’est pas permis ou ne peut pas être payé.',
     }),
+    // Objects chosen by clicking them on the table (PixiTableChoiceBar.vue).
+    tableChoice: Object.freeze({
+        between: '{chosen} choisis (de {minimum} à {maximum})',
+        cancel: 'Annuler',
+        confirm: 'Confirmer',
+        exactly: '{chosen} sur {maximum}',
+        undo: 'Défaire',
+    }),
     // Les adversaires passifs d'un essai (PixiSandboxOpponents.vue).
     opponents: {
         title: 'Adversaires et cette partie',

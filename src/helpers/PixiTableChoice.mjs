@@ -1,0 +1,92 @@
+/**
+ * Choosing objects on the table itself: the permanents, cards and piles are
+ * clicked where they are, in any order, and a bar says what is asked and how
+ * many are chosen. The host decides what may be chosen (`targetable` cards)
+ * and what is (`selectionOrder`); nothing here knows a rule of the game.
+ */
+
+/** The piles a choice may ask to look into, in the order they open. */
+const CHOICE_PILES = ['graveyard', 'exile', 'commandZone', 'revealed', 'library', 'sideboard'];
+
+/**
+ * A choice of a set among the sets offered (`options`: arrays of ids), with
+ * `chosen` already picked, in any order: the ids that may still join them, the
+ * fewest and the most that can be chosen, and which options are exactly it.
+ */
+export function pixiSetChoice(options = [], chosen = []) {
+    const picked = new Set(chosen);
+    const legal = new Set();
+    const complete = [];
+    let minimum = Infinity;
+    let maximum = 0;
+    options.forEach((ids, index) => {
+        const option = new Set(ids);
+        minimum = Math.min(minimum, option.size);
+        maximum = Math.max(maximum, option.size);
+        if (![...picked].every(id => option.has(id))) return;
+        if (option.size === picked.size) complete.push(index);
+        for (const id of option) if (!picked.has(id)) legal.add(id);
+    });
+    return { complete, legal: [...legal], maximum, minimum: options.length ? minimum : 0 };
+}
+
+/**
+ * The bar of `scene.tableChoice`, or null. `step` names the question (a new
+ * one opens the pile it is about), `complete` says the chosen set can be sent.
+ * One object among others needs no confirmation: its click is the answer.
+ */
+export function pixiTableChoiceBar(scene) {
+    const choice = scene?.tableChoice;
+    if (!choice || typeof choice !== 'object') return null;
+    const whole = value => Math.max(0, Math.floor(Number(value) || 0));
+    const chosen = whole(choice.chosen);
+    const minimum = whole(choice.minimum);
+    const maximum = Math.max(minimum, whole(choice.maximum));
+    return {
+        actions: (Array.isArray(choice.actions) ? choice.actions : [])
+            .filter(action => action?.id && action.label)
+            .map(action => ({ disabled: Boolean(action.disabled), id: String(action.id), label: String(action.label) })),
+        cancel: Boolean(choice.cancel),
+        chosen,
+        complete: Boolean(choice.complete),
+        confirm: !(minimum === 1 && maximum === 1) || Boolean(choice.confirm),
+        detail: String(choice.detail ?? ''),
+        maximum,
+        minimum,
+        prompt: String(choice.prompt ?? ''),
+        step: String(choice.step ?? ''),
+        undo: chosen > 0,
+    };
+}
+
+/** "1 of 3", or "1 chosen (0 to 2)" when several numbers are allowed; '' for a single click. */
+export function pixiTableChoiceCount(bar, labels) {
+    if (!bar?.confirm || !bar.maximum) return '';
+    const text = bar.minimum === bar.maximum ? labels.exactly : labels.between;
+    return text.replace('{chosen}', bar.chosen).replace('{minimum}', bar.minimum).replace('{maximum}', bar.maximum);
+}
+
+/** The piles holding cards this choice may take: `{ playerId, playerName, local, zone, count }`. */
+export function pixiTableChoicePiles(scene) {
+    return [...(scene?.players ?? [])].sort((left, right) => Number(Boolean(right.local)) - Number(Boolean(left.local)))
+        .flatMap(player => (player.zones ?? [])
+            .filter(zone => CHOICE_PILES.includes(zone.id))
+            .map(zone => ({
+                count: (zone.cards ?? []).filter(card => card.targetable || Number(card.selectionOrder) > 0).length,
+                local: Boolean(player.local),
+                playerId: player.id,
+                playerName: player.name ?? '',
+                zone: zone.id,
+            }))
+            .filter(pile => pile.count))
+        .sort((left, right) => CHOICE_PILES.indexOf(left.zone) - CHOICE_PILES.indexOf(right.zone));
+}
+
+/** True when nothing outside the piles can be chosen: the pile then opens by itself. */
+export function pixiTableChoiceOnlyInPiles(scene) {
+    const players = scene?.players ?? [];
+    return !(scene?.stack ?? []).some(item => item.targetable)
+        && !players.some(player => player.targetable
+            || [...(player.battlefield ?? []), ...(player.hand ?? [])].some(card => card.targetable))
+        && pixiTableChoicePiles(scene).length > 0;
+}

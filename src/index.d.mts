@@ -1196,6 +1196,42 @@ export const PixiNumberField: DefineComponent<{
     focused?: boolean;
 }>;
 
+/**
+ * `scene.tableChoice`: objects the player chooses by clicking them where they
+ * are (`targetable` cards; `selectionOrder` for those chosen). The table emits
+ * `table-choice` with `{ id }`: `undo`, `confirm`, `cancel` or one of `actions`.
+ */
+export type PixiTableChoice = {
+    /** Names the question: a new one opens the pile it is about, and closes it after. */
+    step: string;
+    prompt: string;
+    detail?: string;
+    chosen: number;
+    minimum: number;
+    maximum: number;
+    /** The chosen set can be confirmed as it is. */
+    complete: boolean;
+    cancel?: boolean;
+    /** Keeps the confirmation for a choice of exactly one. */
+    confirm?: boolean;
+    actions?: Array<{ id: string; label: string; disabled?: boolean }>;
+};
+export type PixiTableChoiceBarView = Required<Omit<PixiTableChoice, 'actions'>> & {
+    actions: Array<{ id: string; label: string; disabled: boolean }>;
+    undo: boolean;
+};
+export const PixiTableChoiceBar: DefineComponent<{
+    bar: PixiTableChoiceBarView;
+    labels: Record<string, string>;
+    piles?: Array<{ playerId: string; zone: string; label: string }>;
+}>;
+/** A set chosen in any order among the sets offered: what may still join it, and the options it completes. */
+export function pixiSetChoice(options?: string[][], chosen?: string[]): { complete: number[]; legal: string[]; maximum: number; minimum: number };
+export function pixiTableChoiceBar(scene: unknown): PixiTableChoiceBarView | null;
+export function pixiTableChoiceCount(bar: PixiTableChoiceBarView | null, labels: Record<string, string>): string;
+export function pixiTableChoicePiles(scene: unknown): Array<{ count: number; local: boolean; playerId: string; playerName: string; zone: string }>;
+export function pixiTableChoiceOnlyInPiles(scene: unknown): boolean;
+
 /** The `sound` prop of PixiGame and PixiBroadcastStage (see PixiMatchSound.vue). */
 export type PixiTableSound = {
     settings?: Partial<PixiSoundSettings> | null;

@@ -1,0 +1,90 @@
+import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { describe, expect, test } from 'vitest';
+import PixiGamePrototype from '../components/PixiGamePrototype.vue';
+import { gameSessionActionPresentations } from './GameSessionClient.mjs';
+import { pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
+
+const elves = [['a', 'b', 'c'], ['a', 'b', 'd'], ['a', 'c', 'd'], ['b', 'c', 'd']];
+
+describe('a set chosen on the table', () => {
+    test('any order is allowed, and only a whole option is complete', () => {
+        expect(pixiSetChoice(elves, ['d'])).toEqual({ complete: [], legal: ['a', 'b', 'c'], maximum: 3, minimum: 3 });
+        expect(pixiSetChoice(elves, ['d', 'c', 'a'])).toMatchObject({ complete: [2], legal: [] });
+    });
+    test('up to two may be none, and what no option holds is not legal', () => {
+        const upTo = [[], ['a'], ['b'], ['a', 'b']];
+        expect(pixiSetChoice(upTo)).toEqual({ complete: [0], legal: ['a', 'b'], maximum: 2, minimum: 0 });
+        expect(pixiSetChoice([['a', 'b'], ['c']], ['a'])).toMatchObject({ complete: [], legal: ['b'], minimum: 1 });
+    });
+});
+
+const card = (id, more = {}) => ({ id, name: id, ...more });
+function scene(tableChoice, { graveyard = [], opposing = [], battlefield = [] } = {}) {
+    const zones = cards => [{ id: 'graveyard', count: cards.length, cards }];
+    return { controls: {}, phase: 'main', stack: [], tableChoice, players: [
+        { id: 'you', name: 'You', local: true, life: 20, hand: [], battlefield, zones: zones(graveyard) },
+        { id: 'opp', name: 'Opponent', life: 20, hand: [], battlefield: [], zones: zones(opposing) },
+    ] };
+}
+const labels = { exactly: '{chosen} of {maximum}', between: '{chosen} chosen ({minimum} to {maximum})' };
+
+describe('the table-choice bar', () => {
+    const asked = { step: 's:0', prompt: 'To pay the cost: tap 3 Elves you control', chosen: 1, minimum: 3, maximum: 3 };
+    test('counts, and one object among others needs no confirmation', () => {
+        expect(pixiTableChoiceCount(pixiTableChoiceBar({ tableChoice: asked }), labels)).toBe('1 of 3');
+        expect(pixiTableChoiceCount(pixiTableChoiceBar({ tableChoice: { ...asked, minimum: 0, maximum: 2 } }), labels)).toBe('1 chosen (0 to 2)');
+        expect(pixiTableChoiceBar({ tableChoice: { ...asked, minimum: 1, maximum: 1 } }).confirm).toBe(false);
+        expect(pixiTableChoiceBar({})).toBeNull();
+    });
+    test('undoes, confirms only a complete set, and cancels', async () => {
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: scene({ ...asked, cancel: true }, { battlefield: [card('elf', { targetable: true })] }) } });
+        const bar = wrapper.get('.pixi-actions .pixi-table-choice');
+        expect(bar.text()).toContain('tap 3 Elves');
+        expect(bar.get('[data-choice="confirm"]').attributes('disabled')).toBeDefined();
+        await bar.get('[data-choice="undo"]').trigger('click');
+        await bar.get('[data-choice="cancel"]').trigger('click');
+        await wrapper.setProps({ scene: scene({ ...asked, chosen: 3, complete: true }) });
+        await wrapper.get('[data-choice="confirm"]').trigger('click');
+        expect(wrapper.emitted('table-choice')).toEqual([[{ id: 'undo' }], [{ id: 'cancel' }], [{ id: 'confirm' }]]);
+        wrapper.unmount();
+    });
+    test('a choice in the graveyards opens mine, offers the other one, and closes at the end', async () => {
+        const piles = { graveyard: [card('bolt', { targetable: true })], opposing: [card('daze', { targetable: true })] };
+        const question = scene({ ...asked, minimum: 1, maximum: 1 }, piles);
+        expect(pixiTableChoiceOnlyInPiles(question)).toBe(true);
+        expect(pixiTableChoicePiles(question).map(pile => pile.playerId)).toEqual(['you', 'opp']);
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: question } });
+        await nextTick();
+        expect(wrapper.get('.pixi-zone-inspector-grid').text()).toContain('bolt');
+        expect(wrapper.findAll('.pixi-table-choice')).toHaveLength(1);
+        await wrapper.get('[data-card-id="bolt"]').trigger('click');
+        expect(wrapper.emitted('card-click').at(-1)[0]).toMatchObject({ zone: 'graveyard', card: { id: 'bolt' } });
+        await wrapper.get('[data-pile]').trigger('click');
+        expect(wrapper.get('.pixi-zone-inspector-grid').text()).toContain('daze');
+        await wrapper.setProps({ scene: scene(null, piles) });
+        await nextTick();
+        expect(wrapper.find('.pixi-zone-viewer').exists()).toBe(false);
+        wrapper.unmount();
+    });
+    test('with a choice left on the board no pile opens by itself', async () => {
+        const mixed = scene({ ...asked, minimum: 1, maximum: 1 }, { graveyard: [card('bolt', { targetable: true })], battlefield: [card('elf', { targetable: true })] });
+        const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: mixed } });
+        await nextTick();
+        expect(wrapper.find('.pixi-zone-viewer').exists()).toBe(false);
+        await wrapper.get('[data-pile]').trigger('click');
+        expect(wrapper.get('.pixi-zone-inspector-grid').text()).toContain('bolt');
+        wrapper.unmount();
+    });
+});
+
+test('several objects paid for one cost are one declaration, whatever the objects', () => {
+    const tap = (id, ids) => ({
+        id, kind: 'activateAbility', cardInstanceId: 'druid', label: 'Activate Heritage Druid',
+        decisions: { abilityRuleIndex: 0, cost: ids.map(instanceId => ({ permanent: { instanceId } })) },
+        targets: Object.fromEntries(ids.map((instanceId, index) => [`cost:${index}`, { permanent: { instanceId } }])),
+    });
+    const grouped = gameSessionActionPresentations([tap('1', ['a', 'b']), tap('2', ['a', 'c'])]);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0].engineTargetActions).toHaveLength(2);
+});

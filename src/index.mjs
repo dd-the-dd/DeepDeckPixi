@@ -19,6 +19,7 @@ export {
 export { broadcastImageUrls, preloadBroadcastImages } from './components/broadcast/broadcastImages.mjs';
 export { default as BroadcastCardImage } from './components/broadcast/BroadcastCardImage.vue';
 export { default as PixiNumberField } from './components/PixiNumberField.vue';
+export { default as PixiTableChoiceBar } from './components/PixiTableChoiceBar.vue';
 export { default as PixiMatchSound } from './components/PixiMatchSound.vue';
 export * from './helpers/attackAll.mjs';
 export * from './helpers/PixiActivity.mjs';
@@ -46,6 +47,7 @@ export * from './helpers/PixiQuickPlay.mjs';
 export * from './helpers/PixiStoryRail.mjs';
 export { pixiTargetRefs } from './helpers/PixiTargetRefs.mjs';
 export * from './helpers/PixiMulligan.mjs';
+export * from './helpers/PixiTableChoice.mjs';
 export * from './helpers/PixiSandbox.mjs';
 export * from './helpers/PixiSandboxDrag.mjs';
 export * from './helpers/PixiSandboxGame.mjs';

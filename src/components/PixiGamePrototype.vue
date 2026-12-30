@@ -882,6 +882,15 @@
       <template v-else-if="isPlay">
         <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
+        <!-- Objects chosen by clicking them. With a pile open the bar sits in its viewer, above the veil. -->
+        <PixiTableChoiceBar
+          v-if="tableChoice && !inspectedZone"
+          :bar="tableChoice"
+          :labels="labels.tableChoice"
+          :piles="tableChoicePiles"
+          @choice="id => emit('table-choice', { id })"
+          @pile="openChoicePile"
+        />
         <!-- A sandbox's offers (an ability its card just brought) and the pick a running ability waits for. -->
         <!-- A pick in an open viewer sits in that viewer, above its veil; here otherwise (a discard from the hand). -->
         <div v-if="sandboxBar && ((sandboxBar.pick?.title && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
@@ -1274,6 +1283,15 @@
             {{ labels.close }}
           </button>
         </header>
+        <PixiTableChoiceBar
+          v-if="tableChoice"
+          class="pixi-zone-pick"
+          :bar="tableChoice"
+          :labels="labels.tableChoice"
+          :piles="tableChoicePiles"
+          @choice="id => emit('table-choice', { id })"
+          @pile="openChoicePile"
+        />
         <div v-if="zonePick(inspectedZone)" class="pixi-sandbox-prompt pixi-zone-pick" role="group">
           <p>{{ sandboxBar.pick.title }}</p>
           <p v-if="sandboxBar.pick.text" class="pixi-sandbox-text">
@@ -1368,8 +1386,10 @@
               out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
               pickable: zonePick(inspectedZone) ? sandboxBar.pick.pickable.includes(String(card.id)) : card.playable,
               actionable: card.actionable,
+              chosen: tableChoice && card.selectionOrder > 0,
               targetable: card.targetable,
             }"
+            :aria-pressed="tableChoice && (card.targetable || card.selectionOrder > 0) ? String(card.selectionOrder > 0) : undefined"
             @pointerdown="pressZoneCard(card, inspectedZone, $event)"
             @dragstart.prevent
             @click="handleKnownZoneCardClick(card, inspectedZone, $event)"
@@ -1557,6 +1577,8 @@ import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
 import PixiNumberField from './PixiNumberField.vue';
+import PixiTableChoiceBar from './PixiTableChoiceBar.vue';
+import { pixiTableChoiceBar, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from '../helpers/PixiTableChoice.mjs';
 import PixiRandomPick from './PixiRandomPick.vue';
 import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
@@ -1731,6 +1753,7 @@ const emit = defineEmits([
     'sandbox-random',
     'sandbox-opponents',
     'stack-click',
+    'table-choice',
     'toggle-pass-stack',
     'toggle-pass-turn',
     'toggle-priority',
@@ -4482,6 +4505,28 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
     }
 });
 
+// Objects chosen on the table (`scene.tableChoice`): a choice that is only about piles opens
+// the first one, and what it opened closes with it.
+const tableChoice = computed(() => isLiveGame.value ? pixiTableChoiceBar(hostScene.value) : null);
+const choicePileOpened = ref(false);
+const tableChoicePiles = computed(() => tableChoice.value ? pixiTableChoicePiles(hostScene.value)
+    .filter(pile => inspectedZone.value?.player.id !== pile.playerId || inspectedZone.value.zone.id !== pile.zone)
+    .map(pile => ({ ...pile, label: `${zoneTitle({ player: { ...pile, name: pile.playerName }, zone: { id: pile.zone } })} (${pile.count})` })) : []);
+function openChoicePile(pile) {
+    choicePileOpened.value = true;
+    inspectedZoneKey.value = pixiToggledZoneKey(null, pile.playerId, pile.zone);
+    resetZoneFilters();
+    zoneTurnedUp.value = null;
+    nextTick(() => zoneInspectorElement.value?.focus());
+}
+watch(() => tableChoice.value?.step ?? null, step => {
+    if (step !== null && pixiTableChoiceOnlyInPiles(hostScene.value)) openChoicePile(pixiTableChoicePiles(hostScene.value)[0]);
+    else if (choicePileOpened.value) {
+        choicePileOpened.value = false;
+        closeKnownZone();
+    }
+}, { immediate: true });
+
 // The random panel takes the place of an open zone window.
 watch(() => Boolean(sandboxBar.value?.random), open => { if (open) closeKnownZone(); });
 
@@ -6971,6 +7016,7 @@ button {
 .pixi-sandbox-destinations { display: flex; flex-wrap: wrap; gap: 4px; }
 .pixi-sandbox-destinations button.on { border-color: #f4f1ea; background: #f4f1ea; color: #12161b; }
 
+.pixi-zone-inspector-grid > button.chosen img { box-shadow: 0 0 0 4px #4ade80, 0 0 1.6cqh rgb(74 222 128 / 55%); }
 .pixi-zone-inspector-grid > button.pickable img { box-shadow: 0 0 0 3px #e0b85c, 0 0 1.6cqh rgb(224 184 92 / 55%); }
 
 .pixi-sandbox-prompt button.suggested {
