@@ -11,18 +11,30 @@
       @keydown.esc.stop="emit('close')"
     >
       <strong v-if="title">{{ title }}</strong>
-      <button
-        v-for="entry in items"
-        :key="entry.id"
-        type="button"
-        role="menuitem"
-        :class="{ primary: entry.primary }"
-        :disabled="entry.disabled"
-        :aria-keyshortcuts="entry.shortcut || undefined"
-        @click="emit('choose', entry)"
-      >
-        {{ entry.label }}<small v-if="entry.shortcut">{{ entry.shortcut }}</small>
-      </button>
+      <div v-for="entry in items" :key="entry.id" class="pixi-floating-entry" :class="{ counted: entry.counted }">
+        <button
+          type="button"
+          role="menuitem"
+          :class="{ primary: entry.primary }"
+          :disabled="entry.disabled"
+          :aria-keyshortcuts="entry.shortcut || undefined"
+          @click="choose(entry)"
+        >
+          {{ entry.label }}<small v-if="entry.shortcut">{{ entry.shortcut }}</small>
+        </button>
+        <!-- How many: typed or stepped beside the entry, sent with it. -->
+        <PixiNumberField
+          v-if="entry.counted"
+          :model-value="counts[entry.id] ?? entry.count ?? 1"
+          clamp
+          :labels="labels"
+          :minimum="1"
+          :maximum="entry.maximum ?? null"
+          :aria-label="`${entry.label}: ${labels.zoneCount}`"
+          @update:model-value="counts[entry.id] = $event"
+          @confirm="choose(entry, $event)"
+        />
+      </div>
     </div>
   </Teleport>
 </template>
@@ -30,6 +42,8 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { pixiFloatingMenuPlacement } from '../helpers/PixiSandbox.mjs';
+import { defaultPixiLabels } from '../helpers/PixiLabels.mjs';
+import PixiNumberField from './PixiNumberField.vue';
 
 /**
  * The table's one menu: a card's, a seat's. It opens at `anchor` (page
@@ -39,9 +53,16 @@ import { pixiFloatingMenuPlacement } from '../helpers/PixiSandbox.mjs';
 const props = defineProps({
     anchor: { default: () => ({ x: 0, y: 0 }), type: Object },
     items: { default: () => [], type: Array },
+    /** The table's text, for an entry that takes a number (`counted`, with its `count` and `maximum`). */
+    labels: { default: () => defaultPixiLabels, type: Object },
     title: { default: '', type: String },
 });
 const emit = defineEmits(['choose', 'close']);
+
+const counts = ref({});
+function choose(entry, count = Number(counts.value[entry.id]) || entry.count || 1) {
+    emit('choose', entry.counted ? { ...entry, count } : entry);
+}
 
 const element = ref(null);
 const style = ref({ left: '0px', top: '0px', visibility: 'hidden' });
@@ -118,6 +139,28 @@ defineExpose({ element });
     white-space: nowrap;
 }
 
+.pixi-floating-entry { display: flex; flex: none; align-items: center; gap: 4px; }
+.pixi-floating-entry :deep(.pixi-number-field) { flex-wrap: nowrap; gap: 4px; }
+.pixi-floating-entry :deep(input) {
+    width: 3em;
+    min-height: 32px;
+    padding: 0 6px;
+    border: 1px solid rgb(255 255 255 / 9%);
+    border-radius: 6px;
+    background: #12161b;
+    color: inherit;
+    font: inherit;
+}
+.pixi-floating-menu .pixi-floating-entry :deep(.pixi-number-steps button) {
+    min-width: 28px;
+    padding: 0 6px;
+    border: 1px solid rgb(255 255 255 / 9%);
+    border-radius: 6px;
+    background: #12161b;
+    color: #f4f1ea;
+}
+.pixi-floating-menu .pixi-floating-entry :deep(.pixi-number-steps button:disabled) { opacity: .45; cursor: default; }
+
 .pixi-floating-menu button {
     display: flex;
     flex: none;
@@ -135,6 +178,8 @@ defineExpose({ element });
     text-align: left;
     cursor: pointer;
 }
+
+.pixi-floating-menu .pixi-floating-entry > button { flex: 1; min-width: 0; }
 
 .pixi-floating-menu button small { color: #9c968a; font-size: 11px; }
 

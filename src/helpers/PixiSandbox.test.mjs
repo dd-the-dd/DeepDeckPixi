@@ -11,6 +11,12 @@ import {
 } from './PixiSandbox.mjs';
 
 describe('sandbox table', () => {
+    test('a card entry with its own number keeps it, one without stays bare', () => {
+        const menu = [{ id: 'make-token:0', label: 'Create Treasure (free)', counted: true, count: 2, maximum: 100 }, { id: 'tap', label: 'Tap', count: 4 }];
+        expect(pixiSandboxCardMenu({ sandbox: { actions: [] } }, { menu }).map(({ counted, count, maximum }) => [counted, count, maximum]))
+            .toEqual([[true, 2, 100], [undefined, undefined, undefined]]);
+    });
+
     test('the card at a point: read again each time, on the canvas or in the page, hidden by what covers it', () => {
         const canvas = document.createElement('div');
         const drawn = canvas.appendChild(document.createElement('canvas'));

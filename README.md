@@ -212,6 +212,18 @@ them), `colorless`, `filter` (types, as in an ability), `from` and `notFrom` (`h
 `command`, `exile`). Changes add up, and only the generic part of a cost goes down,
 never below none. The card's menu shows the cost now: "Play for {1}{R}".
 
+A card named among the `makers` of a token of the deck has "Create Treasure (free)" in its
+menu in every zone, one entry per token, with a number beside it (first the count its own
+steps give, else 1). It costs nothing and does not depend on a known ability.
+
+A permanent gives abilities to others with `grants`: `[{ attached: true, abilities, mana }]`
+for the permanent it is attached to, or `filter` (and `other`: not itself) for yours that
+fit. They are on the menu of the card that has them, which pays their costs.
+
+A Saga enters with one lore counter and gets one more each turn after the draw; the chapters
+it reaches are offered. An `activated` ability with `chapters` is on its menu from the first
+of them on, or always when the Saga has no counter left.
+
 There is no options bar. The game commands (keep, mulligan, pass turn, extra
 turn, draw, untap all, resolve, restart) sit in the bottom-right dock a match
 uses, the primary one where the pass button sits. The opening hand is the same as
