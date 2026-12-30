@@ -5,7 +5,7 @@
  * stack or the battlefield; anywhere else the card is its front face again.
  */
 const FACE_KEYS = Object.freeze([
-    'name', 'typeLine', 'imageUrl', 'power', 'toughness', 'loyalty', 'abilities', 'mana', 'manaCost', 'manaValue', 'costChanges', 'showsLibraryTop', 'colors', 'linkedMana',
+    'name', 'typeLine', 'imageUrl', 'power', 'toughness', 'loyalty', 'abilities', 'mana', 'grants', 'manaCost', 'manaValue', 'costChanges', 'showsLibraryTop', 'colors', 'linkedMana',
     'everyType', 'oracleText', 'entersTapped',
 ]);
 export const PIXI_SANDBOX_MAX_FACES = 3;

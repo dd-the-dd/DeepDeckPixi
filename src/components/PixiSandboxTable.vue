@@ -8,7 +8,7 @@
     :brand-logo-url="brandLogoUrl"
     mode="play"
     @sandbox-action="choose({ kind: 'action', actionId: $event?.id })"
-    @sandbox-card-action="choose({ kind: 'card-action', actionId: $event?.actionId, cardId: $event?.cardId })"
+    @sandbox-card-action="choose({ kind: 'card-action', actionId: $event?.actionId, cardId: $event?.cardId, count: $event?.count })"
     @sandbox-zone-action="choose({ kind: 'zone-action', actionId: $event?.actionId, count: $event?.count })"
     @sandbox-pick="choose({ kind: 'pick', cardId: $event?.cardId, to: $event?.to })"
     @sandbox-random="choose({ ...$event, kind: 'random' })"
@@ -37,7 +37,7 @@ import { loadPixiSandboxOpponents, savePixiSandboxOpponents } from '../helpers/P
 
 const props = defineProps({
     // { name, cards: [{ name, quantity, zone, typeLine, imageUrl, power, toughness }],
-    //   tokens: [{ name, typeLine, imageUrl, power, toughness, makers }],
+    //   tokens: [{ name, typeLine, imageUrl, power, toughness, makers }], (`makers`: the cards that offer it)
     //   startingLife, opponents: { count, life, library, commanderDamage, format } }
     deck: {
         required: true,

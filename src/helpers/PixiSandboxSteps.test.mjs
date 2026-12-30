@@ -485,3 +485,108 @@ describe('an amount only the player knows, and abilities outside the battlefield
         expect(next.offers).toEqual([expect.objectContaining({ cardId: idOf(start, 'Ring'), ability: 0 })]);
     });
 });
+
+describe('tokens by hand, Sagas and given abilities', () => {
+    const treasure = { name: 'Treasure', typeLine: 'Token Artifact — Treasure', makers: ['Maker // Back', 'Both'] };
+    const construct = { name: 'Construct', typeLine: 'Token Artifact Creature — Construct', power: '0', toughness: '0', makers: ['Saga', 'Both'] };
+    const withTokens = (state, tokens = [treasure, construct]) => ({
+        ...state,
+        tokenChoices: createPixiSandboxGame({ cards: [], tokens }, 1).tokenChoices,
+    });
+    const menu = (state, name) => pixiSandboxGameCardMenu(state, state.cards[idOf(state, name)], zone(state, name));
+    const entry = (state, name, label) => menu(state, name).find(item => item.label === label);
+    const press = (state, name, label, more = {}) => play(state, pixiSandboxGameAction(state, { kind: 'card-action', cardId: idOf(state, name), actionId: entry(state, name, label).id, ...more }));
+    const tokens = (state, name) => state.zones.battlefield.filter(id => state.cards[id].token && state.cards[id].name === name).length;
+
+    test('a card with tokens offers each of them in every zone, one entry a token', () => {
+        for (const at of ['hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack', 'library', 'sideboard', 'revealed']) {
+            const state = withTokens(game({ Both: { typeLine: 'Artifact', at }, Other: { typeLine: 'Artifact', at } }));
+            const free = name => menu(state, name).filter(item => item.id.startsWith('make-token:')).map(item => [item.label, item.counted, item.count]);
+            expect(free('Both'), at).toEqual([['Create Construct 0/0 (free)', true, 1], ['Create Treasure (free)', true, 1]]);
+            expect(free('Other'), at).toEqual([]);
+        }
+    });
+
+    test('several at once: the number asked for, else the one the card says', () => {
+        const maker = { typeLine: 'Artifact', at: 'graveyard', abilities: [{ when: 'enters', steps: [{ op: 'token', token: 'Treasure', count: 3 }] }] };
+        const state = withTokens(game({ 'Maker // Back': maker }));
+        expect(entry(state, 'Maker // Back', 'Create Treasure (free)').count).toBe(3);
+        expect(tokens(press(state, 'Maker // Back', 'Create Treasure (free)'), 'Treasure')).toBe(3);
+        const five = press(state, 'Maker // Back', 'Create Treasure (free)', { count: 5 });
+        expect([tokens(five, 'Treasure'), zone(five, 'Maker // Back'), five.log.at(-1) ?? five.log[0]]).toEqual([5, 'graveyard', expect.any(String)]);
+        expect(five.log).toContain('Created a token: 5 × Treasure.');
+        expect(tokens(press(state, 'Maker // Back', 'Create Treasure (free)', { count: 9999 }), 'Treasure')).toBeLessThanOrEqual(100);
+    });
+
+    test('the ability comes first and pays; the free one stays, and the step alone is not listed twice', () => {
+        const state = withTokens(game({ Both: { typeLine: 'Artifact', at: 'battlefield', abilities: [{ when: 'activated', steps: [{ op: 'tap' }, { op: 'token', token: 'Construct', count: 1 }] }] } }));
+        const labels = menu(state, 'Both').map(item => item.label).filter(label => /Construct/u.test(label));
+        expect(labels).toEqual(['Tap, Create Construct', 'Create Construct 0/0 (free)']);
+        expect(state.cards[idOf(press(state, 'Both', 'Create Construct 0/0 (free)'), 'Both')].tapped).toBe(false);
+    });
+
+    // Urza's Saga, as the site's projection gives it.
+    const saga = {
+        typeLine: 'Enchantment Land — Urza\'s Saga',
+        mana: ['{C}'],
+        abilities: [
+            { when: 'activated', chapters: [2], steps: [{ op: 'tap' }, { op: 'token', token: 'Construct', power: 0, toughness: 0, count: 1 }] },
+            { when: 'chapter', chapters: [3], steps: [{ op: 'search', filter: { types: ['Artifact'] }, to: 'battlefield' }] },
+            { when: 'chapter', chapters: [3], steps: [{ op: 'sacrifice' }] },
+        ],
+    };
+    const lore = state => state.cards[idOf(state, 'Saga')].counters;
+
+    test('a Saga counts its lore, offers what each chapter gives and its last chapters', () => {
+        let state = withTokens(game({ Saga: saga }));
+        state = play(state, { type: 'play', id: idOf(state, 'Saga') });
+        const made = 'Chapter 2: Tap, Create Construct 0/0';
+        expect(state.cards[idOf(state, 'Saga')].counters).toBe(1);
+        expect(entry(state, 'Saga', made), 'chapter II is not reached').toBeUndefined();
+        expect(entry(state, 'Saga', 'Create Construct 0/0 (free)')).toBeDefined();
+        state = play(state, { type: 'nextTurn' });
+        expect(state.log).toContain('Saga: lore counter 2.');
+        const after = press(state, 'Saga', made);
+        expect([tokens(after, 'Construct'), after.cards[idOf(after, 'Saga')].tapped]).toEqual([1, true]);
+        const token = Object.values(after.cards).find(card => card.token);
+        expect([token.power, token.toughness, token.typeLine]).toEqual(['0', '0', construct.typeLine]);
+        state = play(after, { type: 'nextTurn' });
+        expect(pixiSandboxGameOffers(state).map(offered => offered.label)).toEqual(expect.arrayContaining([expect.stringMatching(/^Saga: Search/u), 'Saga: Sacrifice']));
+        expect(entry(state, 'Saga', made), 'still there in response to chapter III').toBeDefined();
+        const gone = click(state, pixiSandboxGameOffers(state).find(offered => offered.label === 'Saga: Sacrifice').id);
+        expect(zone(gone, 'Saga')).toBe('graveyard');
+        expect(lore(state)).toBe(3);
+    });
+
+    test('a lore counter added by hand reaches the chapter; with none left, every chapter is offered', () => {
+        let state = withTokens(game({ Saga: saga }));
+        state = play(state, { type: 'play', id: idOf(state, 'Saga') });
+        state = press(press(state, 'Saga', 'Add a counter'), 'Saga', 'Add a counter');
+        expect(pixiSandboxGameOffers(state).map(offered => offered.label)).toContain('Saga: Sacrifice');
+        for (let left = 3; left > 0; left -= 1) state = press(state, 'Saga', 'Remove a counter');
+        expect(entry(state, 'Saga', 'Chapter 2: Tap, Create Construct 0/0')).toBeDefined();
+    });
+
+    const draw = { when: 'activated', steps: [{ op: 'tap' }, { op: 'draw', count: 1 }] };
+    const bear = { typeLine: 'Creature — Bear', at: 'battlefield' };
+
+    test('an Equipment gives its ability to the creature it is on, which pays it', () => {
+        const start = game({ Fists: { typeLine: 'Artifact — Equipment', at: 'battlefield', grants: [{ attached: true, abilities: [draw], mana: [] }] }, Bear: bear, Wolf: bear });
+        expect(entry(start, 'Bear', 'Fists: Tap, Draw 1')).toBeUndefined();
+        const worn = play(start, { type: 'attach', id: idOf(start, 'Fists'), target: idOf(start, 'Bear') });
+        expect([entry(worn, 'Wolf', 'Fists: Tap, Draw 1'), entry(worn, 'Fists', 'Fists: Tap, Draw 1')]).toEqual([undefined, undefined]);
+        const used = press(worn, 'Bear', 'Fists: Tap, Draw 1');
+        expect([used.cards[idOf(used, 'Bear')].tapped, used.cards[idOf(used, 'Fists')].tapped, used.zones.hand.length]).toEqual([true, false, start.zones.hand.length + 1]);
+    });
+
+    test('mana and abilities for your creatures, not for the rest; a filter not read gives nothing', () => {
+        const rite = rest => ({ typeLine: 'Enchantment', at: 'battlefield', grants: [{ filter: { types: ['Creature'] }, abilities: [draw], mana: ['{G}'], ...rest }] });
+        const state = game({ Rite: rite(), Bear: bear, Rock: { typeLine: 'Artifact', at: 'battlefield' } });
+        const tapped = press(state, 'Bear', 'Tap for {G}');
+        expect([tapped.mana, entry(state, 'Rock', 'Tap').label, entry(state, 'Rock', 'Rite: Tap, Draw 1')]).toEqual([{ G: 1 }, 'Tap', undefined]);
+        const unread = game({ Rite: rite({ filter: { colour: 'odd' } }), Bear: bear });
+        expect(entry(unread, 'Bear', 'Rite: Tap, Draw 1')).toBeUndefined();
+        const lord = game({ Lord: { ...bear, grants: rite({ other: true }).grants }, Bear: bear });
+        expect([Boolean(entry(lord, 'Bear', 'Lord: Tap, Draw 1')), Boolean(entry(lord, 'Lord', 'Lord: Tap, Draw 1'))]).toEqual([true, false]);
+    });
+});

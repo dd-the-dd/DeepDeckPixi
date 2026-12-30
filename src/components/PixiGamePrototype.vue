@@ -1510,6 +1510,7 @@
       v-if="sandboxMenu"
       :anchor="sandboxMenu.anchor"
       :items="sandboxMenu.items"
+      :labels="labels"
       :title="sandboxMenu.title"
       @choose="chooseSandboxMenuEntry"
       @close="closeSandboxMenu"
@@ -2777,7 +2778,9 @@ function applyBadgeScale(view, scale) {
     view.markerBadge?.scale.set(Math.min(factor, view.markerBadge.widestScale));
     (view.counterBadges ?? []).forEach((badge, index) => {
         badge.scale.set(factor);
-        badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + (view.groupBadge?.visible ? 34 : 13) * factor + index * 22 * factor);
+        // Below the group's number, or below the eye of a known card, which would hide the count.
+        const under = view.groupBadge?.visible ? 34 * factor : (view.knownBadge ? 28 : 0) + 13 * factor;
+        badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + under + index * 22 * factor);
     });
     if (view.choiceBadge) {
         view.choiceBadge.scale.set(Math.min(factor, view.choiceBadge.widestScale));
@@ -3113,7 +3116,7 @@ function createCardView(model, options = {}) {
         createSelectionOrderBadge(visual, model.selectionOrder, width, height);
     }
     if (model.knownToViewer) {
-        createKnownCardBadge(visual, width, height);
+        view.knownBadge = createKnownCardBadge(visual, width, height);
     }
     if (!showsBack && model.castCost) {
         view.castCostBadge = createCastCostBadge(visual, model.castCost, width, height);
@@ -4695,6 +4698,8 @@ function emitCardAction(entry, payload) {
         actionId: entry.id,
         card: payload.card,
         cardId: payload.card?.id,
+        // How many, for an entry with its own number.
+        ...(entry.counted ? { count: entry.count } : {}),
         player: payload.player,
         zone: payload.zone,
     });
@@ -7342,6 +7347,8 @@ button {
 }
 
 .pixi-drawer-open .pixi-counter-inspector { top: 76cqh; }
+/* Above the playtest's dock (two rows) and the effects it offers; it opens upwards. */
+.pixi-sandbox.pixi-drawer-open .pixi-counter-inspector { top: auto; bottom: 31cqh; }
 .pixi-counter-inspector summary { padding: .55rem .8rem; cursor: pointer; }
 .pixi-counter-inspector summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .pixi-counter-list { max-height: min(45cqh, 22rem); overflow-y: auto; padding: 0 .8rem .65rem; }

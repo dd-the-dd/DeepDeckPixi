@@ -5,7 +5,7 @@
  * an action does: it emits the action id and the host updates the scene.
  */
 export const PIXI_SANDBOX_MAX_ACTIONS = 16;
-export const PIXI_SANDBOX_MAX_MENU_ITEMS = 32;
+export const PIXI_SANDBOX_MAX_MENU_ITEMS = 48;
 
 function text(value, max = 60) {
     return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -152,7 +152,13 @@ export function pixiSandboxCardMenu(scene, card) {
     if (!pixiSandboxBar(scene)) return [];
     const menu = card?.menu ?? card?.raw?.menu;
     return (Array.isArray(menu) ? menu : [])
-        .map(entry => item(entry, LONG_LABEL))
+        .map(entry => {
+            const line = item(entry, LONG_LABEL);
+            // An entry with its own number: how many, first and at most.
+            return line && entry.counted === true && Number.isInteger(entry.count) && Number.isInteger(entry.maximum)
+                ? { ...line, counted: true, count: entry.count, maximum: entry.maximum }
+                : line;
+        })
         .filter(Boolean)
         .slice(0, PIXI_SANDBOX_MAX_MENU_ITEMS);
 }

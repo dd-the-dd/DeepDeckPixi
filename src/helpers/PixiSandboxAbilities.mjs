@@ -391,11 +391,10 @@ export function pixiSandboxAbilities(card) {
         const filter = WATCHING.has(ability.when) ? pixiSandboxCardFilter(ability.filter) : null;
         if (filter) clean.filter = filter;
         if (ability.when === 'arrives' && ability.other === true) clean.other = true;
-        if (ability.when === 'chapter') {
-            const chapters = (Array.isArray(ability.chapters) ? ability.chapters : []).filter(chapter => Number.isInteger(chapter) && chapter > 0).slice(0, MAX_FILTERS);
-            if (!chapters.length) return [];
-            clean.chapters = chapters;
-        }
+        const chapters = (Array.isArray(ability.chapters) ? ability.chapters : []).filter(chapter => Number.isInteger(chapter) && chapter > 0).slice(0, MAX_FILTERS);
+        if (ability.when === 'chapter' && !chapters.length) return [];
+        // On an activated one: the chapters of the Saga that give it.
+        if (chapters.length && ['chapter', 'activated'].includes(ability.when)) clean.chapters = chapters;
         return [clean];
     }).slice(0, MAX_ABILITIES);
 }

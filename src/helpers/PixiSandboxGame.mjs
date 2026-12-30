@@ -6,6 +6,7 @@ import {
     PIXI_SANDBOX_MAX_STEP_COUNT,
     PIXI_SANDBOX_SEARCH_DESTINATIONS,
     pixiSandboxAbilities,
+    pixiSandboxCardFilter,
     pixiSandboxAbilityLabel,
     pixiSandboxByHand,
     pixiSandboxFillsFilters,
@@ -81,7 +82,7 @@ import {
 export const PIXI_SANDBOX_OPENING_HAND = PIXI_OPENING_HAND;
 export const PIXI_SANDBOX_STARTING_LIFE = 20;
 export const PIXI_SANDBOX_MAX_CARDS = 500;
-export const PIXI_SANDBOX_MAX_TOKEN_CHOICES = 15;
+export const PIXI_SANDBOX_MAX_TOKEN_CHOICES = 60;
 
 /** The sandbox's own English text. `{count}`, `{name}` and `{turn}` are filled in. */
 export const defaultPixiSandboxGameLabels = Object.freeze({
@@ -193,6 +194,8 @@ export const defaultPixiSandboxGameLabels = Object.freeze({
     effectLook: 'Look at the top {count}',
     effectToken: 'Create {name}',
     effectTokens: 'Create {count} {name}',
+    makeToken: 'Create {name} (free)',
+    logLore: '{name}: lore counter {count}.',
     stepTap: 'Tap',
     stepSacrifice: 'Sacrifice',
     stepLoseLife: 'Lose {count}',
@@ -505,6 +508,24 @@ function sourceCard(card) {
     };
 }
 
+const MAX_GRANTS = 4;
+
+/**
+ * What a card gives other permanents while it is in play: the one it is `attached` to, or yours
+ * that fit `filter` (`other`: but not itself), each group with its `abilities` and its `mana`.
+ */
+function pixiSandboxGrants(card) {
+    return (Array.isArray(card?.grants) ? card.grants : []).slice(0, MAX_GRANTS).flatMap(grant => {
+        const abilities = pixiSandboxAbilities({ abilities: grant?.abilities });
+        const mana = pixiSandboxManaOptions({ mana: grant?.mana });
+        if (!abilities.length && !mana.length) return [];
+        if (grant.attached === true) return [{ attached: true, abilities, mana }];
+        const filter = pixiSandboxCardFilter(grant.filter);
+        // A filter the table cannot read gives nothing, rather than an ability to every permanent.
+        return grant.filter && !filter ? [] : [{ filter, other: grant.other === true, abilities, mana }];
+    });
+}
+
 /** What a card, or one of its faces, is and does. */
 function cardRules(card) {
     const abilities = pixiSandboxAbilities(card);
@@ -520,6 +541,7 @@ function cardRules(card) {
         manaValue: Math.max(0, Number(card.manaValue) || 0),
         abilities: untold ? [...abilities, pixiSandboxByHand()] : abilities,
         mana: pixiSandboxManaOptions(card),
+        grants: pixiSandboxGrants(card),
         manaCost: text(card.manaCost, 100),
         costChanges: pixiSandboxCostChanges(card),
         showsLibraryTop: card.showsLibraryTop === true,
@@ -548,10 +570,36 @@ const exiledWith = (state, id) => state.zones.exile.filter(entry => state.cards[
  * imprint) that many mana of a colour of the cards exiled with it.
  */
 function manaOf(state, card) {
-    if (!card?.linkedMana) return card?.mana ?? [];
+    const own = card?.linkedMana ? linkedMana(state, card) : card?.mana ?? [];
+    const given = card ? grantsFor(state, card).flatMap(({ grant }) => grant.mana) : [];
+    return given.length ? [...new Set([...own, ...given])] : own;
+}
+
+function linkedMana(state, card) {
     const colors = new Set(exiledWith(state, card.id).flatMap(id => state.cards[id].colors ?? []));
     return [...MANA_COLORS].filter(color => colors.has(color)).map(color => `{${color}}`.repeat(card.linkedMana));
 }
+
+/** What the permanents in play give this one (`{ source, grant, at }`): by an attachment, or as one of yours that fits. */
+function grantsFor(state, card) {
+    if (!state.zones.battlefield.includes(card.id)) return [];
+    return state.zones.battlefield.flatMap(id => (state.cards[id]?.grants ?? []).map((grant, at) => ({ source: state.cards[id], grant, at })))
+        .filter(({ source, grant }) => (grant.attached
+            ? source.attachedTo === card.id
+            : !(grant.other && source.id === card.id) && pixiSandboxSearchMatches(grant.filter, card)));
+}
+
+/**
+ * An ability a card can run: its own by its place, or one another permanent gives it, by
+ * `<source>~<grant>~<place>`. The steps under way go on when that permanent has left.
+ */
+function abilityOf(state, cardId, key, later) {
+    const [source, grant, place] = String(key).split('~');
+    const given = place === undefined ? null : state.cards[source]?.grants?.[grant]?.abilities[place];
+    return pixiSandboxRunAbility(place === undefined ? state.cards[cardId] : { abilities: { [key]: given } }, key, later);
+}
+
+const abilityKey = argument => (/^\d+$/u.test(argument) ? Number(argument) : argument);
 
 /**
  * The deck's tokens as "Create" choices: one per distinct token (name, type and
@@ -598,6 +646,7 @@ function newCard(id, source, origin, token = false) {
         manaValue: source.manaValue ?? 0,
         abilities: source.abilities ?? [],
         mana: source.mana ?? [],
+        grants: source.grants ?? [],
         manaCost: source.manaCost ?? '',
         costChanges: source.costChanges ?? [],
         showsLibraryTop: source.showsLibraryTop === true,
@@ -844,6 +893,23 @@ function zoneMove(state, from, to, count, labels) {
 /** What the turn does not pass over: a draw that may be a dredge, a permanent that enters tapped or not. */
 const asksFirst = state => ['dredge', 'enterTapped'].includes(state.pending?.op);
 
+/** A Saga: its counters are lore counters, and reaching a chapter offers it. */
+const isSaga = card => /—.*\bSaga\b/u.test(frontFace(card?.typeLine));
+
+/** The counters a permanent enters with; one put back from the free area keeps its own. */
+function entryCounters(card, from) {
+    if (isSaga(card)) return from === PIXI_SANDBOX_FREE ? card.counters : 1;
+    return Number(card.loyalty) || card.counters;
+}
+
+/** After the draw step, one more lore counter on each Saga (CR 714.3b); its chapters are then offered. */
+function addLore(state, labels) {
+    return state.zones.battlefield.filter(id => isSaga(state.cards[id])).reduce((current, id) => {
+        const count = current.cards[id].counters + 1;
+        return log(updateCard(current, id, card => ({ ...card, counters: count })), fill(labels.logLore, { name: current.cards[id].name, count }));
+    }, state);
+}
+
 /** The untap-and-draw of a new turn; `line` is the log template, `waits` the one when the draw waits for the player (dredge). `foes`: the opponents had theirs before it. */
 function takeTurn(state, labels, line, waits, foes = false) {
     // A draw still waiting for its answer is not skipped by passing the turn.
@@ -858,7 +924,7 @@ function takeTurn(state, labels, line, waits, foes = false) {
     const next = drawOrAsk(begun, 1, current => (current.zones.library.length
         ? log(drawCards(current, 1), fill(line, { turn }))
         : log(current, labels.logEmpty)));
-    return next.pending ? log(next, fill(waits, { turn })) : next;
+    return addLore(next.pending ? log(next, fill(waits, { turn })) : next, labels);
 }
 
 /** Where a spell goes once it resolved: exile for one cast by an ability that says so. */
@@ -885,8 +951,8 @@ function moveCard(state, id, to, labels, quiet = false) {
     const cards = leavingPlay
         ? { ...state.cards, [id]: { ...card, tapped: false, plusOne: 0, counters: 0, arrivedTurn: null, attachedTo: null } }
         : enteringPlay
-            // A planeswalker enters with its loyalty.
-            ? { ...state.cards, [id]: { ...card, arrivedTurn: state.turn, counters: Number(card.loyalty) || card.counters, playableUntil: null, tapped: false } }
+            // A planeswalker enters with its loyalty, a Saga with its first lore counter.
+            ? { ...state.cards, [id]: { ...card, arrivedTurn: state.turn, counters: entryCounters(card, from), playableUntil: null, tapped: false } }
             : { ...state.cards, [id]: card.playableUntil != null ? { ...card, playableUntil: null } : card };
     if (to === 'libraryTop') zones.library = [id, ...zones.library];
     else if (to === 'libraryBottom') zones.library = [...zones.library, id];
@@ -1019,6 +1085,12 @@ function withOffers(previous, next, answered) {
         // A card whose ability the player just ran is not offered it again.
         offerAll(next.zones[zone].filter(id => !previous.zones[zone].includes(id) && !(action?.type === 'ability' && action.id === id)), when);
     }
+    // The chapters a Saga just reached, by entering, by the turn or by the player's own counter.
+    for (const id of next.zones.battlefield.filter(entry => isSaga(next.cards[entry]))) {
+        const before = previous.zones.battlefield.includes(id) ? previous.cards[id].counters : 0;
+        const now = next.cards[id].counters;
+        if (now > before) offerAll([id], 'chapter', ability => ability.chapters.some(chapter => chapter > before && chapter <= now));
+    }
     if (next.spellsThisTurn > previous.spellsThisTurn && action?.id) {
         offerAll(next.zones.battlefield, 'cast', (ability, id) => id !== action.id && pixiSandboxSearchMatches(ability.filter, next.cards[action.id]));
     }
@@ -1053,7 +1125,7 @@ function canPlayExiled(state, id) {
 /** An offer the table can still run: an ability of a card that exists, or an exiled card to play. */
 function standingOffer(state, entry) {
     if (entry.copy) return state.zones.stack.includes(entry.cardId);
-    return entry.play ? canPlayExiled(state, entry.cardId) : Boolean(pixiSandboxRunAbility(state.cards[entry.cardId], entry.ability, entry.later));
+    return entry.play ? canPlayExiled(state, entry.cardId) : Boolean(abilityOf(state, entry.cardId, entry.ability, entry.later));
 }
 
 const fits = (state, ids, filter, except = null) => ids.filter(id => id !== except && pixiSandboxSearchMatches(filter, state.cards[id]));
@@ -1308,7 +1380,7 @@ const castableFree = (state, id) => state.zones.exile.includes(id) && !/\bLand\b
  */
 function runAbility(state, run, labels) {
     const card = state.cards[run.cardId];
-    const ability = pixiSandboxRunAbility(card, run.ability, run.later);
+    const ability = abilityOf(state, run.cardId, run.ability, run.later);
     if (!ability) return { ...state, pending: null };
     const copy = pixiStormCopies(state, card, ability, run);
     const started = copy && !run.copy ? log(state, fill(labels.logCopies, { name: card.name, count: copy.of })) : state;
@@ -1404,7 +1476,7 @@ function pickOption(state, option, labels) {
     const step = runStep(state, run);
     const taken = run.chosen?.[run.from] ?? [];
     if (!step?.options[option] || taken.includes(option)) return state;
-    const { steps } = pixiSandboxRunAbility(card, run.ability, run.later);
+    const { steps } = abilityOf(state, run.cardId, run.ability, run.later);
     const effect = pixiSandboxOptionLabel(steps, run.from, option, labels) || labels.pickConditionNothing;
     const said = log({ ...state, pending: null }, fill(labels.logMode, { name: card.name, effect }));
     return runAbility(said, { ...run, agreed: false, chosen: { ...run.chosen, [run.from]: [...taken, option] }, from: run.from + step.options[option].at }, labels);
@@ -1427,7 +1499,7 @@ function castFree(state, id, labels) {
 
 /** The step a parked run waits on. */
 function runStep(state, run) {
-    return pixiSandboxRunAbility(state.cards[run?.cardId], run?.ability, run?.later)?.steps[run.from] ?? null;
+    return abilityOf(state, run?.cardId, run?.ability, run?.later)?.steps[run.from] ?? null;
 }
 
 /** Ends the step a pick answered, then runs the rest of the ability; `skip` more steps when it was declined. */
@@ -1794,7 +1866,7 @@ function reduceAction(state, action, labels) {
         return makeTokens(state, { token: action.name, count: action.count }, labels);
     // A card's ability: all its steps, or one (`step`), from where the card stands.
     case 'ability': {
-        const ability = pixiSandboxRunAbility(state.cards[action.id], action.ability, action.later);
+        const ability = abilityOf(state, action.id, action.ability, action.later);
         if (!ability || state.pending) return state;
         const only = Number.isInteger(action.step);
         // One of the times it was offered.
@@ -1883,7 +1955,9 @@ function reduceAction(state, action, labels) {
         return { ...state, offers: [] };
     case 'token': {
         const choice = state.tokenChoices[action.index];
-        return choice ? addTokens(state, [choice], labels, fill(labels.logToken, { name: choice.name })) : state;
+        if (!choice) return state;
+        const count = Math.max(1, Math.min(PIXI_SANDBOX_MAX_STEP_COUNT, Math.floor(Number(action.count)) || 1));
+        return addTokens(state, Array.from({ length: count }, () => choice), labels, fill(labels.logToken, { name: count > 1 ? `${count} × ${choice.name}` : choice.name }));
     }
     case 'copyToken': {
         const source = state.cards[action.id];
@@ -1928,22 +2002,30 @@ function reduceAction(state, action, labels) {
  * its steps, then each step of a multi-step ability alone. From the hand, a
  * card's spell or "enters" ability plays it first ("Play: Mill 3").
  */
-function pixiSandboxAbilityMenu(card, zone, labels) {
+function pixiSandboxAbilityMenu(state, card, zone, labels, freeTokens) {
     const fromHand = zone === 'hand' ? (pixiSandboxIsSpell(card.typeLine) ? 'resolve' : 'enters') : null;
     const wanted = fromHand ? [fromHand] : ABILITIES_BY_ZONE[zone] ?? [];
-    const abilities = (card.abilities ?? []).map((ability, index) => ({ ability, index }))
-        .filter(({ ability }) => (ability.zone ? ability.zone === zone : wanted.includes(ability.when)));
-    const whole = abilities.map(({ ability, index }) => ({
+    // What a chapter gives comes with it; a Saga whose lore counters were all taken off offers everything.
+    const reached = ({ chapters, when }) => when !== 'activated' || !chapters || !card.counters || Math.min(...chapters) <= card.counters;
+    const abilities = [
+        ...(card.abilities ?? []).map((ability, index) => ({ ability, index })),
+        ...(zone === 'battlefield' ? grantsFor(state, card) : [])
+            .flatMap(({ source, grant, at }) => grant.abilities.map((ability, place) => ({ ability, index: `${source.id}~${at}~${place}`, from: source.name }))),
+    ].filter(({ ability }) => (ability.zone ? ability.zone === zone : wanted.includes(ability.when)) && reached(ability));
+    const whole = abilities.map(({ ability, index, from }) => ({
         id: `ability:${index}`,
-        label: fill(fromHand && !ability.zone ? labels.playThen : labels[WHEN_LABELS[ability.when]] ?? '{effect}', {
+        label: fill(from ? labels.suggestion : fromHand && !ability.zone ? labels.playThen : labels[WHEN_LABELS[ability.chapters ? 'chapter' : ability.when]] ?? '{effect}', {
+            card: from,
             chapters: ability.chapters?.join(', '),
             effect: pixiSandboxAbilityLabel(ability, labels),
         }),
         primary: true,
     }));
+    // A token the card can always make for free is not offered a second time as a step alone.
+    const twice = step => step.op === 'token' && freeTokens.has(step.token.toLowerCase());
     const steps = abilities.flatMap(({ ability, index }) => ((fromHand && !ability.zone) || ability.steps.length < 2 ? [] : ability.steps
         // A choice runs with the whole ability only.
-        .map((step, at) => ({ id: `step:${index}:${at}`, label: ability.steps.some(entry => entry.op === 'either') ? '' : pixiSandboxStepLabel(step, labels) }))
+        .map((step, at) => ({ id: `step:${index}:${at}`, label: ability.steps.some(entry => entry.op === 'either') || twice(step) ? '' : pixiSandboxStepLabel(step, labels) }))
         .filter(entry => entry.label)));
     return [...whole, ...steps];
 }
@@ -1965,7 +2047,9 @@ function attackItems(state, card, labels) {
 export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiSandboxGameLabels) {
     // Before the opening hand is kept, a card only shows itself; then the cards for the bottom are chosen.
     if (!state.kept) return zone === 'hand' && state.toBottom > 0 ? [{ id: 'bottom', label: labels.bottom, primary: true }] : [];
-    const items = pixiSandboxAbilityMenu(card, zone, labels);
+    const tokens = pixiSandboxTokenMenu(state, card, labels);
+    const freeTokens = new Set(tokens.map(({ id }) => state.tokenChoices[Number(id.split(':')[1])].name.toLowerCase()));
+    const items = pixiSandboxAbilityMenu(state, card, zone, labels, freeTokens);
     if (zone === 'library' && card.id !== shownLibraryTop(state)) items.push({ id: 'tutor', label: labels.takeIt, primary: true });
     else if (PLAYABLE_FROM.has(zone)) {
         const due = castCost(state, card, zone);
@@ -2000,6 +2084,7 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
             if (card.attachedTo) items.push({ id: 'unattach', label: labels.unattach });
         }
     }
+    items.push(...tokens);
     for (const move of DESTINATIONS) {
         if (move.to === zone) continue;
         items.push({ id: `move:${move.to}`, label: labels[move.label], shortcut: move.shortcut });
@@ -2146,7 +2231,7 @@ export function pixiSandboxGameOffers(state, labels = defaultPixiSandboxGameLabe
             }
             const label = play ? fill(labels.playExiled, { name: card.name }) : fill(labels.suggestion, {
                 card: card.name,
-                effect: pixiSandboxAbilityLabel(pixiSandboxRunAbility(card, ability, later), labels),
+                effect: pixiSandboxAbilityLabel(abilityOf(state, cardId, ability, later), labels),
             });
             return {
                 id: play ? `play-exiled:${cardId}` : `offer:${cardId}:${ability}${later == null ? '' : `:${later}`}`,
@@ -2158,6 +2243,34 @@ export function pixiSandboxGameOffers(state, labels = defaultPixiSandboxGameLabe
     ];
 }
 
+const tokenLabel = ({ name, power, toughness }) => pixiSandboxTokenName({ token: name, power, toughness });
+
+/** How many of a token the card's own text makes at once, when a step says it. */
+function tokensMade(card, name) {
+    const steps = list => list.flatMap(step => [step, ...(step.options ?? []).flatMap(option => steps(option.steps ?? []))]);
+    const made = steps((card.abilities ?? []).flatMap(ability => ability.steps))
+        .find(step => step.op === 'token' && !step.ask && step.token.toLowerCase() === name.toLowerCase());
+    return made?.count ?? 1;
+}
+
+/**
+ * The tokens the deck gives this card (`makers`), each to create by hand and for
+ * free wherever the card is, whether or not its ability is known (`counted`: how many).
+ */
+function pixiSandboxTokenMenu(state, card, labels) {
+    const maker = (card.front?.name ?? card.name).toLowerCase();
+    const made = state.tokenChoices.map((choice, index) => ({ choice, index })).filter(({ choice }) => choice.makers.some(name => name.toLowerCase() === maker));
+    const twice = ({ choice, index }) => made.some(other => other.index !== index && tokenLabel(other.choice) === tokenLabel(choice));
+    return made.map(entry => ({
+        id: `make-token:${entry.index}`,
+        // Two tokens of one name and size are told apart by their type.
+        label: fill(labels.makeToken, { name: twice(entry) ? `${tokenLabel(entry.choice)}, ${entry.choice.typeLine}` : tokenLabel(entry.choice) }),
+        counted: true,
+        count: tokensMade(card, entry.choice.name),
+        maximum: PIXI_SANDBOX_MAX_STEP_COUNT,
+    }));
+}
+
 /** The player's own menu (a click on the seat's portrait): life, the mana pool and the deck's tokens. */
 export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGameLabels) {
     if (!state.kept) return [];
@@ -2165,10 +2278,7 @@ export function pixiSandboxGamePlayerMenu(state, labels = defaultPixiSandboxGame
         { id: 'life:-1', label: labels.lifeDown },
         { id: 'life:+1', label: labels.lifeUp },
         ...(Object.keys(state.mana ?? {}).length ? [{ id: 'empty-mana', label: labels.emptyMana }] : []),
-        ...state.tokenChoices.map((choice, index) => {
-            const stats = choice.power != null && choice.toughness != null ? ` ${choice.power}/${choice.toughness}` : '';
-            return { id: `token:${index}`, label: fill(labels.effectToken, { name: `${choice.name}${stats}` }) };
-        }),
+        ...state.tokenChoices.map((choice, index) => ({ id: `token:${index}`, label: fill(labels.effectToken, { name: tokenLabel(choice) }) })),
     ];
 }
 
@@ -2343,7 +2453,7 @@ function waitingPick(state, labels) {
     };
     case 'either': {
         const taken = run.chosen?.[run.from] ?? [];
-        const { steps } = pixiSandboxRunAbility(card, run.ability, run.later);
+        const { steps } = abilityOf(state, run.cardId, run.ability, run.later);
         const mode = step.ask === 'mode';
         const options = step.options.map((option, index) => {
             const effect = pixiSandboxOptionLabel(steps, run.from, index, labels) || labels.pickConditionNothing;
@@ -2382,7 +2492,7 @@ function sceneCard(state, id, zone, labels) {
     const card = state.cards[id];
     const counters = {};
     if (card.plusOne > 0) counters['+1/+1'] = card.plusOne;
-    if (card.counters > 0) counters[/\bPlaneswalker\b/u.test(frontFace(card.typeLine)) ? 'loyalty' : 'charge'] = card.counters;
+    if (card.counters > 0) counters[/\bPlaneswalker\b/u.test(frontFace(card.typeLine)) ? 'loyalty' : isSaga(card) ? 'lore' : 'charge'] = card.counters;
     const kind = zone === 'hand' ? 'hand' : zone === 'battlefield' ? pixiSandboxRow(card) : 'zone';
     const raw = { id, name: card.name, token: card.token, typeLine: card.typeLine };
     if (card.power != null) Object.assign(raw, { power: card.power, toughness: card.toughness });
@@ -2550,7 +2660,7 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
             // `offer:<cardId>:<ability>`: only an ability still offered.
             offer: () => {
                 const [, cardId, index, place] = String(event.actionId).split(':');
-                const ability = Number(index);
+                const ability = abilityKey(index);
                 const later = place === undefined ? undefined : Number(place);
                 const offered = state.offers.some(entry => entry.cardId === cardId && entry.ability === ability && entry.later === later);
                 return offered && !state.pending ? { type: 'ability', id: cardId, ability, ...(later === undefined ? {} : { later }) } : null;
@@ -2643,12 +2753,13 @@ export function pixiSandboxGameAction(state, event, seed = () => Math.floor(Math
     case 'plus-one': return { type: 'counter', id, kind: 'plusOne', delta: argument === 'remove' ? -1 : 1 };
     case 'counter': return { type: 'counter', id, kind: 'counters', delta: argument === 'remove' ? -1 : 1 };
     case 'copy-token': return { type: 'copyToken', id };
+    case 'make-token': return { type: 'token', index: Number(argument), count: event.count ?? offered.find(item => item.id === event.actionId).count };
     case 'attach': return { type: 'attach', id, target: argument };
     case 'unattach': return { type: 'unattach', id };
-    case 'ability': return { type: 'ability', id, ability: Number(argument) };
+    case 'ability': return { type: 'ability', id, ability: abilityKey(argument) };
     case 'step': {
         const [, ability, step] = String(event.actionId).split(':');
-        return { type: 'ability', id, ability: Number(ability), step: Number(step) };
+        return { type: 'ability', id, ability: abilityKey(ability), step: Number(step) };
     }
     case 'move': return { type: 'move', id, to: argument };
     default: return null;
