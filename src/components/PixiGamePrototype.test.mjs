@@ -2066,12 +2066,12 @@ describe('zone lists', () => {
         wrapper.unmount();
     });
 
-    test('a watched duel shows a revealed library top on the scoreboard', () => {
+    test('a watched duel shows a revealed library top by its player', () => {
         const scene = matchScene();
         scene.viewMode = 'spectator';
         scene.players[1].zones = [{ cards: [{ id: 'top', knownToViewer: true, name: 'Ponder' }], count: 30, id: 'library' }];
         const wrapper = mount(PixiGamePrototype, { props: { scene, mode: 'replay' } });
-        expect(wrapper.findAll('.pixi-scoreboard .pixi-library-top')).toHaveLength(1);
+        expect(seat(wrapper, scene.players[1].id).findAll('.pixi-library-top')).toHaveLength(1);
         wrapper.unmount();
     });
 

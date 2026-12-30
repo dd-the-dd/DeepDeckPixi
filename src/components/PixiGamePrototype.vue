@@ -540,18 +540,6 @@
             <span class="pixi-sb-life-value">{{ side.life }}</span>
             <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
           </span>
-          <PixiLibraryTop
-            v-for="{ card, zone } in libraryTops(playerById(side.id))"
-            :key="card.id"
-            class="pixi-sb-library-top"
-            :card="card"
-            :count="Number(zone.count ?? 1)"
-            :labels="labels"
-            :image-url="domImageUrl"
-            @hover="emitCardHover"
-            @leave="leaveCardHover"
-            @pick="(top, event) => pickZoneListCard(top, { player: playerById(side.id), zone }, event)"
-          />
         </div>
       </template>
       <div class="pixi-sb-mid">
@@ -7393,8 +7381,6 @@ button {
     border: 1px solid var(--line);
     background: var(--panel);
 }
-
-.pixi-sb-library-top { --w: max(26px, 4.4cqh); }
 
 .pixi-sb-a {
     grid-row: 1;
