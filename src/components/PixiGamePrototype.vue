@@ -294,6 +294,7 @@
           v-for="{ card, zone } in libraryTops(player)"
           :key="card.id"
           :card="card"
+          :chosen="chosenOnTable(card)"
           :count="Number(zone.count ?? 1)"
           :labels="labels"
           :highlight="!sandboxBar"
@@ -865,7 +866,8 @@
       >
         <span aria-hidden="true">{{ dockFolded ? '▴' : '▾' }}</span>
       </button>
-      <div ref="extensionControls" class="pixi-extension-controls" />
+      <!-- In a live seat, what the host marks `pixi-in-settings` waits behind ⚙: it would cover cards to click. -->
+      <div ref="extensionControls" class="pixi-extension-controls" :class="{ 'settings-closed': liveSettings && !settingsOpen }" />
       <template v-if="layers.spectatorControls && !dockFolded">
         <button
           v-if="layers.handsVisible"
@@ -906,6 +908,16 @@
       <template v-else-if="isPlay">
         <!-- Every choice the host asks for sits here, above the buttons, never in the drawer. -->
         <div v-if="isLiveGame" ref="decisionHost" class="pixi-decision-host" />
+        <!-- Objects chosen by clicking them. With a pile open the bar sits in its viewer, above the veil. -->
+        <PixiTableChoiceBar
+          v-if="tableChoice && !inspectedZone"
+          :class="{ across: compactViewport && pixiTableChoiceOnOwnSide(hostScene) }"
+          :bar="tableChoice"
+          :labels="labels.tableChoice"
+          :piles="tableChoicePiles"
+          @choice="id => emit('table-choice', { id })"
+          @pile="openChoicePile"
+        />
         <!-- A sandbox's offers (an ability its card just brought) and the pick a running ability waits for. -->
         <!-- A pick in an open viewer sits in that viewer, above its veil; here otherwise (a discard from the hand). -->
         <div v-if="sandboxBar && ((sandboxBar.pick?.title && !pickInViewer) || (!sandboxBar.pick && sandboxBar.offers.length))" class="pixi-sandbox-prompt" role="group">
@@ -1298,6 +1310,15 @@
             {{ labels.close }}
           </button>
         </header>
+        <PixiTableChoiceBar
+          v-if="tableChoice"
+          class="pixi-zone-pick"
+          :bar="tableChoice"
+          :labels="labels.tableChoice"
+          :piles="tableChoicePiles"
+          @choice="id => emit('table-choice', { id })"
+          @pile="openChoicePile"
+        />
         <div v-if="zonePick(inspectedZone)" class="pixi-sandbox-prompt pixi-zone-pick" role="group">
           <p>{{ sandboxBar.pick.title }}</p>
           <p v-if="sandboxBar.pick.text" class="pixi-sandbox-text">
@@ -1392,8 +1413,10 @@
               out: zonePick(inspectedZone) && !sandboxBar.pick.pickable.includes(String(card.id)),
               pickable: zonePick(inspectedZone) ? sandboxBar.pick.pickable.includes(String(card.id)) : card.playable,
               actionable: card.actionable,
+              chosen: tableChoice && card.selectionOrder > 0,
               targetable: card.targetable,
             }"
+            :aria-pressed="tableChoice && (card.targetable || card.selectionOrder > 0) ? String(card.selectionOrder > 0) : undefined"
             @pointerdown="pressZoneCard(card, inspectedZone, $event)"
             @dragstart.prevent
             @click="handleKnownZoneCardClick(card, inspectedZone, $event)"
@@ -1582,6 +1605,8 @@ import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
 import PixiNumberField from './PixiNumberField.vue';
+import PixiTableChoiceBar from './PixiTableChoiceBar.vue';
+import { pixiTableChoiceBar, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from '../helpers/PixiTableChoice.mjs';
 import PixiRandomPick from './PixiRandomPick.vue';
 import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
@@ -1756,6 +1781,7 @@ const emit = defineEmits([
     'sandbox-random',
     'sandbox-opponents',
     'stack-click',
+    'table-choice',
     'toggle-pass-stack',
     'toggle-pass-turn',
     'toggle-priority',
@@ -4404,7 +4430,7 @@ function seatCounters(player) {
 // shows itself instead (touch screens have no hover), and hides on a second tap.
 function pickZoneListCard(card, inspected, event) {
     if (endsSandboxPress(event)) return;
-    if (zonePick(inspected) || card.actionable || card.targetable || pixiSandboxCardMenu(props.scene, card).length) {
+    if (zonePick(inspected) || card.actionable || card.targetable || chosenOnTable(card) || pixiSandboxCardMenu(props.scene, card).length) {
         leaveCardHover();
         handleKnownZoneCardClick(card, inspected, event);
         return;
@@ -4519,6 +4545,29 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
         closeKnownZone();
     }
 });
+
+// Objects chosen on the table (`scene.tableChoice`): a choice that is only about piles opens
+// the first one, and what it opened closes with it.
+const tableChoice = computed(() => isLiveGame.value ? pixiTableChoiceBar(hostScene.value) : null);
+const chosenOnTable = card => Boolean(tableChoice.value) && Number(card.selectionOrder) > 0;
+const choicePileOpened = ref(false);
+const tableChoicePiles = computed(() => tableChoice.value ? pixiTableChoicePiles(hostScene.value)
+    .filter(pile => inspectedZone.value?.player.id !== pile.playerId || inspectedZone.value.zone.id !== pile.zone)
+    .map(pile => ({ ...pile, label: `${zoneTitle({ player: { ...pile, name: pile.playerName }, zone: { id: pile.zone } })} (${pile.count})` })) : []);
+function openChoicePile(pile) {
+    choicePileOpened.value = true;
+    inspectedZoneKey.value = pixiToggledZoneKey(null, pile.playerId, pile.zone);
+    resetZoneFilters();
+    zoneTurnedUp.value = null;
+    nextTick(() => zoneInspectorElement.value?.focus());
+}
+watch(() => tableChoice.value?.step ?? null, step => {
+    if (step !== null && pixiTableChoiceOnlyInPiles(hostScene.value)) openChoicePile(pixiTableChoicePiles(hostScene.value)[0]);
+    else if (choicePileOpened.value) {
+        choicePileOpened.value = false;
+        closeKnownZone();
+    }
+}, { immediate: true });
 
 // The random panel takes the place of an open zone window.
 watch(() => Boolean(sandboxBar.value?.random), open => { if (open) closeKnownZone(); });
@@ -6782,6 +6831,8 @@ button {
 .pixi-decision-host > :deep(*) { pointer-events: auto; }
 
 .pixi-extension-controls:empty { display: none; }
+.pixi-extension-controls.settings-closed > :deep(.pixi-in-settings),
+.pixi-extension-controls.settings-closed:not(:has(> :not(.pixi-in-settings))) { display: none !important; }
 
 .pixi-extension-controls {
     display: flex;
@@ -7009,6 +7060,7 @@ button {
 .pixi-sandbox-destinations { display: flex; flex-wrap: wrap; gap: 4px; }
 .pixi-sandbox-destinations button.on { border-color: #f4f1ea; background: #f4f1ea; color: #12161b; }
 
+.pixi-zone-inspector-grid > button.chosen img { box-shadow: 0 0 0 4px #4ade80, 0 0 1.6cqh rgb(74 222 128 / 55%); }
 .pixi-zone-inspector-grid > button.pickable img { box-shadow: 0 0 0 3px #e0b85c, 0 0 1.6cqh rgb(224 184 92 / 55%); }
 
 .pixi-sandbox-prompt button.suggested {
@@ -7333,6 +7385,9 @@ button {
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips:not(:has(.pixi-seat-counter)),
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chip:not(.pixi-seat-counter) { display: none; }
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips { position: absolute; bottom: calc(100% + .4cqh); left: 0; }
+    /* This box lies over the hand: only what is pressed in it takes a tap, the cards under it get the rest. */
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local { pointer-events: none; }
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local :is(button, a, input, [role="button"]) { pointer-events: auto; }
     .pixi-actions { right: 2cqw; bottom: 2cqh; max-width: 60cqw; }
     .pixi-control-primary { min-width: 0; padding: 1.2cqh 2.4cqh; }
     .pixi-drawer { width: min(70cqw, 300px); }

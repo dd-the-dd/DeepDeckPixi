@@ -2,7 +2,8 @@
   <button
     type="button"
     class="pixi-library-top"
-    :class="{ usable: highlight && (card.actionable || card.targetable) }"
+    :class="{ chosen, usable: highlight && (card.actionable || card.targetable) }"
+    :aria-pressed="chosen || undefined"
     :data-card-id="card.id"
     :aria-label="`${labels.libraryTop} · ${card.name}`"
     :title="labels.libraryTop"
@@ -29,6 +30,8 @@ import PixiCardArt from './PixiCardArt.vue';
 
 defineProps({
     card: { required: true, type: Object },
+    // Taken for the choice made on the table: the next click puts it back.
+    chosen: { default: false, type: Boolean },
     count: { required: true, type: Number },
     labels: { required: true, type: Object },
     // Mark a card that can be played from there (a match).
@@ -60,4 +63,5 @@ const emit = defineEmits(['hover', 'leave', 'pick', 'press']);
 .pixi-library-top:hover,
 .pixi-library-top:focus-visible { outline: 2px solid #e0b85c; outline-offset: 1px; }
 .pixi-library-top.usable { outline: 2px solid #59b3ff; outline-offset: 1px; }
+.pixi-library-top.chosen { outline: 3px solid #4ade80; outline-offset: 1px; }
 </style>

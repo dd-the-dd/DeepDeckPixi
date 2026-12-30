@@ -342,6 +342,14 @@ export const defaultPixiLabels = Object.freeze({
         action: 'Continuer avec X = {count}',
         refused: 'X = {count} n’est pas permis ou ne peut pas être payé.',
     }),
+    // Objects chosen by clicking them on the table (PixiTableChoiceBar.vue).
+    tableChoice: Object.freeze({
+        between: '{chosen} choisis (de {minimum} à {maximum})',
+        cancel: 'Annuler',
+        confirm: 'Confirmer',
+        exactly: '{chosen} sur {maximum}',
+        undo: 'Défaire',
+    }),
     // Les adversaires passifs d'un essai (PixiSandboxOpponents.vue).
     opponents: {
         title: 'Adversaires et cette partie',
@@ -495,7 +503,7 @@ export const defaultPixiLabels = Object.freeze({
     }),
 });
 
-const LABEL_GROUPS = ['manaColors', 'activity', 'broadcast', 'captions', 'cardTypes', 'deck', 'filter', 'keywordNames', 'keywordRules', 'opponents', 'phaseNames', 'phases', 'phaseSteps', 'preferences', 'random', 'seatMana', 'stackKinds', 'standing', 'story', 'table', 'zoneNames'];
+const LABEL_GROUPS = Object.keys(defaultPixiLabels).filter(key => typeof defaultPixiLabels[key] === 'object');
 
 function textOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;

@@ -256,6 +256,13 @@ export const pixiLabelsEn = Object.freeze({
         action: 'Continue with X = {count}',
         refused: 'X = {count} is not allowed or cannot be paid.',
     }),
+    tableChoice: Object.freeze({
+        between: '{chosen} chosen ({minimum} to {maximum})',
+        cancel: 'Cancel',
+        confirm: 'Confirm',
+        exactly: '{chosen} of {maximum}',
+        undo: 'Undo',
+    }),
     zoneHintTop: 'Hover to read a card · top first',
     zoneFromTop: 'No. {n} from the top',
     zoneTypes: 'Card types',
