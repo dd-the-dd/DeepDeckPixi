@@ -354,6 +354,7 @@ export const defaultPixiLabels = Object.freeze({
         payPrompt: 'Payez {cost} : cliquez ce qui paie',
         payPromptAny: 'Cliquez ce qui paie',
         paySacrifice: 'sacrifice',
+        payWay: 'Choisissez comment il paie',
         payUncounterable: 'ne peut pas être contrecarré',
         undo: 'Défaire',
     }),

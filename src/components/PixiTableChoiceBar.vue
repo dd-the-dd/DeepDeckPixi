@@ -9,7 +9,7 @@
       {{ pile.label }}
     </button>
     <button v-for="action in bar.actions" :key="action.id" type="button" :disabled="action.disabled" @click="emit('choice', action.id)">
-      {{ action.label }}
+      <PixiManaText :text="action.label" :mana-symbol-base-url="manaSymbolBaseUrl" />
     </button>
     <button v-if="bar.cancel" type="button" data-choice="cancel" @click="emit('choice', 'cancel')">
       {{ labels.cancel }}
