@@ -347,7 +347,11 @@ export const defaultPixiLabels = Object.freeze({
         between: '{chosen} choisis (de {minimum} à {maximum})',
         cancel: 'Annuler',
         confirm: 'Confirmer',
+        chooseAll: 'Tout choisir ({count})',
         exactly: '{chosen} sur {maximum}',
+        manaChosen: 'déjà choisi : {mana}',
+        manaLeft: '{count} manas à répartir',
+        manaOf: 'Combien de {mana} ?',
         // Payer un coût en cliquant ses permanents.
         payAutomatically: 'Payer automatiquement',
         payLife: '{count} PV',
@@ -357,6 +361,11 @@ export const defaultPixiLabels = Object.freeze({
         paySacrifice: 'sacrifice',
         payWay: 'Choisissez comment il paie',
         payUncounterable: 'ne peut pas être contrecarré',
+        totalAtLeast: '{name} : {total} sur au moins {value}',
+        totalAtMost: '{name} : {total} sur au plus {value}',
+        totalManaValue: 'Valeur de mana totale',
+        totalPower: 'Force totale',
+        totalToughness: 'Endurance totale',
         undo: 'Défaire',
     }),
     // Les adversaires passifs d'un essai (PixiSandboxOpponents.vue).

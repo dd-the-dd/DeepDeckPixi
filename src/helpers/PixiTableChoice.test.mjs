@@ -5,7 +5,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test } from 'vitest';
 import PixiGamePrototype from '../components/PixiGamePrototype.vue';
 import { gameSessionActionPresentations } from './GameSessionClient.mjs';
-import { pixiManaTextParts, pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
+import { pixiCardSelectionStatus, pixiCardSelectionTotals, pixiManaDistributionText, pixiManaTextParts, pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
 
 const elves = [['a', 'b', 'c'], ['a', 'b', 'd'], ['a', 'c', 'd'], ['b', 'c', 'd']];
 
@@ -147,4 +147,43 @@ test('a host puts every group of labels in its language', () => {
     for (const [group, texts] of Object.entries(defaultPixiLabels)) {
         if (typeof texts === 'object') expect(labels[group]).toEqual(pixiLabelsEn[group]);
     }
+});
+
+describe('a set the engine asks for and checks', () => {
+    const power = { kind: 'totalAtLeast', property: 'power', value: 12, values: { a: 5, b: 5, c: 3 } };
+    const choice = { maximum: 3, minimum: 0, setConstraints: [power] };
+
+    test('a total not reached keeps the choice open, and says how far it is', () => {
+        const short = pixiCardSelectionStatus(choice, ['a', 'b']);
+        expect(short.complete).toBe(false);
+        expect(pixiCardSelectionTotals(short, pixiLabelsEn.tableChoice)).toBe('Total power: 10 of at least 12');
+        expect(pixiCardSelectionStatus(choice, ['a', 'b', 'c']).complete).toBe(true);
+    });
+
+    test('the number of cards and every constraint count', () => {
+        const met = (setConstraints, chosen, more = {}) =>
+            pixiCardSelectionStatus({ maximum: 9, minimum: 0, setConstraints, ...more }, chosen).complete;
+        const colors = { a: ['W', 'U'], b: ['W'], c: ['B'] };
+        expect(met([], ['a'], { minimum: 2 })).toBe(false);
+        expect(met([], ['a', 'b'], { maximum: 1 })).toBe(false);
+        expect(met([{ kind: 'totalAtMost', value: 4, values: { a: 3, b: 2 } }], ['a', 'b'])).toBe(false);
+        expect(met([{ kind: 'distinctValues', values: { a: 'x', b: 'x' } }], ['a', 'b'])).toBe(false);
+        expect(met([{ kind: 'equalValues', values: { a: 'x', b: 'x' } }], ['a', 'b'])).toBe(true);
+        expect(met([{ kind: 'sharedValue', values: colors }], ['a', 'b'])).toBe(true);
+        expect(met([{ kind: 'sharedValue', values: colors }], ['a', 'c'])).toBe(false);
+        expect(met([{ kind: 'oneValueEach', values: colors }], ['b', 'a', 'c'])).toBe(true);
+        expect(met([{ kind: 'oneValueEach', values: { a: ['W'], b: ['W'] } }], ['a', 'b'])).toBe(false);
+        expect(met([{ kind: 'distinctValueCountAtLeast', value: 3, values: colors }], ['a', 'c'])).toBe(true);
+        // One this table does not know is left to the engine.
+        expect(met([{ kind: 'somethingNew' }], ['a'])).toBe(true);
+        expect(pixiCardSelectionStatus(null, []).complete).toBe(false);
+    });
+
+    test('mana shared between colors says what is left and what is chosen', () => {
+        expect(pixiManaDistributionText({ amount: 5, chosen: ['W', 'W'], symbol: 'U', types: ['U', 'B'] }, pixiLabelsEn.tableChoice))
+            .toBe('5 mana left to share \u00b7 chosen so far: {W}{W}');
+        expect(pixiManaDistributionText({ amount: 7, chosen: [], symbol: 'W', types: ['W', 'U'] }, pixiLabelsEn.tableChoice))
+            .toBe('7 mana left to share');
+        expect(pixiManaDistributionText(null, pixiLabelsEn.tableChoice)).toBe('');
+    });
 });

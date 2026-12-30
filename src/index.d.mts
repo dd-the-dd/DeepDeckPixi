@@ -1233,6 +1233,15 @@ export const PixiTableChoiceBar: DefineComponent<{
 /** A set chosen in any order among the sets offered: what may still join it, and the options it completes. */
 export function pixiSetChoice(options?: string[][], chosen?: string[]): { complete: number[]; legal: string[]; maximum: number; minimum: number };
 export function pixiManaTextParts(text?: string, baseUrl?: string): Array<{ text: string; url?: string }>;
+/** What the engine asks of a set of cards as a whole, with the question (`setConstraints`). */
+export type PixiSetConstraint = { kind: string; property?: string; value?: number; values?: Record<string, unknown>; onlyBetweenCards?: boolean };
+/** Mana being shared between types, one number at a time (`numberChoice.manaDistribution`). */
+export type PixiManaDistribution = { amount: number; chosen: string[]; symbol: string; types: string[] };
+export type PixiCardSelectionStatus = { complete: boolean; totals: Array<{ atLeast: boolean; property: string; total: number; value: number }> };
+/** Whether the cards chosen answer `resolutionCardChoice`, and the totals it asks for; the engine still checks the answer. */
+export function pixiCardSelectionStatus(choice: { minimum?: number; maximum?: number; setConstraints?: PixiSetConstraint[] } | null | undefined, chosen?: string[]): PixiCardSelectionStatus;
+export function pixiCardSelectionTotals(status: PixiCardSelectionStatus | null | undefined, labels: Record<string, string>): string;
+export function pixiManaDistributionText(distribution: PixiManaDistribution | null | undefined, labels: Record<string, string>): string;
 export function pixiTableChoiceOnOwnSide(scene: unknown): boolean;
 export function pixiTableChoiceBar(scene: unknown): PixiTableChoiceBarView | null;
 export function pixiTableChoiceCount(bar: PixiTableChoiceBarView | null, labels: Record<string, string>): string;

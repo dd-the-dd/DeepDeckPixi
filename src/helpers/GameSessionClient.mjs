@@ -8,6 +8,9 @@ import { pixiPlayerStorm } from './PixiStorm.mjs';
 import { pixiTargetRefs } from './PixiTargetRefs.mjs';
 import { controllingPlayerId, decidingPlayerId } from './PlayerControl.mjs';
 
+/** The decisions that may ask for a set of cards: an effect, a permanent as it enters (devour), the sideboard. */
+const CARD_CHOICE_DECISIONS = ['resolutionChoice', 'replacementChoice', 'sideboarding'];
+
 const gameSessionSchemaVersion = 'mtg-game-session/v1';
 
 function selectedCardData(card) {
@@ -820,7 +823,7 @@ export function createGameSessionClient(options = {}) {
             const decision = view?.decision;
             const choice = decision?.choice;
             if (
-                !['resolutionChoice', 'sideboarding'].includes(decision?.kind) ||
+                !CARD_CHOICE_DECISIONS.includes(decision?.kind) ||
                 !['cardSelection', 'cardOrder'].includes(choice?.kind)
             ) {
                 return Promise.reject(
@@ -1156,10 +1159,23 @@ function stateCardInstance(state, instanceId) {
         .find(card => card?.instanceId === instanceId) ?? null;
 }
 
+/** The mana being shared between types (`manaDistribution`): what is left, of which types, and what is chosen already. */
+function manaDistribution(decision) {
+    const shared = decision?.options?.[0]?.decisions?.manaDistribution;
+    const symbol = /^manaDistribution:(.+)$/u.exec(decision?.choice?.decisionId ?? '')?.[1];
+    if (!symbol || !shared) return null;
+    return {
+        amount: Number(shared.amount ?? 0),
+        chosen: [...(shared.chosen ?? [])].map(String),
+        symbol,
+        types: [...(shared.types ?? [])].map(String),
+    };
+}
+
 function resolutionCardChoice(state, decision, cardCatalog) {
     const choice = decision?.choice;
     if (
-        !['resolutionChoice', 'sideboarding'].includes(decision?.kind) ||
+        !CARD_CHOICE_DECISIONS.includes(decision?.kind) ||
         !['cardOrder', 'cardSelection'].includes(choice?.kind)
     ) {
         return null;
@@ -1219,6 +1235,7 @@ function resolutionCardChoice(state, decision, cardCatalog) {
                 ? 'Order the cards for this effect.'
                 : 'Choose cards for this effect.'
         ),
+        ...(choice.setConstraints?.length ? { setConstraints: choice.setConstraints } : {}),
     };
 }
 
@@ -1703,12 +1720,14 @@ export function projectGameSessionView(view, options = {}) {
     const resolutionTargetChoice = resolutionBoardTargetChoice(state, decision);
     const dungeonChoice = resolutionDungeonChoice(state, decision, cardCatalog);
     const cardNameChoice = resolutionCardNameChoice(decision);
+    const sharedMana = manaDistribution(decision);
     const numberChoice = decision?.choice?.kind === 'numberSelection'
         ? {
             decisionId: decision.choice.decisionId,
             maximum: Number(decision.choice.maximum),
             minimum: Number(decision.choice.minimum),
             prompt: decision.choice.prompt ?? 'Choose a number.',
+            ...(sharedMana ? { manaDistribution: sharedMana } : {}),
         }
         : null;
     const decisionSourceInstance = decision?.sourceCard ??
