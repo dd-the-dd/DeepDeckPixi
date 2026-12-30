@@ -837,7 +837,7 @@
       aria-hidden="true"
       @error="retryImageOnce"
     >
-    <div v-if="previewCard" class="pixi-card-preview" aria-hidden="true">
+    <div v-if="previewCard" class="pixi-card-preview" :class="previewCard.spot && `pixi-card-preview-${previewCard.spot}`" aria-hidden="true">
       <img :src="domImageUrl(previewCard.imageUrl)" alt="" @error="retryImageOnce">
       <p v-if="previewCard.choice" class="pixi-card-preview-note pixi-card-preview-choice">
         {{ previewCard.choice }}
@@ -1609,6 +1609,7 @@ import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
 import PixiNumberField from './PixiNumberField.vue';
 import PixiTableChoiceBar from './PixiTableChoiceBar.vue';
+import { pixiPreviewSpot } from '../helpers/PixiPreviewSpot.mjs';
 import { pixiTableChoiceBar, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from '../helpers/PixiTableChoice.mjs';
 import PixiRandomPick from './PixiRandomPick.vue';
 import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
@@ -2970,6 +2971,16 @@ function createKeywordRow(container, model, width, height) {
     return holder;
 }
 
+// Where the preview hides the fewest cards the player may click for the choice in progress.
+function previewSpot() {
+    if (!app) return '';
+    const { height, width } = app.screen;
+    const choosable = livePlayerViews.flatMap(entry => entry.permanentViews ?? [])
+        .filter(view => !view.destroyed && (view.sceneCard?.targetable || view.sceneCard?.selectionOrder > 0))
+        .map(view => view.getBounds());
+    return pixiPreviewSpot({ cards: choosable, height, width });
+}
+
 function showPreview(card, zone = '') {
     const url = card && !card.faceDown
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
@@ -2979,6 +2990,7 @@ function showPreview(card, zone = '') {
         ? {
             imageUrl: url,
             name: card.name ?? '',
+            spot: previewSpot(),
             // A permanent's summoning sickness, as the host marks it.
             choice: zone === 'battlefield' && !card.faceDown && choiceText(card)
                 ? labels.value.broadcast.choiceBadge.replace('{value}', choiceText(card)) : '',
@@ -6694,6 +6706,10 @@ button {
 }
 
 .pixi-drawer-open .pixi-card-preview { right: calc(min(22cqw, 340px) + 1.5cqw); }
+/* Out of the way of the cards to choose (PixiPreviewSpot.mjs has the same numbers). */
+.pixi-card-preview-raised,
+.pixi-card-preview-left { top: 1cqh; }
+.pixi-card-preview.pixi-card-preview-left { right: auto; left: 2cqw; }
 
 /* The stack on the table: the top object at preview size, the rest below. */
 .pixi-stack-showcase {

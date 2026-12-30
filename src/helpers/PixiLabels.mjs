@@ -358,6 +358,7 @@ export const defaultPixiLabels = Object.freeze({
         payPaid: 'Déjà payé : {mana}',
         payPrompt: 'Payez {cost} : cliquez ce qui paie',
         payPromptAny: 'Cliquez ce qui paie',
+        payPromptLeft: 'Reste à payer {cost} : cliquez ce qui paie',
         paySacrifice: 'sacrifice',
         payTap: '{name} : cliquez les {count} permanents à engager pour {mana}',
         payTapAutomatic: 'Automatique : {name} engage {cards} pour {mana}',
