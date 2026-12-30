@@ -686,21 +686,23 @@ export function pixiDashedQuadratic({ start, control, end }, dash = 10, gap = 6)
     return dashes;
 }
 
-/** Scryfall mana symbol image for an Engine mana symbol such as "R" or "C". */
-export function pixiManaSymbolUrl(symbol) {
+export const PIXI_MANA_SYMBOL_BASE_URL = 'https://svgs.scryfall.io/card-symbols/';
+
+/** The image of an Engine mana symbol such as "R" or "C": Scryfall's, or the one under the host's own base URL. */
+export function pixiManaSymbolUrl(symbol, baseUrl = '') {
     const clean = String(symbol ?? '').toUpperCase().replace(/[^A-Z0-9/]/gu, '').replace('/', '');
-    return clean ? `https://svgs.scryfall.io/card-symbols/${clean}.svg` : '';
+    return clean ? `${baseUrl || PIXI_MANA_SYMBOL_BASE_URL}${clean}.svg` : '';
 }
 
 /** One icon per mana in the pool, capped; the rest becomes a "+N" count. */
-export function pixiManaIcons(mana = [], cap = 8) {
+export function pixiManaIcons(mana = [], cap = 8, baseUrl = '') {
     const icons = [];
     let hidden = 0;
     for (const entry of mana) {
         const amount = Math.max(0, Math.floor(Number(entry?.amount) || 0));
         for (let index = 0; index < amount; index += 1) {
             if (icons.length < cap) {
-                icons.push({ key: `${entry.symbol}-${index}`, symbol: String(entry.symbol).toUpperCase(), url: pixiManaSymbolUrl(entry.symbol) });
+                icons.push({ key: `${entry.symbol}-${index}`, symbol: String(entry.symbol).toUpperCase(), url: pixiManaSymbolUrl(entry.symbol, baseUrl) });
             } else {
                 hidden += 1;
             }

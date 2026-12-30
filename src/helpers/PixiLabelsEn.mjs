@@ -150,6 +150,8 @@ export const pixiLabelsEn = Object.freeze({
         sources: 'Sources',
         sourcesTitle: 'Permanents that make mana: untapped / all',
     },
+    storm: 'Storm',
+    stormTitle: 'Spells cast this turn, by all players',
     manaAdd: 'Add one {color} mana',
     manaRemove: 'Remove one {color} mana',
     manaColors: { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless' },
