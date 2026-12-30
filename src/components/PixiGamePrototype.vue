@@ -294,6 +294,7 @@
           v-for="{ card, zone } in libraryTops(player)"
           :key="card.id"
           :card="card"
+          :chosen="chosenOnTable(card)"
           :count="Number(zone.count ?? 1)"
           :labels="labels"
           :highlight="!sandboxBar"
@@ -4429,7 +4430,7 @@ function seatCounters(player) {
 // shows itself instead (touch screens have no hover), and hides on a second tap.
 function pickZoneListCard(card, inspected, event) {
     if (endsSandboxPress(event)) return;
-    if (zonePick(inspected) || card.actionable || card.targetable || pixiSandboxCardMenu(props.scene, card).length) {
+    if (zonePick(inspected) || card.actionable || card.targetable || chosenOnTable(card) || pixiSandboxCardMenu(props.scene, card).length) {
         leaveCardHover();
         handleKnownZoneCardClick(card, inspected, event);
         return;
@@ -4548,6 +4549,7 @@ watch([() => sandboxBar.value?.pick?.zone ?? null, () => sandboxBar.value?.pick?
 // Objects chosen on the table (`scene.tableChoice`): a choice that is only about piles opens
 // the first one, and what it opened closes with it.
 const tableChoice = computed(() => isLiveGame.value ? pixiTableChoiceBar(hostScene.value) : null);
+const chosenOnTable = card => Boolean(tableChoice.value) && Number(card.selectionOrder) > 0;
 const choicePileOpened = ref(false);
 const tableChoicePiles = computed(() => tableChoice.value ? pixiTableChoicePiles(hostScene.value)
     .filter(pile => inspectedZone.value?.player.id !== pile.playerId || inspectedZone.value.zone.id !== pile.zone)

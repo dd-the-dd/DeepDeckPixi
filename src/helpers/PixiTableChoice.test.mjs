@@ -80,6 +80,28 @@ describe('the table-choice bar', () => {
     });
 });
 
+test('the shown top card of a library is chosen and put back beside the seat, without opening the pile', async () => {
+    const asked = { step: 't', prompt: 'Choose a card', chosen: 0, minimum: 1, maximum: 2 };
+    const withTop = (tableChoice, more) => {
+        const shown = scene(tableChoice);
+        shown.players[0].zones.push({ id: 'library', count: 30, cards: [card('top', { knownToViewer: true, ...more })] });
+        return shown;
+    };
+    const first = withTop(asked, { targetable: true });
+    expect(pixiTableChoicePiles(first)).toEqual([]);
+    expect(pixiTableChoiceOnOwnSide(first)).toBe(true);
+    const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: first } });
+    expect(wrapper.find('.pixi-zone-inspector').exists()).toBe(false);
+    const top = () => wrapper.get('.pixi-library-top');
+    expect(top().classes()).toContain('usable');
+    await top().trigger('click');
+    await wrapper.setProps({ scene: withTop({ ...asked, chosen: 1 }, { selectionOrder: 1 }) });
+    expect(top().classes()).toContain('chosen');
+    await top().trigger('click');
+    expect(wrapper.emitted('card-click').map(([payload]) => [payload.card.id, payload.zone])).toEqual([['top', 'library'], ['top', 'library']]);
+    wrapper.unmount();
+});
+
 test('the bar knows when every object to click is on the local side', () => {
     const board = (local, targetable) => ({ local, battlefield: [card('elf', { targetable })] });
     expect(pixiTableChoiceOnOwnSide({ players: [board(true, true), board(false, false)] })).toBe(true);
