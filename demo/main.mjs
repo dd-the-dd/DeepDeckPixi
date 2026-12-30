@@ -6,6 +6,8 @@
 // whatever the window's shape).
 // ?activity=thinking, computing, missing (an Engine without the field) or mine
 // (the viewer's own turn) says who the table waits for; &elapsed=<ms>, &labels=en.
+// ?storm=<n> gives the viewer's deck a storm card, with n spells cast this turn;
+// ?mana=1 (watching) keeps mana in a pool and pays some every few seconds.
 // ?sandbox=1 shows the sandbox table: a one-player playtest of a sample deck,
 // no engine and no rules (PixiSandboxTable).
 import { createApp, h, shallowRef } from 'vue';
@@ -32,6 +34,10 @@ if (query.get('markers') === '1') {
         { kind: 'cityBlessing', playerId: two },
     ];
     for (const player of initial.players) player.markers = pixiPlayerMarkers(modifiers, player.id);
+}
+if (query.has('storm')) {
+    const player = initial.players.find(candidate => candidate.local);
+    if (player) player.storm = { castThisTurn: Number(query.get('storm')) || 0, deck: true, seen: false };
 }
 // ?sandbox=1: the table plays a sample deck by itself (PixiSandboxTable).
 const sandbox = query.get('sandbox') === '1';
@@ -206,6 +212,17 @@ const tableProps = () => ({
     onCardClick: payload => console.info('card-click', payload.card?.name, payload.zone),
 });
 const stage = query.get('stage');
+if (query.get('mana') === '1') {
+    initial.players.forEach((player, index) => {
+        player.mana = index % 2 ? [{ amount: 3, symbol: 'R' }, { amount: 2, symbol: 'C' }] : [{ amount: 1, symbol: 'W' }, { amount: 2, symbol: 'U' }];
+        player.manaSources = { ready: 2, total: 5 };
+    });
+    let paid = false;
+    setInterval(() => {
+        paid = !paid;
+        scene.value = { ...scene.value, players: scene.value.players.map((player, index) => ({ ...player, mana: paid ? [{ amount: 1, symbol: 'G' }] : initial.players[index].mana })) };
+    }, 2000);
+}
 
 createApp({
     render: () => (sandbox

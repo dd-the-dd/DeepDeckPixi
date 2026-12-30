@@ -4,6 +4,7 @@ import { pixiCardKeywords } from './broadcast/keywords.mjs';
 import { pixiChosenValues } from './PixiGameChoices.mjs';
 import { pixiPlayerMarkers } from './PixiPlayerMarkers.mjs';
 import { pixiManaSources } from './PixiSeatMana.mjs';
+import { pixiPlayerStorm } from './PixiStorm.mjs';
 import { pixiTargetRefs } from './PixiTargetRefs.mjs';
 import { controllingPlayerId, decidingPlayerId } from './PlayerControl.mjs';
 
@@ -1618,6 +1619,7 @@ export function projectGameSessionView(view, options = {}) {
             })),
             name: player.name,
             role: roleOf(player.id),
+            storm: pixiPlayerStorm(state, player, new Set(hand.filter(card => card.knownToViewer).map(card => card.id))),
             zones: {
                 battlefield: battlefieldView(
                     player.battlefield ?? [],

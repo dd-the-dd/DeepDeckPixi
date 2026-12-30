@@ -700,6 +700,26 @@ describe('Pixi table status', () => {
         wrapper.unmount();
     });
 
+    test('shows the storm count once: on my seat in play, by the turn when watching a duel', () => {
+        const withStorm = (extra = {}) => {
+            const scene = statusScene(extra);
+            scene.players[0].raw = { storm: { castThisTurn: 4, deck: true, seen: false } };
+            scene.players[1].raw = { storm: { castThisTurn: 4, deck: false, seen: false } };
+            return scene;
+        };
+        const playing = mount(PixiGamePrototype, { props: { labels: pixiLabelsEn, scene: withStorm() } });
+        expect(playing.findAll('[data-counter="storm"]').map(chip => chip.text())).toEqual(['Storm 4']);
+        expect(playing.get('.pixi-player-hud-local [data-counter="storm"]').attributes('title')).toBe('Spells cast this turn, by all players');
+        playing.unmount();
+        const watching = mount(PixiGamePrototype, { props: { labels: pixiLabelsEn, mode: 'replay', scene: withStorm({ viewMode: 'spectator' }) } });
+        expect(watching.findAll('[data-counter="storm"]').map(chip => chip.text())).toEqual(['Storm 4']);
+        expect(watching.find('.pixi-sb-mid [data-counter="storm"]').exists()).toBe(true);
+        watching.unmount();
+        const none = mount(PixiGamePrototype, { props: { scene: statusScene() } });
+        expect(none.find('[data-counter="storm"]').exists()).toBe(false);
+        none.unmount();
+    });
+
     test('shows the host subtitle in the brand cell instead of over the turn', () => {
         const wrapper = mount(PixiGamePrototype, { props: { scene: statusScene({ subtitle: 'Mill vs Reanimator' }) } });
         const subtitle = wrapper.get('.pixi-game-brand .pixi-game-subtitle');

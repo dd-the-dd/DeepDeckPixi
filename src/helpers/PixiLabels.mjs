@@ -213,6 +213,9 @@ export const defaultPixiLabels = Object.freeze({
         sources: 'Sources',
         sourcesTitle: 'Permanents qui donnent du mana : dégagés / en tout',
     }),
+    // The spells cast this turn: the playtest's own word for it.
+    storm: 'Storm',
+    stormTitle: 'Sorts lancés ce tour-ci, tous joueurs confondus',
     manaAdd: 'Ajouter un mana {color}',
     manaRemove: 'Retirer un mana {color}',
     manaColors: { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert', C: 'incolore' },

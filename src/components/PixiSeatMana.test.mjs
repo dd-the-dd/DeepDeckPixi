@@ -27,3 +27,18 @@ test('sources, pool, then what was paid, kept three seconds', async () => {
     wrapper.unmount();
     expect(vi.getTimerCount()).toBe(0);
 });
+
+test('shows the real symbols from the host\'s base URL, named by colour, and a letter when an image fails', async () => {
+    const wrapper = mount(PixiSeatMana, { props: { labels: pixiLabelsEn, manaSymbolBaseUrl: '/symbols/', playerId: 'a', scene: frame([{ amount: 2, symbol: 'U' }, { amount: 1, symbol: 'C' }]) } });
+    const blue = () => wrapper.get('.pool [data-mana=U]');
+    expect(blue().get('img').attributes()).toMatchObject({ alt: 'blue', src: '/symbols/U.svg' });
+    expect(blue().text()).toBe('2');
+    await blue().get('img').trigger('error');
+    expect(blue().find('img').exists()).toBe(false);
+    expect(blue().get('i').text()).toBe('U');
+    expect(blue().get('i').attributes('aria-label')).toBe('blue');
+    expect(wrapper.get('.pool [data-mana=C] img').attributes('src'), 'the others keep theirs').toBe('/symbols/C.svg');
+    await wrapper.setProps({ scene: frame([]) });
+    expect(wrapper.get('.paid [data-mana=C] img').attributes('src')).toBe('/symbols/C.svg');
+    wrapper.unmount();
+});

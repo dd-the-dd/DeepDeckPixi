@@ -245,12 +245,13 @@
             >
               {{ chip.label }} <b>{{ chip.count }}</b>
             </component>
-            <!-- A seat's own counters (a sandbox's storm count), read like its zones. -->
+            <!-- A seat's own counters (the storm count), read like its zones. -->
             <span
               v-for="counter in seatCounters(player)"
               :key="`counter:${counter.id}`"
               class="pixi-zone-chip pixi-seat-counter"
               :data-counter="counter.id"
+              :title="counter.title"
             >
               {{ counter.label }} <b>{{ counter.count }}</b>
             </span>
@@ -531,6 +532,7 @@
       <div class="pixi-sb-mid">
         <span class="pixi-sb-turn">{{ scoreboard.turn ? `${labels.turn.toUpperCase()} ${scoreboard.turn}` : '' }}</span>
         <span class="pixi-sb-phase">{{ promptPhaseName }}</span>
+        <span v-if="stormCounter" class="pixi-zone-chip pixi-seat-counter pixi-sb-counter" :data-counter="stormCounter.id" :title="stormCounter.title">{{ stormCounter.label }} <b>{{ stormCounter.count }}</b></span>
         <span
           v-if="layers.plates && scoreboard.a?.pips.length"
           class="pixi-sb-score"
@@ -1087,10 +1089,10 @@
       class="pixi-board-head"
       :class="`pixi-board-head-${tag.side}`"
       :style="{ left: `${Math.round(tag.x)}px`, top: `${Math.round(tag.y)}px`, '--seat-color': tag.color }"
-      aria-hidden="true"
     >
       <span
         class="pixi-board-tag"
+        aria-hidden="true"
         :class="`pixi-board-tag-${tag.side}`"
         :data-player-id="tag.id"
         :data-seat="tag.key"
@@ -1100,7 +1102,7 @@
       >{{ playerById(tag.id)?.life }}</b><span
         v-if="portrait && tableLayout?.grid && standings[tag.id]"
         class="pixi-standing"
-      ><b v-if="standings[tag.id].rank">{{ standings[tag.id].rank }}</b>{{ standings[tag.id].record }}</span></span><PixiSeatMana :labels="labels" :player-id="tag.id" :scene="scene" />
+      ><b v-if="standings[tag.id].rank">{{ standings[tag.id].rank }}</b>{{ standings[tag.id].record }}</span></span><PixiSeatMana :labels="labels" :mana-symbol-base-url="manaSymbolBaseUrl" :player-id="tag.id" :scene="scene" />
     </div>
 
     <!-- Spectator cinema layer: cast stage, snaps onto targets, lower third, floating numbers. -->
@@ -1545,6 +1547,7 @@ import { pixiDemoScene } from '../helpers/PixiDemoScene.mjs';
 import { CardTextureCache } from '../helpers/CardTextureCache.mjs';
 import PixiActivity from './PixiActivity.vue';
 import PixiSeatMana from './PixiSeatMana.vue';
+import { pixiStormCounter } from '../helpers/PixiStorm.mjs';
 import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
@@ -1591,7 +1594,6 @@ import { pixiSandboxDropAt, pixiSandboxGesture } from '../helpers/PixiSandboxDra
 import { PIXI_SANDBOX_FREE, pixiSandboxDropMeaning, pixiSandboxFreeSpot } from '../helpers/PixiSandboxFree.mjs';
 import { pixiAsideCardWidth, pixiTopRowReserve } from '../helpers/PixiBoardZones.mjs';
 
-const SCRYFALL_MANA_SYMBOLS = 'https://svgs.scryfall.io/card-symbols/';
 const props = defineProps({
     // Live tables: who the game waits for, a player or the Engine (see
     // helpers/PixiActivity.mjs). Null: nothing to say (a replay, a table still
@@ -4253,13 +4255,7 @@ function playerInitial(player) {
 const thinkingPlayerId = ref(null);
 
 function manaIcons(player) {
-    const result = pixiManaIcons(player?.mana ?? []);
-    const base = props.manaSymbolBaseUrl;
-    if (!base || base === SCRYFALL_MANA_SYMBOLS) return result;
-    return {
-        ...result,
-        icons: result.icons.map(icon => ({ ...icon, url: icon.url.replace(SCRYFALL_MANA_SYMBOLS, base) })),
-    };
+    return pixiManaIcons(player?.mana ?? [], undefined, props.manaSymbolBaseUrl);
 }
 
 // The seat's pool as counters with arrows, when its scene gives them (`manaCounters`). An Engine owns
@@ -4267,7 +4263,6 @@ function manaIcons(player) {
 function manaCounters(player) {
     if (!sandboxBar.value || !player?.local || !Array.isArray(player.manaCounters)) return [];
     const { manaAdd, manaColors, manaRemove } = labels.value;
-    const base = props.manaSymbolBaseUrl || SCRYFALL_MANA_SYMBOLS;
     return player.manaCounters.map(counter => {
         const name = manaColors?.[counter.symbol] ?? counter.symbol;
         return {
@@ -4275,7 +4270,7 @@ function manaCounters(player) {
             name,
             add: String(manaAdd ?? '').replace('{color}', name),
             remove: String(manaRemove ?? '').replace('{color}', name),
-            url: pixiManaSymbolUrl(counter.symbol).replace(SCRYFALL_MANA_SYMBOLS, base),
+            url: pixiManaSymbolUrl(counter.symbol, props.manaSymbolBaseUrl),
         };
     });
 }
@@ -4361,8 +4356,16 @@ function changeSeat(player, stepper, delta) {
     emit('sandbox-opponents', { verb: 'change', id: player.id, key: stepper.id, delta });
 }
 
+// The spells cast this turn. One number for the whole table, so it shows once: by the turn on
+// the scoreboard of a watched duel, on the seat whose turn it is with more players, else on mine.
+const stormCounter = computed(() => {
+    const counter = sandboxBar.value ? null : pixiStormCounter(activeScene.value, viewMode.value, labels.value.storm);
+    return counter && { ...counter, title: labels.value.stormTitle };
+});
 function seatCounters(player) {
-    return pixiSeatCounters(player);
+    const own = pixiSeatCounters(player);
+    const here = viewMode.value === 'spectator' ? spectatorMulti.value && player.active : player.local;
+    return here && stormCounter.value ? [...own, stormCounter.value] : own;
 }
 
 // A click on a name of a list is a click on its card, as in the viewer: its menu,
@@ -7288,7 +7291,10 @@ button {
 @media (max-width: 700px) {
     .pixi-game-corner { display: none; }
     .pixi-plate { max-width: 44cqw; }
-    .pixi-player-hud-local .pixi-zone-chips { display: none; }
+    /* My piles are elsewhere on a phone, and the hand covers their row: the storm count alone sits over the portrait. */
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips:not(:has(.pixi-seat-counter)),
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chip:not(.pixi-seat-counter) { display: none; }
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips { position: absolute; bottom: calc(100% + .4cqh); left: 0; }
     .pixi-actions { right: 2cqw; bottom: 2cqh; max-width: 60cqw; }
     .pixi-control-primary { min-width: 0; padding: 1.2cqh 2.4cqh; }
     .pixi-drawer { width: min(70cqw, 300px); }
@@ -7512,6 +7518,10 @@ button {
 }
 
 .pixi-scoreboard-compact .pixi-sb-phase { margin-top: 0; }
+/* A phone held sideways: the count adds no height, so the win bar below stays clear of it. */
+@container (max-height: 520px) {
+    .pixi-scoreboard-compact .pixi-sb-counter { padding: 0; border: 0; background: none; font-size: 11px; line-height: inherit; }
+}
 
 .pixi-sb-score {
     padding-left: 1.2cqh;
@@ -8839,6 +8849,8 @@ button {
 .pixi-portrait .pixi-sb-mid { justify-content: flex-start; padding-top: 1.2cqh; }
 .pixi-portrait .pixi-sb-turn { font-size: 1.05cqh; }
 .pixi-portrait .pixi-sb-phase { font-size: 1.25cqh; }
+/* Under the win bar, without its frame: the scorebug has one line left. */
+.pixi-portrait .pixi-sb-counter { margin-top: .6cqh; padding: 0; border: 0; background: none; font-size: max(10px, 1.25cqh); line-height: 1; }
 /* The life change has its own slot right of a fixed-width number, so
    "−7" never prints over "7"; the big life-drop orb would cover the
    scorebug, so the scorebug carries the change alone. */
@@ -8891,6 +8903,8 @@ button {
 @container (max-height: 520px) and (min-width: 701px) {
     .pixi-directed.pixi-spectator-duel .pixi-board-tag { display: none; }
     .pixi-directed.pixi-spectator-duel .pixi-board-head { margin-left: 22cqw; }
+    /* The words under the win bar would print over that mana; the bar stays. */
+    .pixi-directed.pixi-spectator-duel .pixi-evaluation-labels { display: none; }
 }
 .pixi-portrait .pixi-board-head { font-size: 1.3cqh; }
 /* The lower third sits just below our board: the mana goes above the name, beside the lands. */

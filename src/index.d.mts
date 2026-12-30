@@ -75,6 +75,14 @@ export function pixiManaPaid(previous: Record<string, unknown> | null, scene: Re
 /** The permanents that tap for mana, and those still untapped (`players[].manaSources`). */
 export function pixiManaSources(battlefield?: unknown[], calculatedStats?: Record<string, unknown>): { ready: number; total: number };
 
+/** What a player's cards say about storm (`players[].storm`, or `raw.storm`): `deck` counts hidden cards too. */
+export interface PixiPlayerStorm { castThisTurn: number | null; deck: boolean; seen: boolean }
+/** The spells cast this turn by all players, from the Engine's `spellCast` events; null without events. */
+export function pixiSpellsCastThisTurn(state: Record<string, unknown> | null | undefined): number | null;
+export function pixiPlayerStorm(state: Record<string, unknown> | null | undefined, player: Record<string, unknown>, knownHandIds?: Set<string>): PixiPlayerStorm;
+/** The storm counter to show, only when the viewer knows of a storm card: never from an opponent's hidden cards. */
+export function pixiStormCounter(scene: Record<string, unknown> | null | undefined, viewMode: string, label: string): { count: number; id: 'storm'; label: string } | null;
+
 /** A visual preference, declared once; the settings menu draws its control. */
 export interface PixiVisualPreference {
     key: string;
