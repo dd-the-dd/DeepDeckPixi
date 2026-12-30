@@ -540,6 +540,17 @@
             <span class="pixi-sb-life-value">{{ side.life }}</span>
             <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
           </span>
+          <PixiLibraryTop
+            v-for="{ card, zone } in libraryTops(playerById(side.id))"
+            :key="card.id"
+            :card="card"
+            :count="Number(zone.count ?? 1)"
+            :labels="labels"
+            :image-url="domImageUrl"
+            @hover="emitCardHover"
+            @leave="leaveCardHover"
+            @pick="(top, event) => pickZoneListCard(top, { player: playerById(side.id), zone }, event)"
+          />
         </div>
       </template>
       <div class="pixi-sb-mid">
@@ -8954,5 +8965,22 @@ button {
     .pixi-decklist,
     .pixi-turn-ring-seat.active::after,
     .pixi-story-entry { animation: none; }
+}
+
+/* The top card of a library: beside its seat, or where that seat has free room. */
+.pixi-sb-side { position: relative; }
+.pixi-sb-side .pixi-library-top { --w: 40px; position: absolute; top: calc(100% + 6px); left: 6px; }
+.pixi-sb-a .pixi-library-top { right: 6px; left: auto; }
+/* A watched duel: between the deck panel and the board, clear of the open hands. */
+.pixi-spectator-duel .pixi-player-hud .pixi-library-top { --w: max(34px, 5cqh); position: absolute; left: 15.3cqw; }
+.pixi-spectator-duel .pixi-player-hud-opponent .pixi-library-top { top: calc(100% + .6cqh); }
+.pixi-spectator-duel .pixi-player-hud-local .pixi-library-top { bottom: calc(100% + .6cqh); }
+.pixi-spectator-multi .pixi-player-hud .pixi-library-top { position: absolute; top: 0; left: calc(100% + 6px); }
+/* A phone held upright: along the edge, clear of the hand, the buttons and the drawer's tab. */
+@container (max-width: 700px) {
+    .pixi-game-prototype .pixi-player-hud .pixi-library-top { --w: 42px; position: absolute; left: 0; }
+    .pixi-game-prototype .pixi-player-hud-opponent .pixi-library-top { top: calc(100% + 6px); bottom: auto; }
+    .pixi-game-prototype .pixi-player-hud-local .pixi-library-top { top: auto; bottom: calc(100% + 28px); }
+    .pixi-sandbox .pixi-player-hud-local .pixi-library-top { top: 60cqh; bottom: auto; }
 }
 </style>
