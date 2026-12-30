@@ -41,6 +41,19 @@ export function pixiCardFaceShown(card) {
     return Boolean(name) && (!card.faceDown || Boolean(card.knownToViewer));
 }
 
+/**
+ * The top card of a player's library when the scene shows it to the viewer, or
+ * null. A sandbox's library holds every card face down (`closed`) and says when
+ * its top one is shown (`topShown`); a match gives the known card alone.
+ */
+export function pixiLibraryTopCard(player) {
+    const zone = (player?.zones ?? []).find(candidate => candidate.id === 'library');
+    const cards = zone?.cards ?? [];
+    const card = zone?.order === 'top-first' ? cards[0] : cards.at(-1);
+    if (!card || (zone.closed ? !zone.topShown : !card.knownToViewer)) return null;
+    return pixiCardFaceShown({ ...card, knownToViewer: true }) ? card : null;
+}
+
 const usable = card => Boolean(card?.actionable || card?.targetable);
 
 /**

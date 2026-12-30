@@ -189,6 +189,7 @@ export const defaultPixiLabels = Object.freeze({
     labelValue: '{label} : {value}',
     inHand: 'en main',
     libraryShort: 'Biblio',
+    libraryTop: 'Dessus de la bibliothèque',
     // A card exiled by a permanent ("until … leaves"): its tag in the zone
     // viewer, and the short name on the pile badge.
     standing: {

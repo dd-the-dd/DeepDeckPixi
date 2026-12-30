@@ -522,6 +522,7 @@ function cardRules(card) {
         mana: pixiSandboxManaOptions(card),
         manaCost: text(card.manaCost, 100),
         costChanges: pixiSandboxCostChanges(card),
+        showsLibraryTop: card.showsLibraryTop === true,
         colors: cardColors(card),
         linkedMana: Math.max(0, Math.min(LINKED_MANA_MAX, Math.floor(Number(card.linkedMana) || 0))),
         everyType: pixiEveryType(oracleText),
@@ -599,6 +600,7 @@ function newCard(id, source, origin, token = false) {
         mana: source.mana ?? [],
         manaCost: source.manaCost ?? '',
         costChanges: source.costChanges ?? [],
+        showsLibraryTop: source.showsLibraryTop === true,
         colors: source.colors ?? [],
         linkedMana: source.linkedMana ?? 0,
         everyType: pixiKeptEveryType(source.everyType),
@@ -789,6 +791,11 @@ export function pixiSandboxZoneOf(state, id) {
 function knownTop(state) {
     const unknown = state.zones.library.findIndex(id => !state.seen?.includes(id));
     return unknown < 0 ? state.zones.library.length : unknown;
+}
+
+/** The card on top of the library while a permanent shows it, or null. */
+function shownLibraryTop(state) {
+    return state.kept && state.zones.battlefield.some(id => state.cards[id]?.showsLibraryTop) ? state.zones.library[0] ?? null : null;
 }
 
 function withoutCard(zones, id) {
@@ -1959,7 +1966,7 @@ export function pixiSandboxGameCardMenu(state, card, zone, labels = defaultPixiS
     // Before the opening hand is kept, a card only shows itself; then the cards for the bottom are chosen.
     if (!state.kept) return zone === 'hand' && state.toBottom > 0 ? [{ id: 'bottom', label: labels.bottom, primary: true }] : [];
     const items = pixiSandboxAbilityMenu(card, zone, labels);
-    if (zone === 'library') items.push({ id: 'tutor', label: labels.takeIt, primary: true });
+    if (zone === 'library' && card.id !== shownLibraryTop(state)) items.push({ id: 'tutor', label: labels.takeIt, primary: true });
     else if (PLAYABLE_FROM.has(zone)) {
         const due = castCost(state, card, zone);
         const label = due ? fill(labels.playFor, { mana: pixiSandboxCostText(due.cost, due.change) }) : labels.play;
@@ -2476,7 +2483,7 @@ export function pixiSandboxGameScene(state, labels = defaultPixiSandboxGameLabel
                 id,
                 menu: pixiSandboxGameZoneMenu(state, zone, labels),
                 // The library lies face down: opened, it shows no card before Look or Search. It reads from its top.
-                ...(zone === 'library' ? { closed: true, knownTop: knownTop(state), order: 'top-first' } : {}),
+                ...(zone === 'library' ? { closed: true, knownTop: knownTop(state), order: 'top-first', topShown: shownLibraryTop(state) !== null } : {}),
                 // Revealed cards lie as they came off the library.
                 ...(zone === 'revealed' ? { order: 'top-first' } : {}),
             })),

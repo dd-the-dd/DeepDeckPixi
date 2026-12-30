@@ -1645,3 +1645,31 @@ describe('sandbox game: casting pays from the mana pool', () => {
         expect(cast(state, 'Boss').mana).toEqual({});
     });
 });
+
+describe('a permanent that shows the top card of the library', () => {
+    const lookout = { name: 'Lookout', quantity: 10, typeLine: 'Artifact', showsLibraryTop: true };
+    const library = state => pixiSandboxGameScene(state).players[0].zones.find(zone => zone.id === 'library');
+
+    test('the top card shows while it is in play, follows the library, and can be played', () => {
+        let state = play(createPixiSandboxGame({ ...deck, cards: [...deck.cards, lookout] }, 5), { type: 'keep' });
+        const all = [...state.zones.hand, ...state.zones.library].filter(id => state.cards[id].name === 'Lookout');
+        expect(library(state).topShown).toBe(false);
+        state = play(state, { type: 'move', id: all[0], to: 'battlefield' }, { type: 'move', id: all[1], to: 'battlefield' });
+        expect(library(state).topShown).toBe(true);
+
+        const top = state.zones.library[0];
+        const menu = pixiSandboxGameCardMenu(state, state.cards[top], 'library').map(item => item.id);
+        expect(menu[0]).toBe('play');
+        expect(menu).not.toContain('tutor');
+        expect(pixiSandboxGameCardMenu(state, state.cards[state.zones.library[1]], 'library').map(item => item.id)).toContain('tutor');
+        const played = play(state, { type: 'play', id: top });
+        expect(played.zones.library).not.toContain(top);
+        expect(library(played).cards[0].id).toBe(played.zones.library[0]);
+
+        const one = play(state, { type: 'move', id: all[0], to: 'graveyard' });
+        expect(library(one).topShown, 'the other one still shows it').toBe(true);
+        expect(library(play(one, { type: 'move', id: all[1], to: 'hand' })).topShown).toBe(false);
+        const empty = { ...state, zones: { ...state.zones, library: [] } };
+        expect(library(empty).topShown).toBe(false);
+    });
+});
