@@ -2059,6 +2059,23 @@ describe('zone lists', () => {
         await pile().trigger('click');
         expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
 
+        // A finger's tap also enters and leaves: that alone must not open or close anything.
+        const pointer = (type, pointerType) => {
+            const event = new Event(type);
+            Object.assign(event, { pointerType });
+            pile().element.dispatchEvent(event);
+            return wrapper.vm.$nextTick();
+        };
+        await pointer('pointerenter', 'touch');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+        // A mouse reads it by hovering, and a click keeps it open.
+        await pointer('pointerenter', 'mouse');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(true);
+        await pointer('click', 'mouse');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(true);
+        await pointer('pointerleave', 'mouse');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+
         await show({ ...top, actionable: true, id: 'top-2' });
         expect(pile().classes()).toContain('usable');
         await pile().trigger('click');

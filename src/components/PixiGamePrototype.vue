@@ -300,7 +300,7 @@
           :image-url="domImageUrl"
           @hover="emitCardHover"
           @leave="leaveCardHover"
-          @pick="(top, event) => pickZoneListCard(top, { player, zone }, event)"
+          @pick="(top, event) => pickLibraryTop(top, { player, zone }, event)"
           @press="(top, event) => pressZoneCard(top, { player, zone }, event)"
         />
       </div>
@@ -549,7 +549,7 @@
             :image-url="domImageUrl"
             @hover="emitCardHover"
             @leave="leaveCardHover"
-            @pick="(top, event) => pickZoneListCard(top, { player: playerById(side.id), zone }, event)"
+            @pick="(top, event) => pickLibraryTop(top, { player: playerById(side.id), zone }, event)"
           />
         </div>
       </template>
@@ -4411,6 +4411,13 @@ function pickZoneListCard(card, inspected, event) {
     }
     if (previewCard.value && previewCard.value.name === card?.name) leaveCardHover();
     else emitCardHover(card);
+}
+
+// A mouse already reads the library top large by hovering it: its click keeps the card there.
+function pickLibraryTop(card, inspected, event) {
+    const hovered = event?.pointerType === 'mouse' && previewCard.value?.name === card.name;
+    if (hovered) leaveCardHover();
+    pickZoneListCard(card, inspected, event);
 }
 
 // A visual preference changed in the settings menu, kept on this device.

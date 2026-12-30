@@ -6,9 +6,9 @@
     :data-card-id="card.id"
     :aria-label="`${labels.libraryTop} · ${card.name}`"
     :title="labels.libraryTop"
-    @mouseenter="emit('hover', card)"
-    @mouseleave="emit('leave')"
-    @focus="emit('hover', card)"
+    @pointerenter="$event.pointerType !== 'touch' && emit('hover', card)"
+    @pointerleave="$event.pointerType !== 'touch' && emit('leave')"
+    @focus="$event.target.matches(':focus-visible') && emit('hover', card)"
     @blur="emit('leave')"
     @pointerdown="emit('press', card, $event)"
     @dragstart.prevent
@@ -23,7 +23,8 @@
 // The top card of a library the viewer may see, face up on its pile beside the
 // seat: what the scene shows (pixiLibraryTopCard), the same in a match, a
 // playtest and a watched table. It acts like any card: hovered it is read
-// large, clicked it opens what can be done with it.
+// large, clicked it opens what can be done with it. A finger does not hover:
+// its tap alone opens the large card, and the next one closes it.
 import PixiCardArt from './PixiCardArt.vue';
 
 defineProps({
