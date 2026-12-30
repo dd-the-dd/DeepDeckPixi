@@ -841,7 +841,8 @@
       >
         <span aria-hidden="true">{{ dockFolded ? '▴' : '▾' }}</span>
       </button>
-      <div ref="extensionControls" class="pixi-extension-controls" />
+      <!-- In a live seat, what the host marks `pixi-in-settings` waits behind ⚙: it would cover cards to click. -->
+      <div ref="extensionControls" class="pixi-extension-controls" :class="{ 'settings-closed': liveSettings && !settingsOpen }" />
       <template v-if="layers.spectatorControls && !dockFolded">
         <button
           v-if="layers.handsVisible"
@@ -885,6 +886,7 @@
         <!-- Objects chosen by clicking them. With a pile open the bar sits in its viewer, above the veil. -->
         <PixiTableChoiceBar
           v-if="tableChoice && !inspectedZone"
+          :class="{ across: compactViewport && pixiTableChoiceOnOwnSide(hostScene) }"
           :bar="tableChoice"
           :labels="labels.tableChoice"
           :piles="tableChoicePiles"
@@ -1578,7 +1580,7 @@ import PixiFloatingMenu from './PixiFloatingMenu.vue';
 import PixiCardFilter from './PixiCardFilter.vue';
 import PixiNumberField from './PixiNumberField.vue';
 import PixiTableChoiceBar from './PixiTableChoiceBar.vue';
-import { pixiTableChoiceBar, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from '../helpers/PixiTableChoice.mjs';
+import { pixiTableChoiceBar, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from '../helpers/PixiTableChoice.mjs';
 import PixiRandomPick from './PixiRandomPick.vue';
 import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
@@ -6789,6 +6791,8 @@ button {
 .pixi-decision-host > :deep(*) { pointer-events: auto; }
 
 .pixi-extension-controls:empty { display: none; }
+.pixi-extension-controls.settings-closed > :deep(.pixi-in-settings),
+.pixi-extension-controls.settings-closed:not(:has(> :not(.pixi-in-settings))) { display: none !important; }
 
 .pixi-extension-controls {
     display: flex;
@@ -7341,6 +7345,9 @@ button {
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips:not(:has(.pixi-seat-counter)),
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chip:not(.pixi-seat-counter) { display: none; }
     .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local .pixi-zone-chips { position: absolute; bottom: calc(100% + .4cqh); left: 0; }
+    /* This box lies over the hand: only what is pressed in it takes a tap, the cards under it get the rest. */
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local { pointer-events: none; }
+    .pixi-game-prototype:not(.pixi-sandbox) .pixi-player-hud-local :is(button, a, input, [role="button"]) { pointer-events: auto; }
     .pixi-actions { right: 2cqw; bottom: 2cqh; max-width: 60cqw; }
     .pixi-control-primary { min-width: 0; padding: 1.2cqh 2.4cqh; }
     .pixi-drawer { width: min(70cqw, 300px); }

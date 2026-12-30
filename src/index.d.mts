@@ -1227,6 +1227,7 @@ export const PixiTableChoiceBar: DefineComponent<{
 }>;
 /** A set chosen in any order among the sets offered: what may still join it, and the options it completes. */
 export function pixiSetChoice(options?: string[][], chosen?: string[]): { complete: number[]; legal: string[]; maximum: number; minimum: number };
+export function pixiTableChoiceOnOwnSide(scene: unknown): boolean;
 export function pixiTableChoiceBar(scene: unknown): PixiTableChoiceBarView | null;
 export function pixiTableChoiceCount(bar: PixiTableChoiceBarView | null, labels: Record<string, string>): string;
 export function pixiTableChoicePiles(scene: unknown): Array<{ count: number; local: boolean; playerId: string; playerName: string; zone: string }>;

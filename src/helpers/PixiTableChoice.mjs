@@ -82,6 +82,14 @@ export function pixiTableChoicePiles(scene) {
         .sort((left, right) => CHOICE_PILES.indexOf(left.zone) - CHOICE_PILES.indexOf(right.zone));
 }
 
+/** True when everything to click is on the local player's side: the bar of a small screen then sits across it. */
+export function pixiTableChoiceOnOwnSide(scene) {
+    const asked = player => Boolean(player.targetable)
+        || [...(player.battlefield ?? []), ...(player.hand ?? [])].some(card => card.targetable || Number(card.selectionOrder) > 0);
+    const players = scene?.players ?? [];
+    return players.some(player => player.local && asked(player)) && !players.some(player => !player.local && asked(player));
+}
+
 /** True when nothing outside the piles can be chosen: the pile then opens by itself. */
 export function pixiTableChoiceOnlyInPiles(scene) {
     const players = scene?.players ?? [];

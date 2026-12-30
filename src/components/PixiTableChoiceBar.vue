@@ -54,6 +54,8 @@ const count = computed(() => pixiTableChoiceCount(props.bar, props.labels));
     pointer-events: auto;
 }
 .pixi-table-choice.pixi-zone-pick { justify-content: flex-start; max-width: none; margin: 0 0 1cqh; }
+/* A small screen: between the two boards, clear of the cards to click. */
+.pixi-table-choice.across { position: fixed; right: 8px; bottom: 49.2cqh; z-index: 5; margin: 0; }
 p { flex-basis: 100%; margin: 0; font-weight: 700; }
 p.detail { font-weight: 400; }
 output { margin-right: auto; font-variant-numeric: tabular-nums; }

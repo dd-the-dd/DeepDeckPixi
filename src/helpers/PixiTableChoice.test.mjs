@@ -5,7 +5,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test } from 'vitest';
 import PixiGamePrototype from '../components/PixiGamePrototype.vue';
 import { gameSessionActionPresentations } from './GameSessionClient.mjs';
-import { pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
+import { pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
 
 const elves = [['a', 'b', 'c'], ['a', 'b', 'd'], ['a', 'c', 'd'], ['b', 'c', 'd']];
 
@@ -78,6 +78,22 @@ describe('the table-choice bar', () => {
         expect(wrapper.get('.pixi-zone-inspector-grid').text()).toContain('bolt');
         wrapper.unmount();
     });
+});
+
+test('the bar knows when every object to click is on the local side', () => {
+    const board = (local, targetable) => ({ local, battlefield: [card('elf', { targetable })] });
+    expect(pixiTableChoiceOnOwnSide({ players: [board(true, true), board(false, false)] })).toBe(true);
+    expect(pixiTableChoiceOnOwnSide({ players: [board(true, true), board(false, true)] })).toBe(false);
+    expect(pixiTableChoiceOnOwnSide({ players: [board(true, false), board(false, false)] })).toBe(false);
+});
+
+test('what the host marks as settings waits behind the settings button of a live seat', async () => {
+    const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: scene(null) } });
+    const controls = () => wrapper.get('.pixi-extension-controls').classes();
+    expect(controls()).toContain('settings-closed');
+    await wrapper.get('.pixi-settings-toggle').trigger('click');
+    expect(controls()).not.toContain('settings-closed');
+    wrapper.unmount();
 });
 
 test('several objects paid for one cost are one declaration, whatever the objects', () => {
