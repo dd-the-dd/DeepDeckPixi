@@ -24,7 +24,7 @@ vi.mock('pixi.js', () => {
             this.children = this.children.filter(candidate => candidate !== child);
             child.parent = null;
         }
-        on() { return this; }
+        on(name, act) { (this.acts ??= {})[name] = act; return this; }
         destroy(options = {}) {
             this.destroyed = true;
             if (options.children) for (const child of this.children) child.destroy(options);
@@ -54,6 +54,37 @@ import PixiGamePrototype from './PixiGamePrototype.vue';
 const art = () => ({ destroy: vi.fn() });
 const card = (overrides = {}) => ({ id: 'same-instance', name: 'Known card',
     imageUrl: '/card.jpg', kind: 'hand', ...overrides });
+
+describe('the preview of a card of the table', () => {
+    const scene = (cards = []) => ({ players: [{ id: 'owner', local: true, battlefield: cards }], step: String(cards.length) });
+    const hovered = (wrapper, sceneCard) => {
+        const view = wrapper.vm.createCardView(card(), {
+            interactive: true, sceneCard, scenePlayer: { id: 'owner' }, sceneZone: 'battlefield',
+        });
+        wrapper.vm.targetView = () => {};
+        view.parent = {};
+        view.acts.pointerover();
+        return wrapper.vm.$nextTick();
+    };
+
+    test('goes once its card is no longer under the pointer, though the drawing that knew it is gone', async () => {
+        const { elementFromPoint } = document;
+        const wrapper = mount(PixiGamePrototype, { props: { scene: scene([card()]) }, attachTo: document.body });
+        try {
+            await wrapper.vm.$nextTick();
+            document.elementFromPoint = () => document.body;
+            window.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: 5 }));
+            await hovered(wrapper, card());
+            expect(wrapper.find('.pixi-card-preview').exists()).toBe(true);
+            // The table is drawn again: the old drawing never hears that the pointer left it.
+            await wrapper.setProps({ scene: scene() });
+            expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+        } finally {
+            document.elementFromPoint = elementFromPoint;
+            wrapper.unmount();
+        }
+    });
+});
 
 describe('live hand reconciliation', () => {
     test('keeps unchanged containers and warm sprites through interaction updates without placeholders', () => {
