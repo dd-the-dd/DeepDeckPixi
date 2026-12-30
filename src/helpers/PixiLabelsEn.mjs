@@ -131,6 +131,7 @@ export const pixiLabelsEn = Object.freeze({
         ward: 'Spells and abilities that target it are countered unless their controller pays the ward cost.',
     },
     libraryShort: 'Library',
+    libraryTop: 'Top of the library',
     standing: {
         rank: 'Rank {rank}',
         record: '{wins} wins, {losses} losses, {draws} draws',

@@ -39,6 +39,13 @@ if (query.has('storm')) {
     const player = initial.players.find(candidate => candidate.local);
     if (player) player.storm = { castThisTurn: Number(query.get('storm')) || 0, deck: true, seen: false };
 }
+// ?top=owner or everyone: the viewer, or the opponent, has a library whose top card is shown;
+// in the sandbox, any value gives the sample deck a permanent that shows it.
+if (query.has('top')) {
+    const player = initial.players.find(candidate => Boolean(candidate.local) === (query.get('top') !== 'everyone'));
+    const library = player?.zones.find(zone => zone.id === 'library');
+    if (library) library.cards = [{ actionable: Boolean(player.local), id: 'demo-top', imageUrl: pixiDemoImageUrl('ponder'), kind: 'zone', knownToViewer: true, name: 'Ponder', typeLine: 'Sorcery' }];
+}
 // ?sandbox=1: the table plays a sample deck by itself (PixiSandboxTable).
 const sandbox = query.get('sandbox') === '1';
 const scene = shallowRef(initial);
@@ -84,6 +91,7 @@ const sandboxDeck = {
         { name: 'Sundering Eruption', quantity: 2, typeLine: 'Sorcery', manaCost: '{2}{R}', manaValue: 3, oracleText: 'Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle.',
             abilities: [{ when: 'resolve', steps: [{ op: 'pick', from: 'battlefield', count: 1, filter: 'land', to: 'graveyard', verb: 'destroy', anyone: true, may: true }, { op: 'manual' }] }],
             faces: [{ name: 'Volcanic Fissure', typeLine: 'Land', mana: ['{R}'], entersTapped: { life: 3 }, oracleText: 'As this land enters, you may pay 3 life. If you don’t, it enters tapped.' }] },
+        ...(query.has('top') ? [{ name: 'Demo Lookout', quantity: 20, typeLine: 'Artifact', manaCost: '{0}', showsLibraryTop: true, oracleText: 'You may look at the top card of your library any time.' }] : []),
         demoCard('solitude', 'Solitude', 'Creature — Elemental Incarnation', 2, { zone: 'sideboard' }),
     ],
     tokens: [

@@ -2038,6 +2038,43 @@ describe('zone lists', () => {
         localStorage.clear();
     });
 
+    test('the top card of a library the viewer sees lies face up by its seat, read large and played there', async () => {
+        const scene = matchScene();
+        const top = { id: 'top-1', imageUrl: 'top.jpg', knownToViewer: true, name: 'Ponder', typeLine: 'Sorcery' };
+        scene.players[0].zones[0] = { cards: [{ faceDown: true, id: 'me:library', name: 'Library' }], count: 40, id: 'library' };
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        expect(wrapper.find('.pixi-library-top').exists()).toBe(false);
+
+        const show = card => wrapper.setProps({ scene: { ...scene, players: [
+            { ...scene.players[0], zones: [{ cards: [card], count: 40, id: 'library' }, ...scene.players[0].zones.slice(1)] },
+            ...scene.players.slice(1),
+        ] } });
+        await show(top);
+        const pile = () => seat(wrapper, 'me').get('.pixi-library-top');
+        expect(wrapper.findAll('.pixi-library-top')).toHaveLength(1);
+        expect(pile().text()).toContain('40');
+        // Nothing to do with it: a tap reads it large, a second one closes it.
+        await pile().trigger('click');
+        expect(wrapper.get('.pixi-card-preview').exists()).toBe(true);
+        await pile().trigger('click');
+        expect(wrapper.find('.pixi-card-preview').exists()).toBe(false);
+
+        await show({ ...top, actionable: true, id: 'top-2' });
+        expect(pile().classes()).toContain('usable');
+        await pile().trigger('click');
+        expect(wrapper.emitted('card-click').at(-1)[0]).toMatchObject({ card: { id: 'top-2' }, zone: 'library' });
+        wrapper.unmount();
+    });
+
+    test('a watched duel shows a revealed library top on the scoreboard', () => {
+        const scene = matchScene();
+        scene.viewMode = 'spectator';
+        scene.players[1].zones = [{ cards: [{ id: 'top', knownToViewer: true, name: 'Ponder' }], count: 30, id: 'library' }];
+        const wrapper = mount(PixiGamePrototype, { props: { scene, mode: 'replay' } });
+        expect(wrapper.findAll('.pixi-scoreboard .pixi-library-top')).toHaveLength(1);
+        wrapper.unmount();
+    });
+
     test('a sandbox zone viewer offers the pile\'s operations, with a count', async () => {
         localStorage.clear();
         const scene = matchScene();

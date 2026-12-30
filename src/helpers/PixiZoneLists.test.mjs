@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pixiZoneListed, pixiZoneListEntries, pixiZoneListSettings } from './PixiZoneLists.mjs';
+import { pixiLibraryTopCard, pixiZoneListed, pixiZoneListEntries, pixiZoneListSettings } from './PixiZoneLists.mjs';
 
 describe('zone lists', () => {
     test('the settings come from the visual preferences', () => {
@@ -43,6 +43,19 @@ describe('zone lists', () => {
         expect(list.total).toBe(7);
         expect(list.hidden, 'face down, nameless, and the one the engine only counts').toBe(3);
         expect(pixiZoneListEntries(null)).toEqual({ entries: [], total: 0, hidden: 0 });
+    });
+
+    test('the top card of a library is shown only when the scene says the viewer sees it', () => {
+        const top = zone => pixiLibraryTopCard({ zones: [{ id: 'library', ...zone }] })?.name ?? null;
+        const known = { id: '1', name: 'Ponder', knownToViewer: true };
+        expect(top({ cards: [known], count: 40 }), 'a match gives the known card alone').toBe('Ponder');
+        expect(top({ cards: [{ ...known, knownToViewer: false }], count: 40 })).toBeNull();
+        expect(top({ cards: [{ faceDown: true, id: 'x', name: 'Library' }], count: 40 })).toBeNull();
+        expect(top({ cards: [], count: 0 })).toBeNull();
+        const pile = { cards: [{ id: '1', name: 'First' }, { id: '2', name: 'Second' }], closed: true, order: 'top-first' };
+        expect(top(pile), 'a sandbox pile lies face down').toBeNull();
+        expect(top({ ...pile, topShown: true })).toBe('First');
+        expect(pixiLibraryTopCard(null)).toBeNull();
     });
 
     test('a click on grouped copies acts on one that can be acted on', () => {

@@ -290,6 +290,19 @@
             </div>
           </section>
         </div>
+        <PixiLibraryTop
+          v-for="{ card, zone } in libraryTops(player)"
+          :key="card.id"
+          :card="card"
+          :count="Number(zone.count ?? 1)"
+          :labels="labels"
+          :highlight="!sandboxBar"
+          :image-url="domImageUrl"
+          @hover="emitCardHover"
+          @leave="leaveCardHover"
+          @pick="(top, event) => pickZoneListCard(top, { player, zone }, event)"
+          @press="(top, event) => pressZoneCard(top, { player, zone }, event)"
+        />
       </div>
     </template>
 
@@ -527,6 +540,18 @@
             <span class="pixi-sb-life-value">{{ side.life }}</span>
             <em v-if="lifeHits[side.key]" :key="lifeHits[side.key].key" class="pixi-sb-float">{{ lifeHits[side.key].delta > 0 ? '+' : '−' }}{{ Math.abs(lifeHits[side.key].delta) }}</em>
           </span>
+          <PixiLibraryTop
+            v-for="{ card, zone } in libraryTops(playerById(side.id))"
+            :key="card.id"
+            class="pixi-sb-library-top"
+            :card="card"
+            :count="Number(zone.count ?? 1)"
+            :labels="labels"
+            :image-url="domImageUrl"
+            @hover="emitCardHover"
+            @leave="leaveCardHover"
+            @pick="(top, event) => pickZoneListCard(top, { player: playerById(side.id), zone }, event)"
+          />
         </div>
       </template>
       <div class="pixi-sb-mid">
@@ -1552,6 +1577,7 @@ import PixiCardArt from './PixiCardArt.vue';
 import PixiMatchSound from './PixiMatchSound.vue';
 import PixiZoneList from './PixiZoneList.vue';
 import PixiZoneStrip from './PixiZoneStrip.vue';
+import PixiLibraryTop from './PixiLibraryTop.vue';
 import { usePixiBoardZones } from './usePixiBoardZones.mjs';
 import PixiVisualPreferences from './PixiVisualPreferences.vue';
 import PixiFloatingMenu from './PixiFloatingMenu.vue';
@@ -1560,7 +1586,7 @@ import PixiNumberField from './PixiNumberField.vue';
 import PixiRandomPick from './PixiRandomPick.vue';
 import PixiSandboxOpponents from './PixiSandboxOpponents.vue';
 import { pixiCardFits, pixiFilterOffers } from '../helpers/PixiSandboxFilter.mjs';
-import { pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
+import { pixiLibraryTopCard, pixiZoneListed, pixiZoneListSettings } from '../helpers/PixiZoneLists.mjs';
 import { zoneMoveEvents } from '../helpers/broadcast/zoneMoves.mjs';
 import {
     loadPixiVisualPreferences,
@@ -4318,6 +4344,12 @@ function zoneChips(player) {
 function zoneListed(player, zoneId) {
     if (viewMode.value !== 'player' && visualPreferences.value.spectatorPresentation !== 'standard') return false;
     return pixiZoneListed(zoneListSettings.value, player, zoneId, { sandbox: Boolean(sandboxBar.value) });
+}
+
+// The top card of a library this viewer may see: none or one.
+function libraryTops(player) {
+    const card = pixiLibraryTopCard(player);
+    return card ? [{ card, zone: player.zones.find(zone => zone.id === 'library') }] : [];
 }
 
 // An empty pile takes no room.
@@ -7361,6 +7393,8 @@ button {
     border: 1px solid var(--line);
     background: var(--panel);
 }
+
+.pixi-sb-library-top { --w: max(26px, 4.4cqh); }
 
 .pixi-sb-a {
     grid-row: 1;

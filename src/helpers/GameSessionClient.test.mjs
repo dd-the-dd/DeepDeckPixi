@@ -489,6 +489,41 @@ describe('GameSessionClient', () => {
         }));
     });
 
+    test('Feature: a local view shows the library tops the Engine names, to whom it says.', () => {
+        const base = sessionView();
+        const [first] = base.state.players;
+        const card = { ...first.hand[0], instanceId: 'library-top' };
+        const under = { ...first.hand[0], instanceId: 'library-under' };
+        const top = (extra, role = 'human', state = {}) => projectGameSessionView(sessionView({
+            state: { ...base.state, ...state, players: [{ ...first, library: [under, card] }] }, ...extra,
+        }), { playerRoleById: { [first.id]: role } }).players[0].zones.libraryTop;
+        expect(top({})).toBeNull();
+        expect(top({ libraryTops: { [first.id]: 'owner' } })).toMatchObject({ id: 'library-top', knownToViewer: true });
+        expect(top({ libraryTops: { [first.id]: 'owner' } }, 'ai'), 'the opponent’s own look').toBeNull();
+        expect(top({ libraryTops: { [first.id]: 'everyone' } }, 'ai')).toMatchObject({ id: 'library-top' });
+        // Looked at and still there: known to the player who looked.
+        const looked = cardInstanceIds => ({ ruleModifiers: [{ cardInstanceIds, kind: 'knownLibraryCards', playerId: first.id, viewerId: first.id }] });
+        expect(top({}, 'human', looked(['library-top']))).toMatchObject({ id: 'library-top' });
+        expect(top({}, 'human', looked(['library-under']))).toBeNull();
+        expect(top({}, 'ai', looked(['library-top']))).toBeNull();
+        // A view that hides the card has nothing to show.
+        card.definition = { id: 'hidden-card', name: 'Hidden card', rules: [] };
+        expect(top({ libraryTops: { [first.id]: 'owner' } })).toBeNull();
+    });
+
+    test('Feature: a top library card that can be played is playable where it lies.', () => {
+        const base = sessionView();
+        const [first] = base.state.players;
+        const card = { ...first.hand[0], instanceId: 'library-top' };
+        const { zones } = projectGameSessionView(sessionView({
+            libraryTops: { [first.id]: 'owner' },
+            playableCards: { cards: [{ cardInstanceId: 'library-top' }] },
+            state: { ...base.state, players: [{ ...first, library: [card] }] },
+        }), { playerRoleById: { [first.id]: 'human' } }).players[0];
+        expect(zones.libraryTop.actionState).toMatchObject({ actionable: true });
+        expect(zones.playableHand.map(entry => entry.id)).toContain('library-top');
+    });
+
     test('Feature: Rust option choices that name board objects become visual targets.', () => {
         const base = sessionView();
         const permanent = {
