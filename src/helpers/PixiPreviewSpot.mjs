@@ -6,12 +6,13 @@ const overlaps = (box, card) => card.x < box.x + box.width && card.x + card.widt
 
 /**
  * Where the hovered card's preview goes on a table of this size: its usual place
- * (`''`), the same side but higher (`raised`), or the other side (`left`). The
+ * (`''`, beside the drawer when it is open), the same side but higher (`raised`), or the other side (`left`). The
  * first place that covers the fewest of `cards`, the ones to choose from.
  */
-export function pixiPreviewSpot({ cards = [], height, width }) {
+export function pixiPreviewSpot({ cards = [], drawerOpen = false, height, width }) {
     const size = { height: Math.min(height * 0.32, width * 0.24) * CARD_RATIO, width: Math.min(height * 0.32, width * 0.24) };
-    const right = width * 0.98 - size.width;
+    const margin = drawerOpen ? Math.min(width * 0.22, 340) + width * 0.015 : width * 0.02;
+    const right = width - margin - size.width;
     const spots = [
         ['', { ...size, x: right, y: height * 0.12 }],
         ['raised', { ...size, x: right, y: height * 0.01 }],

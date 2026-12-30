@@ -14,6 +14,12 @@ describe('pixiPreviewSpot', () => {
         expect(pixiPreviewSpot({ ...table, cards: [card(202, 390), card(690, 390)] })).toBe('raised');
     });
 
+    it('knows that the open drawer pushes it over the board', () => {
+        const wide = { height: 900, width: 1440, cards: [card(880, 458)] };
+        expect(pixiPreviewSpot(wide)).toBe('');
+        expect(pixiPreviewSpot({ ...wide, drawerOpen: true })).toBe('raised');
+    });
+
     it('changes sides for the opponent\'s cards on the right', () => {
         expect(pixiPreviewSpot({ ...table, cards: [card(700, 200)] })).toBe('left');
     });

@@ -1102,7 +1102,9 @@
           >
             {{ scene.controls?.advanceLabel || labels.advance }}
           </button>
-          <span v-else class="pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
+          <!-- The big button's place stays reserved, except under a choice bar: lower, the bar
+               clears the cards to click. -->
+          <span v-else-if="compactViewport || !tableChoice || inspectedZone" class="pixi-control-primary pixi-control-placeholder" aria-hidden="true" />
         </template>
         <button
           v-else-if="dockCommands.primary"
@@ -2978,7 +2980,7 @@ function previewSpot() {
     const choosable = livePlayerViews.flatMap(entry => entry.permanentViews ?? [])
         .filter(view => !view.destroyed && (view.sceneCard?.targetable || view.sceneCard?.selectionOrder > 0))
         .map(view => view.getBounds());
-    return pixiPreviewSpot({ cards: choosable, height, width });
+    return pixiPreviewSpot({ cards: choosable, drawerOpen: drawerOpen.value && drawerShown.value, height, width });
 }
 
 function showPreview(card, zone = '') {
