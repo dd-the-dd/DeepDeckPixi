@@ -1,20 +1,20 @@
 <template>
   <div class="pixi-table-choice" role="group" :aria-label="bar.prompt">
-    <p>{{ bar.prompt }}</p>
+    <p><PixiManaText :text="bar.prompt" :mana-symbol-base-url="manaSymbolBaseUrl" /></p>
     <p v-if="bar.detail" class="detail">
-      {{ bar.detail }}
+      <PixiManaText :text="bar.detail" :mana-symbol-base-url="manaSymbolBaseUrl" />
     </p>
     <output v-if="count" aria-live="polite">{{ count }}</output>
     <button v-for="pile in piles" :key="`${pile.playerId}:${pile.zone}`" type="button" data-pile @click="emit('pile', pile)">
       {{ pile.label }}
     </button>
     <button v-for="action in bar.actions" :key="action.id" type="button" :disabled="action.disabled" @click="emit('choice', action.id)">
-      {{ action.label }}
+      <PixiManaText :text="action.label" :mana-symbol-base-url="manaSymbolBaseUrl" />
     </button>
     <button v-if="bar.cancel" type="button" data-choice="cancel" @click="emit('choice', 'cancel')">
       {{ labels.cancel }}
     </button>
-    <button v-if="bar.confirm" type="button" data-choice="undo" :disabled="!bar.undo" @click="emit('choice', 'undo')">
+    <button v-if="bar.confirm || bar.undo" type="button" data-choice="undo" :disabled="!bar.undo" @click="emit('choice', 'undo')">
       {{ labels.undo }}
     </button>
     <button v-if="bar.confirm" type="button" data-choice="confirm" class="suggested" :disabled="!bar.complete" @click="emit('choice', 'confirm')">
@@ -26,11 +26,13 @@
 <script setup>
 import { computed } from 'vue';
 import { pixiTableChoiceCount } from '../helpers/PixiTableChoice.mjs';
+import PixiManaText from './PixiManaText.vue';
 
 /** What the table asks to be clicked, how many are chosen, and the ways out of it (see `scene.tableChoice`). */
 const props = defineProps({
     bar: { required: true, type: Object },
     labels: { required: true, type: Object },
+    manaSymbolBaseUrl: { default: '', type: String },
     // Piles still closed that hold cards to choose.
     piles: { default: () => [], type: Array },
 });

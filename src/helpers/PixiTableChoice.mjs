@@ -5,6 +5,7 @@
  * and what is (`selectionOrder`); nothing here knows a rule of the game.
  */
 
+import { pixiManaSymbolUrl } from './PixiTableLayout.mjs';
 import { pixiLibraryTopCard } from './PixiZoneLists.mjs';
 
 /** The piles a choice may ask to look into, in the order they open. */
@@ -51,7 +52,7 @@ export function pixiTableChoiceBar(scene) {
         cancel: Boolean(choice.cancel),
         chosen,
         complete: Boolean(choice.complete),
-        confirm: !(minimum === 1 && maximum === 1) || Boolean(choice.confirm),
+        confirm: choice.confirm === undefined ? !(minimum === 1 && maximum === 1) : Boolean(choice.confirm),
         detail: String(choice.detail ?? ''),
         maximum,
         minimum,
@@ -59,6 +60,14 @@ export function pixiTableChoiceBar(scene) {
         step: String(choice.step ?? ''),
         undo: chosen > 0,
     };
+}
+
+/** A sentence cut at its mana symbols: `{ text }`, with the `url` of a symbol's picture. */
+export function pixiManaTextParts(text = '', baseUrl = '') {
+    return String(text).split(/(\{[^{}\s]+\})/u).filter(Boolean).map(part => {
+        const symbol = /^\{(.+)\}$/u.exec(part)?.[1];
+        return symbol ? { text: part, url: pixiManaSymbolUrl(symbol.replaceAll('/', ''), baseUrl) } : { text: part };
+    });
 }
 
 /** "1 of 3", or "1 chosen (0 to 2)" when several numbers are allowed; '' for a single click. */

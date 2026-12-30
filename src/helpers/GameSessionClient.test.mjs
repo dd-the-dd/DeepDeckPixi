@@ -461,7 +461,10 @@ describe('GameSessionClient', () => {
 
         const numbers = [{ actionIds: [action.id], decisionId: 'xValue', minimum: 0 }];
         const { opened, players } = told({ cards, opened: { cardInstanceId: card.instanceId, numbers }, refusal: 'illegalNumber' }, [action, pass]);
-        expect(opened).toEqual({ actions: [action], cardInstanceId: card.instanceId, choices: {}, numbers, refusal: 'illegalNumber' });
+        expect(opened).toEqual({ actions: [action], cardInstanceId: card.instanceId, choices: {}, numbers, payment: null, refusal: 'illegalNumber' });
+
+        const payment = { actionId: action.id, cost: '{G}', paid: [], sources: [], steps: [] };
+        expect(told({ cards, opened: { cardInstanceId: card.instanceId, payment } }, [action, pass]).opened.payment).toEqual(payment);
         expect(players[0].zones.hand[0].actionState).toMatchObject({ actionable: true, options: [expect.objectContaining({ id: action.id })] });
         expect(projectGameSessionView(base).opened).toBeNull();
     });
