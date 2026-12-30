@@ -1493,6 +1493,63 @@ describe('GameSessionClient', () => {
         );
     });
 
+    test('Feature: A permanent that asks for a set of objects as it enters is answered with any set.', async () => {
+        const initial = sessionView({
+            decision: {
+                choice: {
+                    candidateCardInstanceIds: ['wall-a', 'wall-b', 'wall-c'],
+                    decisionId: 'entryCountedObjects',
+                    kind: 'cardSelection',
+                    maximum: 3,
+                    minimum: 0,
+                    prompt: 'Choose any number of objects.',
+                    setConstraints: [{ kind: 'totalAtMost', property: 'power', value: 3, values: {} }],
+                },
+                id: 'replacement:devourer:entryCountedObjects',
+                kind: 'replacementChoice',
+                options: [{
+                    decisions: { entryCountedObjects: ['wall-a'] },
+                    id: 'replacement:devourer:entryCountedObjects:0',
+                    kind: 'chooseResolution',
+                    label: 'Choose Wall',
+                    playerId: 'player-1',
+                }],
+                playerId: 'player-1',
+            },
+        });
+        const fetchImpl = vi.fn().mockResolvedValue({ json: async () => sessionView({ decision: null }), ok: true });
+        const client = createGameSessionClient({ baseUrl: 'http://engine.test', fetchImpl });
+
+        await client.submitCardSelection(initial, ['wall-b', 'wall-c']);
+
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({
+            actionId: 'replacement:devourer:entryCountedObjects:0',
+            cardInstanceIds: ['wall-b', 'wall-c'],
+        });
+        const projected = projectGameSessionView(initial, { cardCatalog: {} });
+        expect(projected.resolutionCardChoice).toMatchObject({ kind: 'cardSelection', maximum: 3, minimum: 0 });
+        expect(projected.resolutionCardChoice.setConstraints).toHaveLength(1);
+    });
+
+    test('Feature: Mana to share says what is left and what is chosen.', () => {
+        const projected = projectGameSessionView(sessionView({
+            decision: {
+                choice: { decisionId: 'manaDistribution:U', kind: 'numberSelection', maximum: 5, minimum: 0, prompt: 'How much {U}?' },
+                id: 'resolution:ritual:mana:0:U',
+                kind: 'resolutionChoice',
+                options: [{
+                    decisions: { manaDistribution: { amount: 5, chosen: ['W', 'W'], types: ['U', 'B', 'R', 'G'] } },
+                    id: 'number', kind: 'chooseResolution', label: 'Choose', playerId: 'player-1',
+                }],
+                playerId: 'player-1',
+            },
+        }), { cardCatalog: {} });
+        expect(projected.numberChoice).toMatchObject({
+            manaDistribution: { amount: 5, chosen: ['W', 'W'], symbol: 'U', types: ['U', 'B', 'R', 'G'] },
+            maximum: 5,
+        });
+    });
+
     test('Feature: The browser discovers versioned AI controller labels from Rust.', async () => {
         const catalog = {
             schemaVersion: 'ai-controller-catalog/v1',

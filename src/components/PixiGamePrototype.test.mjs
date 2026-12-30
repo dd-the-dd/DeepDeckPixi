@@ -307,6 +307,17 @@ describe('Pixi game controls', () => {
         wrapper.unmount();
     });
 
+    test('lowers the choice bar into the place of the big button, clear of the cards to click.', async () => {
+        const scene = liveScene({ showPassPriority: false, showAdvance: false });
+        const wrapper = mount(PixiGamePrototype, { props: { scene } });
+        await wrapper.setProps({ scene: { ...scene, tableChoice: { chosen: 0, maximum: 2, minimum: 2, prompt: 'Choose two', step: 'x' } } });
+        expect(wrapper.find('.pixi-table-choice').exists()).toBe(true);
+        expect(wrapper.find('.pixi-control-placeholder').exists()).toBe(false);
+        await wrapper.setProps({ scene });
+        expect(wrapper.find('.pixi-control-placeholder').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
     test('names what the big button does from the phase, unless the host names it.', async () => {
         const scene = liveScene();
         scene.phase = 'main';

@@ -33,6 +33,72 @@ export function pixiSetChoice(options = [], chosen = []) {
     return { complete, legal: [...legal], maximum, minimum: options.length ? minimum : 0 };
 }
 
+const valueFor = (constraint, id) => constraint.values?.[id];
+const listFor = (constraint, id) => [valueFor(constraint, id) ?? []].flat();
+const totalOf = (constraint, ids) => ids.reduce((sum, id) => sum + Number(valueFor(constraint, id) ?? 0), 0);
+
+/** Whether each card can be given a value of its own. */
+function oneValueEach(members, used = []) {
+    if (!members.length) return true;
+    return members[0].some(value => !used.includes(value) && oneValueEach(members.slice(1), [...used, value]));
+}
+
+function constraintMet(constraint, ids) {
+    const lists = () => ids.map(id => listFor(constraint, id));
+    switch (constraint.kind) {
+    case 'distinctValues': return new Set(ids.map(id => valueFor(constraint, id))).size === ids.length;
+    case 'equalValues': return new Set(ids.map(id => valueFor(constraint, id))).size <= 1;
+    case 'totalAtMost': return totalOf(constraint, ids) <= Number(constraint.value);
+    case 'totalAtLeast': return totalOf(constraint, ids) >= Number(constraint.value);
+    case 'sharedValue': {
+        if (constraint.onlyBetweenCards && ids.length < 2) return true;
+        const [first = [], ...rest] = lists();
+        return first.some(value => rest.every(other => other.includes(value)));
+    }
+    case 'oneValueEach': return oneValueEach(lists());
+    case 'distinctValueCountAtLeast': return new Set(lists().flat()).size >= Number(constraint.value);
+    // One this table does not know: the engine alone says.
+    default: return true;
+    }
+}
+
+/**
+ * Whether the cards `chosen` answer a card choice of the engine
+ * (`resolutionCardChoice`), and the totals it asks for:
+ * `{ complete, totals: [{ property, total, value, atLeast }] }`. It reads what
+ * the engine sent with the question; the engine still checks the answer.
+ */
+export function pixiCardSelectionStatus(choice, chosen = []) {
+    const constraints = choice?.setConstraints ?? [];
+    return {
+        complete: Boolean(choice)
+            && chosen.length >= Number(choice.minimum ?? 0)
+            && chosen.length <= Number(choice.maximum ?? 0)
+            && constraints.every(constraint => constraintMet(constraint, chosen)),
+        totals: constraints.filter(constraint => /^total/u.test(constraint.kind)).map(constraint => ({
+            atLeast: constraint.kind === 'totalAtLeast',
+            property: String(constraint.property ?? ''),
+            total: totalOf(constraint, chosen),
+            value: Number(constraint.value),
+        })),
+    };
+}
+
+/** "Total power: 8 of at least 12", for each total a card choice asks for. */
+export function pixiCardSelectionTotals(status, labels) {
+    const names = { manaValue: labels.totalManaValue, power: labels.totalPower, toughness: labels.totalToughness };
+    return (status?.totals ?? []).map(({ atLeast, property, total, value }) => (atLeast ? labels.totalAtLeast : labels.totalAtMost)
+        .replace('{name}', names[property] ?? property).replace('{total}', String(total)).replace('{value}', String(value))).join(' \u00b7 ');
+}
+
+/** What is said of the mana being shared: how much is left, and what is chosen already. */
+export function pixiManaDistributionText(distribution, labels) {
+    if (!distribution) return '';
+    const symbols = distribution.chosen.map(symbol => `{${symbol}}`).join('');
+    const text = labels.manaLeft.replace('{count}', String(distribution.amount));
+    return symbols ? `${text} \u00b7 ${labels.manaChosen.replace('{mana}', symbols)}` : text;
+}
+
 /**
  * The bar of `scene.tableChoice`, or null. `step` names the question (a new
  * one opens the pile it is about), `complete` says the chosen set can be sent.
