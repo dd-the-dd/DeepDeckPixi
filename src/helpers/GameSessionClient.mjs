@@ -1481,6 +1481,22 @@ export function gameSessionSideboardChanges(matchState, cardCatalog = {}) {
 }
 
 /**
+ * Whether the viewer sees the top card of a library. A view made for one player
+ * marks the card (`knownToViewer`) and hides the others; a local one holds every
+ * library, and says whose top card is shown and to whom (`libraryTops`) and which
+ * cards a player has looked at.
+ */
+function seesLibraryTop(view, playerId, card, isViewer) {
+    if (!card?.instanceId || card.definition?.id === 'hidden-card' || card.definition?.name === 'Hidden card') return false;
+    if (card.flags?.knownToViewer) return true;
+    const shownTo = view.libraryTops?.[playerId];
+    return shownTo === 'everyone' || (shownTo === 'owner' && isViewer(playerId)) ||
+        (view.state?.ruleModifiers ?? []).some(modifier => modifier?.kind === 'knownLibraryCards' &&
+            modifier.playerId === playerId && isViewer(modifier.viewerId) &&
+            (modifier.cardInstanceIds ?? []).includes(card.instanceId));
+}
+
+/**
  * The card a seat opened, for a seat told only its playable cards: the
  * `actions` it offers now, the `choices` already made for it, and the
  * `numbers` still to announce, each with the actions that wait for it, and the
@@ -1589,11 +1605,13 @@ export function projectGameSessionView(view, options = {}) {
         exile.top = exile.cards.at(-1) ?? null;
         const graveyard = zoneView(player.graveyard ?? [], cardCatalog, actions, 'graveyard', playable);
         const libraryTopInstance = (player.library ?? []).at(-1) ?? null;
-        const libraryTop = libraryTopInstance?.flags?.knownToViewer
-            ? {
-                ...displayCard(libraryTopInstance, cardCatalog, [], 'library'),
+        const libraryTop = seesLibraryTop(view, player.id, libraryTopInstance, playerId => (
+            roleOf(playerId) === 'human' || (playerId === player.id && controlledByViewer)
+        ))
+            ? withCastCost({
+                ...displayCard(libraryTopInstance, cardCatalog, actions, 'library', {}, { playable }),
                 knownToViewer: true,
-            }
+            })
             : null;
         const commandZone = zoneView(
             player.commandZone ?? [],
@@ -1603,8 +1621,8 @@ export function projectGameSessionView(view, options = {}) {
             playable,
         );
         commandZone.cards = commandZone.cards.map(withCastCost);
-        const permissionCards = [...graveyard.cards, ...exile.cards].filter(card => {
-            return card.actionState.actionable;
+        const permissionCards = [...graveyard.cards, ...exile.cards, libraryTop].filter(card => {
+            return card?.actionState.actionable;
         });
         return {
             controllerKey,

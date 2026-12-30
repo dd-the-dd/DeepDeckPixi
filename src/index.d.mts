@@ -163,6 +163,8 @@ export function pixiPlayerMarkers(ruleModifiers: unknown, playerId: string): Pix
 /** Whether a player's zone unrolls: a sideboard for its owner only. */
 export function pixiZoneListed(settings: PixiZoneListSettings, player: { local?: boolean } | null, zoneId: string): boolean;
 /** A zone's known cards newest first, copies grouped; `hidden` counts what the viewer may not see. */
+/** The top card of a player's library when the scene shows it to the viewer, or null. */
+export function pixiLibraryTopCard(player: { zones?: Array<{ id: string; cards?: Record<string, unknown>[] }> } | null): Record<string, unknown> | null;
 export function pixiZoneListEntries(zone: { cards?: Record<string, unknown>[]; count?: number } | null): { entries: PixiZoneListEntry[]; total: number; hidden: number };
 
 export interface PixiLabels {
@@ -780,6 +782,8 @@ export interface PixiSandboxDeckCard {
     manaCost?: string;
     /** What it changes in the cost of the player's spells while it is on the battlefield (Ruby Medallion: `[{ amount: -1, colors: ['R'] }]`). */
     costChanges?: PixiSandboxCostChange[];
+    /** While it is on the battlefield, the top card of the library lies face up on its pile ("You may look at the top card of your library any time"). */
+    showsLibraryTop?: boolean;
     /** Tapping it adds this many mana of a colour of the cards exiled with it (Chrome Mox: 1). */
     linkedMana?: number;
     /** It has storm: the seat then counts the spells cast this turn. */
