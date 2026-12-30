@@ -2988,6 +2988,7 @@ function showPreview(card, zone = '') {
         ? card.imageUrl || card.raw?.imageUrl || card.urlFront || ''
         : '';
     previewedCardId = card ? String(card.id) : null;
+    previewedOnCanvas = Boolean(card && zone);
     previewCard.value = props.cardPreview && url
         ? {
             imageUrl: url,
@@ -4209,7 +4210,7 @@ function updateAnimations() {
             animatedViews.delete(view);
         }
     }
-    if (moving && !animatedViews.size) refreshSandboxHover();
+    if (moving && !animatedViews.size) refreshHover();
     // Hand hover: a fixed 180 ms ease-out on the card image only.
     const now = performance.now();
     for (const view of hoverTweens) {
@@ -4870,6 +4871,9 @@ function releaseSandboxPress(event) {
 // Where the mouse is on the page (a finger leaves nothing behind), and the card its preview shows.
 let pointerAt = null;
 let previewedCardId = null;
+let previewedOnCanvas = false;
+// Below the priority Pixi renders at (UPDATE_PRIORITY.LOW).
+const AFTER_RENDER = -50;
 function trackPointer(event) {
     pointerAt = event.pointerType === 'touch' ? null : { id: event.pointerId, x: event.clientX, y: event.clientY };
 }
@@ -4920,8 +4924,10 @@ function answersPick({ card, payload }) {
 
 // The table was redrawn, or its cards came to rest: the hover follows, and the preview of a card
 // that is no longer under a still pointer goes.
-function refreshSandboxHover() {
-    if (!sandboxBar.value || !pointerAt || sandboxDrag.value) return;
+function refreshHover() {
+    if (!pointerAt || sandboxDrag.value) return;
+    // A real game's lists keep the preview they opened: only a card of the canvas can go without a word.
+    if (!sandboxBar.value && !previewedOnCanvas) return;
     const under = cardUnderPointer();
     const id = under ? String(under.card.id) : null;
     // A card shown because the keyboard is on it stays.
@@ -5079,7 +5085,9 @@ watch(
         if (app) {
             renderLiveScene();
         }
-        refreshSandboxHover();
+        // In a real game, once the cards drawn again are where the table shows them (a playtest's letters cannot wait).
+        if (app && !sandboxBar.value) app.ticker.addOnce(refreshHover, null, AFTER_RENDER);
+        else refreshHover();
     },
     { deep: true, flush: 'post' },
 );
