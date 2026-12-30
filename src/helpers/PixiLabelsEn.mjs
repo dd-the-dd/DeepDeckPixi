@@ -271,6 +271,8 @@ export const pixiLabelsEn = Object.freeze({
         payPrompt: 'Pay {cost}: click what pays',
         payPromptAny: 'Click what pays',
         paySacrifice: 'sacrificed',
+        payTap: '{name}: click the {count} permanents to tap for {mana}',
+        payTapAutomatic: 'Automatic: {name} taps {cards} for {mana}',
         payWay: 'Choose how it pays',
         payUncounterable: 'can\u2019t be countered',
         totalAtLeast: '{name}: {total} of at least {value}',
