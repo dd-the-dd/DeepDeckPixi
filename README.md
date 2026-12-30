@@ -56,6 +56,11 @@ sideboard or the command zone, move every card to another zone or shuffle them
 into the library. It is one generic operation, `zone:<from>:<to>`
 (`pixiSandboxGameZoneMenu`), not one button per card.
 
+The top card of a library lies face up beside the seat, with the number of cards, when the
+viewer may see it: a match gives that card alone (`knownToViewer`), from the Engine's
+`libraryTops`; a playtest shows it (`topShown`) while a card with `showsLibraryTop` is on the
+battlefield. Hovered or tapped it is read large; it offers what can be done with it.
+
 A click on the library shows no card (`closed: true` on the scene's zone): its window
 has How many and the operations, no name, no picture. "Look at the top N" turns up those
 cards only, with their menus. Search opens the whole window, filters included, with the

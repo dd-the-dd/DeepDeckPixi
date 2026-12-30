@@ -5,6 +5,8 @@
  * and what is (`selectionOrder`); nothing here knows a rule of the game.
  */
 
+import { pixiLibraryTopCard } from './PixiZoneLists.mjs';
+
 /** The piles a choice may ask to look into, in the order they open. */
 const CHOICE_PILES = ['graveyard', 'exile', 'commandZone', 'revealed', 'library', 'sideboard'];
 
@@ -66,13 +68,17 @@ export function pixiTableChoiceCount(bar, labels) {
     return text.replace('{chosen}', bar.chosen).replace('{minimum}', bar.minimum).replace('{maximum}', bar.maximum);
 }
 
-/** The piles holding cards this choice may take: `{ playerId, playerName, local, zone, count }`. */
+const asked = card => Boolean(card.targetable) || Number(card.selectionOrder) > 0;
+/** What lies on the table on a player's side: the shown top card of a library too, clicked by the seat. */
+const onTable = player => [...(player.battlefield ?? []), ...(player.hand ?? []), pixiLibraryTopCard(player)].filter(Boolean);
+
+/** The piles holding cards this choice may take, the shown top of a library aside: `{ playerId, playerName, local, zone, count }`. */
 export function pixiTableChoicePiles(scene) {
     return [...(scene?.players ?? [])].sort((left, right) => Number(Boolean(right.local)) - Number(Boolean(left.local)))
         .flatMap(player => (player.zones ?? [])
             .filter(zone => CHOICE_PILES.includes(zone.id))
             .map(zone => ({
-                count: (zone.cards ?? []).filter(card => card.targetable || Number(card.selectionOrder) > 0).length,
+                count: (zone.cards ?? []).filter(card => asked(card) && card !== pixiLibraryTopCard(player)).length,
                 local: Boolean(player.local),
                 playerId: player.id,
                 playerName: player.name ?? '',
@@ -84,17 +90,15 @@ export function pixiTableChoicePiles(scene) {
 
 /** True when everything to click is on the local player's side: the bar of a small screen then sits across it. */
 export function pixiTableChoiceOnOwnSide(scene) {
-    const asked = player => Boolean(player.targetable)
-        || [...(player.battlefield ?? []), ...(player.hand ?? [])].some(card => card.targetable || Number(card.selectionOrder) > 0);
+    const side = player => Boolean(player.targetable) || onTable(player).some(asked);
     const players = scene?.players ?? [];
-    return players.some(player => player.local && asked(player)) && !players.some(player => !player.local && asked(player));
+    return players.some(player => player.local && side(player)) && !players.some(player => !player.local && side(player));
 }
 
 /** True when nothing outside the piles can be chosen: the pile then opens by itself. */
 export function pixiTableChoiceOnlyInPiles(scene) {
     const players = scene?.players ?? [];
     return !(scene?.stack ?? []).some(item => item.targetable)
-        && !players.some(player => player.targetable
-            || [...(player.battlefield ?? []), ...(player.hand ?? [])].some(card => card.targetable))
+        && !players.some(player => player.targetable || onTable(player).some(card => card.targetable))
         && pixiTableChoicePiles(scene).length > 0;
 }
