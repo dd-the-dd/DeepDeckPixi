@@ -347,6 +347,14 @@ export const defaultPixiLabels = Object.freeze({
         cancel: 'Annuler',
         confirm: 'Confirmer',
         exactly: '{chosen} sur {maximum}',
+        // Payer un coût en cliquant ses permanents.
+        payAutomatically: 'Payer automatiquement',
+        payLife: '{count} PV',
+        payPaid: 'Déjà payé : {mana}',
+        payPrompt: 'Payez {cost} : cliquez ce qui paie',
+        payPromptAny: 'Cliquez ce qui paie',
+        paySacrifice: 'sacrifice',
+        payUncounterable: 'ne peut pas être contrecarré',
         undo: 'Défaire',
     }),
     // Les adversaires passifs d'un essai (PixiSandboxOpponents.vue).

@@ -5,7 +5,7 @@ import { nextTick } from 'vue';
 import { describe, expect, test } from 'vitest';
 import PixiGamePrototype from '../components/PixiGamePrototype.vue';
 import { gameSessionActionPresentations } from './GameSessionClient.mjs';
-import { pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
+import { pixiManaTextParts, pixiSetChoice, pixiTableChoiceBar, pixiTableChoiceCount, pixiTableChoiceOnOwnSide, pixiTableChoiceOnlyInPiles, pixiTableChoicePiles } from './PixiTableChoice.mjs';
 
 const elves = [['a', 'b', 'c'], ['a', 'b', 'd'], ['a', 'c', 'd'], ['b', 'c', 'd']];
 
@@ -78,6 +78,19 @@ describe('the table-choice bar', () => {
         expect(wrapper.get('.pixi-zone-inspector-grid').text()).toContain('bolt');
         wrapper.unmount();
     });
+});
+
+test('a payment has its own way out, an undo and no confirmation, and its cost is drawn', async () => {
+    const paying = { step: 'pay', prompt: 'Pay {1}{B/G}: click what pays', chosen: 1, cancel: true, confirm: false, actions: [{ id: 'automatic', label: 'Pay automatically' }] };
+    const wrapper = mount(PixiGamePrototype, { props: { mode: 'play', scene: scene(paying, { battlefield: [card('forest', { targetable: true })] }) } });
+    const bar = wrapper.get('.pixi-table-choice');
+    expect(bar.find('[data-choice="confirm"]').exists()).toBe(false);
+    expect(bar.findAll('img').map(image => image.attributes('alt'))).toEqual(['{1}', '{B/G}']);
+    expect(pixiManaTextParts('Pay {B/G}')[1].url).toMatch(/BG\.svg$/u);
+    await bar.get('[data-choice="undo"]').trigger('click');
+    await bar.findAll('button').find(button => button.text() === 'Pay automatically').trigger('click');
+    expect(wrapper.emitted('table-choice').map(([payload]) => payload.id)).toEqual(['undo', 'automatic']);
+    wrapper.unmount();
 });
 
 test('the bar knows when every object to click is on the local side', () => {

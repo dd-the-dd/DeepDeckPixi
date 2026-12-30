@@ -1483,7 +1483,8 @@ export function gameSessionSideboardChanges(matchState, cardCatalog = {}) {
 /**
  * The card a seat opened, for a seat told only its playable cards: the
  * `actions` it offers now, the `choices` already made for it, and the
- * `numbers` still to announce, each with the actions that wait for it.
+ * `numbers` still to announce, each with the actions that wait for it, and the
+ * `payment` it asks for once an action is chosen (null until then).
  */
 function openedCard(playableCards, actions) {
     const opened = playableCards?.opened;
@@ -1493,6 +1494,7 @@ function openedCard(playableCards, actions) {
         cardInstanceId: opened.cardInstanceId,
         choices: opened.choices ?? {},
         numbers: opened.numbers ?? [],
+        payment: opened.payment ?? null,
         refusal: playableCards.refusal ?? null,
     };
 }

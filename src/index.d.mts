@@ -1212,7 +1212,7 @@ export type PixiTableChoice = {
     /** The chosen set can be confirmed as it is. */
     complete: boolean;
     cancel?: boolean;
-    /** Keeps the confirmation for a choice of exactly one. */
+    /** Asked for or not whatever the count; by default, all but a choice of exactly one ask for it. */
     confirm?: boolean;
     actions?: Array<{ id: string; label: string; disabled?: boolean }>;
 };
@@ -1223,10 +1223,12 @@ export type PixiTableChoiceBarView = Required<Omit<PixiTableChoice, 'actions'>> 
 export const PixiTableChoiceBar: DefineComponent<{
     bar: PixiTableChoiceBarView;
     labels: Record<string, string>;
+    manaSymbolBaseUrl?: string;
     piles?: Array<{ playerId: string; zone: string; label: string }>;
 }>;
 /** A set chosen in any order among the sets offered: what may still join it, and the options it completes. */
 export function pixiSetChoice(options?: string[][], chosen?: string[]): { complete: number[]; legal: string[]; maximum: number; minimum: number };
+export function pixiManaTextParts(text?: string, baseUrl?: string): Array<{ text: string; url?: string }>;
 export function pixiTableChoiceOnOwnSide(scene: unknown): boolean;
 export function pixiTableChoiceBar(scene: unknown): PixiTableChoiceBarView | null;
 export function pixiTableChoiceCount(bar: PixiTableChoiceBarView | null, labels: Record<string, string>): string;
