@@ -1080,6 +1080,7 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
             actionable: presentationActions.length > 0 || opens,
             actions: presentationActions.map(action => action.label),
             ...(opens ? { opens } : {}),
+            ...(opens && options.playable.get(instance.instanceId)?.manaOnly ? { manaOnly: true } : {}),
             options: presentationActions,
         },
     };
@@ -1551,6 +1552,14 @@ export function projectGameSessionView(view, options = {}) {
         const castCost = castCostChange(card.manaCost, offered);
         return castCost ? { ...card, castCost } : card;
     };
+    // A watched or saved frame lists no options, only the action chosen: that card
+    // is used from its zone. One lying face down there is not pointed out.
+    const chosen = /^(cast|play|activate)/u.test(view.selectedAction?.kind ?? '') ? view.selectedAction : null;
+    const withChosenUse = instances => card => {
+        if (!chosen?.playerId || card.id !== chosen.cardInstanceId) return card;
+        if (instances.find(instance => instance?.instanceId === card.id)?.flags?.faceDown) return card;
+        return { ...card, actionState: { ...card.actionState, usableBy: chosen.playerId } };
+    };
     const cardCatalog = options.cardCatalog ?? {};
     const roles = options.playerRoles ?? [];
     const roleByPlayerId = options.playerRoleById ?? {};
@@ -1619,8 +1628,11 @@ export function projectGameSessionView(view, options = {}) {
                 }
                 : card;
         });
+        exile.cards = exile.cards.map(withChosenUse(player.exile ?? []));
         exile.top = exile.cards.at(-1) ?? null;
         const graveyard = zoneView(player.graveyard ?? [], cardCatalog, actions, 'graveyard', playable);
+        graveyard.cards = graveyard.cards.map(withChosenUse(player.graveyard ?? []));
+        graveyard.top = graveyard.cards.at(-1) ?? null;
         const libraryTopInstance = (player.library ?? []).at(-1) ?? null;
         const libraryTop = seesLibraryTop(view, player.id, libraryTopInstance, playerId => (
             roleOf(playerId) === 'human' || (playerId === player.id && controlledByViewer)

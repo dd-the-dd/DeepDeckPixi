@@ -4,7 +4,6 @@ import {
     pixiStackShowcase,
     pixiAttackLean,
     pixiEvaluation,
-    pixiCommanderPlace,
     pixiHandZoneCastables,
     pixiScoreboard,
     PIXI_CINEMA_STACK_LIMIT,
@@ -588,10 +587,38 @@ describe('pixiShortPlayerName', () => {
     });
 });
 
-test('the local commander opens the hand fan; other seats keep it on their back row', () => {
-    expect(pixiCommanderPlace({ local: true }, { handFan: true })).toBe('hand');
-    expect(pixiCommanderPlace({ local: false }, { handFan: true })).toBe('board');
-    expect(pixiCommanderPlace({ local: true }, { handFan: false })).toBe('board');
+describe('cards of other zones a player may use now', () => {
+    const cast = { options: [{ kind: 'castSpell' }] };
+    const pile = (id, cards) => ({ cards, count: cards.length, id });
+    const names = picked => picked.map(({ card, player, zone }) => `${player.id}:${zone}:${card.id}`);
+
+    test('the local player: what the engine offers, from its options or its playable cards', () => {
+        const players = [{ id: 'me', local: true, zones: [
+            pile('graveyard', [
+                { actionable: true, id: 'flashback', raw: { actionState: cast } },
+                { actionable: true, id: 'land', raw: { actionState: { options: [{ kind: 'playLand' }] } } },
+                { actionable: true, id: 'told', raw: { actionState: { opens: true, options: [] } } },
+                { actionable: true, id: 'mana', raw: { actionState: { manaOnly: true, opens: true, options: [] } } },
+                { actionable: true, id: 'dredge', raw: { actionState: { options: [{ kind: 'chooseResolution' }] } } },
+                { id: 'text', oracleText: 'Flashback {2}{R}', raw: { oracleText: 'Flashback {2}{R}' } },
+            ]),
+            pile('exile', [{ actionable: true, faceDown: true, id: 'down', raw: { actionState: cast } }]),
+        ] }, { id: 'you', zones: [pile('exile', [{ actionable: true, id: 'theirs', raw: { actionState: cast } }])] }];
+        expect(names(pixiHandZoneCastables(players))).toEqual([
+            'me:graveyard:flashback', 'me:graveyard:land', 'me:graveyard:told', 'you:exile:theirs',
+        ]);
+        expect(pixiHandZoneCastables([{ id: 'x' }])).toEqual([]);
+    });
+
+    test('a watched table: only what the frame says that player uses, never a face-down card', () => {
+        const usableBy = id => ({ actionState: { usableBy: id } });
+        const players = [{ id: 'a', zones: [
+            pile('graveyard', [{ id: 'one', raw: usableBy('a') }, { actionable: true, id: 'unsaid', raw: { actionState: cast } }]),
+            pile('exile', [{ faceDown: true, id: 'down', raw: usableBy('a') }, { id: 'stolen', raw: usableBy('b') }]),
+        ] }, { id: 'b', zones: [] }];
+        expect(names(pixiHandZoneCastables(players, { watchedPlayerId: 'a' }))).toEqual(['a:graveyard:one']);
+        expect(names(pixiHandZoneCastables(players, { watchedPlayerId: 'b' }))).toEqual(['a:exile:stolen']);
+    });
 });
 
 test('a competitor shows rank and wins, losses, draws, even while the deck analysis is pending', () => {

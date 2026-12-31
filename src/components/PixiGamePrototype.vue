@@ -1568,7 +1568,6 @@ import {
 } from '../helpers/PixiTableLayout.mjs';
 import {
     pixiEvaluation,
-    pixiCommanderPlace,
     pixiHandZoneCastables,
     PIXI_SEAT_COLORS,
     pixiAttackLean,
@@ -2461,7 +2460,6 @@ function refreshImageDiagnostics() {
     const views = [...livePlayerViews.flatMap(entry => [
         ...entry.permanentViews,
         ...entry.handViews,
-        ...(entry.zoneViews ?? []),
     ]), ...linkedExileViews];
     const sprites = views.map(view => view.cardSprite).filter(Boolean);
     const tokens = views.filter(view => view.sceneCard?.raw?.isToken && !view.sceneCard?.faceDown);
@@ -2747,8 +2745,10 @@ function createHandZoneBadge(container, zone) {
         commandZone: labels.value.commandShort,
         graveyard: labels.value.graveyardShort,
     }[zone] ?? labels.value.exileShort;
-    const badge = badgeBox(container, text, { color: 0xffffff, fill: color, fontSize: 14, stroke: 0x0d0f12 });
-    badge.position.set(0, -cardHeight / 2 + 14);
+    const badge = badgeBox(container, text, { color: 0x0d0f12, fill: color, fontSize: 14, stroke: 0x0d0f12 });
+    // The size at rest, before any scale: the badge keeps the card's top-left
+    // corner, the part the next card of the hand leaves in view.
+    badge.boxSize = { height: badge.height, width: badge.width };
     badge.label = 'hand-zone-source';
     container.addChild(badge);
     return badge;
@@ -2778,11 +2778,16 @@ function applyBadgeScale(view, scale) {
     for (const badge of [view.statsBadge, view.groupBadge]) {
         badge?.scale.set(factor);
     }
+    if (view.handZoneBadge) {
+        const { height, width } = view.handZoneBadge.boxSize;
+        view.handZoneBadge.scale.set(factor);
+        view.handZoneBadge.position.set((width * factor - cardWidth) / 2, (height * factor - cardHeight) / 2);
+    }
     view.markerBadge?.scale.set(Math.min(factor, view.markerBadge.widestScale));
     (view.counterBadges ?? []).forEach((badge, index) => {
         badge.scale.set(factor);
-        // Below the group's number, or below the eye of a known card, which would hide the count.
-        const under = view.groupBadge?.visible ? 34 * factor : (view.knownBadge ? 28 : 0) + 13 * factor;
+        // Below the group's number or the zone's name, or below the eye of a known card, which would hide the count.
+        const under = view.groupBadge?.visible || view.handZoneBadge ? 34 * factor : (view.knownBadge ? 28 : 0) + 13 * factor;
         badge.position.set(-cardWidth / 2 + 6, -cardHeight / 2 + under + index * 22 * factor);
     });
     if (view.choiceBadge) {
@@ -3091,7 +3096,9 @@ function createCardView(model, options = {}) {
         const outline = new Graphics();
         const outlineWidth = model.targetable ? 5 : 4;
         const outlineInset = outlineWidth / 2;
-        outline.lineStyle(outlineWidth + 5, outlineColor, 0.24);
+        // A commander stays yellow; a brighter blue rim says it can be cast now.
+        const castable = model.handZone === 'commandZone' && model.actionable && !model.targetable;
+        outline.lineStyle(outlineWidth + 5, castable ? PIXI_CARD_OUTLINE_COLORS.actionable : outlineColor, castable ? 0.85 : 0.24);
         outline.drawRoundedRect(
             -width / 2 - 4,
             -height / 2 - 4,
@@ -3262,6 +3269,8 @@ function sceneCardModel(card, sceneZone = '') {
         // Effective keywords from the engine (null: none sent) and the ones
         // an effect granted (not printed), drawn with a blue glow.
         grantedKeywords: card.grantedKeywords ?? raw.grantedKeywords ?? null,
+        // The zone a card shown with the hand really lies in.
+        handZone: card.handZone ?? null,
         imageUrl: card.imageUrl ||
             card.urlFront ||
             card.selectedOption?.imageUrl ||
@@ -3293,7 +3302,6 @@ function indexLiveSceneViews() {
         for (const view of [
             ...entry.permanentViews,
             ...entry.handViews,
-            ...(entry.zoneViews ?? []),
         ]) {
             if (view.cardId) {
                 liveCardPositions.set(view.cardId, {
@@ -3332,6 +3340,7 @@ function liveViewFingerprint(card, zone, options = {}) {
         model.commander,
         model.counters,
         model.grantedKeywords,
+        model.handZone,
         model.imageUrl,
         model.keywords,
         model.knownToViewer,
@@ -3438,22 +3447,6 @@ function renderLiveScene() {
             cardLayer.addChild(view);
             return view;
         });
-        // The local player's commander opens the hand fan, badged; other seats
-        // keep it at the start of the back row. Library, graveyard and exile
-        // are chips on the player's seat.
-        const commandCards = (player.zones ?? []).find(zone => zone.id === 'commandZone')?.cards ?? [];
-        const commanderInHand = pixiCommanderPlace(player, layers.value) === 'hand';
-        const commandViews = commandCards.map(card => {
-            const view = createLiveCardView(card, player, 'commandZone', indexedViews);
-            if (commanderInHand) {
-                if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, 'commandZone');
-                handLayer.addChild(view);
-            } else {
-                cardLayer.addChild(view);
-            }
-            return view;
-        });
-        const zoneViews = commanderInHand ? [] : commandViews;
         // Four-player spectators: a hand card without a face to show is a
         // card back, not a text placeholder.
         const hiddenAsBack = card => (spectatorMulti.value && !card.faceDown && !card.imageUrl ? { ...card, faceDown: true } : card);
@@ -3466,19 +3459,24 @@ function renderLiveScene() {
             }
             return view;
         });
-        if (commanderInHand) playerHandViews.unshift(...commandViews);
-        if (player.local && layers.value.handCastables) {
-            // Cards the engine lets you cast or play from a graveyard or an
-            // exile zone join the end of the fan as linked copies; clicking
-            // one sends the real card and its real zone.
-            for (const { card, player: owner, zone } of pixiHandZoneCastables(allPlayers.value)) {
-                const copy = { ...card, id: `${card.id}:hand-${zone}`, raw: card.raw ?? card };
-                const view = createLiveCardView(copy, owner, zone, indexedViews);
-                view.handZoneSource = zone;
-                if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, zone);
-                handLayer.addChild(view);
-                playerHandViews.push(view);
-            }
+        // Cards of other zones shown with the hand, framed and named by zone. The
+        // commander opens it while it is in the command zone; what the engine lets
+        // the player use from a graveyard or an exile zone closes it, as linked
+        // copies: a click sends the real card and its real zone.
+        const addZoneView = (card, owner, zone) => {
+            const view = createLiveCardView({ ...card, handZone: zone, raw: card.raw ?? card }, owner, zone, indexedViews);
+            if (!view.handZoneBadge) view.handZoneBadge = createHandZoneBadge(view.visual, zone);
+            (player.local ? handLayer : opponentHandLayer).addChild(view);
+            return view;
+        };
+        const commandCards = (player.zones ?? []).find(zone => zone.id === 'commandZone')?.cards ?? [];
+        playerHandViews.unshift(...commandCards.map(card => addZoneView(card, player, 'commandZone')));
+        const watching = viewMode.value === 'spectator';
+        if (layers.value.handCastables && (watching || player.local)) {
+            const usable = pixiHandZoneCastables(allPlayers.value, watching ? { watchedPlayerId: player.id } : {});
+            playerHandViews.push(...usable.map(({ card, player: owner, zone }) => (
+                addZoneView({ ...card, id: `${card.id}:hand-${zone}` }, owner, zone)
+            )));
         }
         for (const view of playerHandViews) {
             view.inLocalHand = Boolean(player.local) && layers.value.handFan;
@@ -3491,7 +3489,6 @@ function renderLiveScene() {
             handViews: playerHandViews,
             permanentViews,
             player,
-            zoneViews,
         });
     }
     linkedExileViews = allPlayers.value.flatMap(player => {
@@ -3528,7 +3525,7 @@ function renderLiveScene() {
     }));
     destroyStaleLiveViews(indexedViews);
     const currentIds = new Set([...livePlayerViews.flatMap(entry => [
-        ...entry.permanentViews, ...entry.handViews, ...(entry.zoneViews ?? []),
+        ...entry.permanentViews, ...entry.handViews,
     ]), ...linkedExileViews, ...freeViews].map(view => view.cardId));
     for (const id of liveCardPositions.keys()) {
         if (!currentIds.has(id)) liveCardPositions.delete(id);
@@ -3758,10 +3755,8 @@ function layoutBoard(entry, board, width) {
     })
         .filter(group => !group.cards[0].attachedTo)
         .map(group => ({ ...group, views: group.cards.map(card => viewsById.get(card.id)) }));
-    const commandGroups = (entry.zoneViews ?? []).map(view => ({ count: 1, views: [view] }));
     const creatures = groups.filter(group => group.cards[0].kind === 'creature');
     const back = [
-        ...commandGroups,
         ...groups.filter(group => group.cards[0].kind === 'land'),
         ...groups.filter(group => !['creature', 'land'].includes(group.cards[0].kind)),
     ];
@@ -3812,6 +3807,7 @@ function layoutLocalHand(views, hand, width, height) {
         view.handIndex = index;
         view.visible = handsVisible();
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+        applyBadgeScale(view, view.restScale);
         if (!view.hovered) view.hitArea = view.inLocalHand ? handSlotHitArea : cardHitArea;
     });
 }
@@ -3826,6 +3822,7 @@ function layoutSpectatorHand(views, hand) {
         view.visible = handsVisible();
         view.hitArea = cardHitArea;
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+        applyBadgeScale(view, view.restScale);
     });
 }
 
@@ -3841,6 +3838,7 @@ function layoutOpponentHand(views, hand) {
         const slot = fan[index];
         view.visible = handsVisible();
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+        applyBadgeScale(view, view.restScale);
     });
 }
 
@@ -3859,7 +3857,7 @@ function getCardBounds(cardId) {
     if (!app || !cardId) return null;
     const view = livePlayerViews
         // Permanents only: a card in hand is too small and too low to frame.
-        .flatMap(entry => [...entry.permanentViews, ...(entry.zoneViews ?? [])])
+        .flatMap(entry => entry.permanentViews)
         .find(candidate => candidate.cardId === cardId && !candidate.destroyed);
     if (!view) return null;
     const bounds = view.getBounds();
@@ -3958,7 +3956,7 @@ function layoutScene() {
     // An eliminated player's board stays visible, greyed out.
     for (const entry of livePlayerViews) {
         const out = multi && pixiPlayerEliminated(entry.player);
-        for (const view of [...entry.permanentViews, ...entry.handViews, ...(entry.zoneViews ?? [])]) {
+        for (const view of [...entry.permanentViews, ...entry.handViews]) {
             view.alpha = out ? 0.42 : 1;
             view.filters = out ? [eliminatedFilter()] : null;
         }

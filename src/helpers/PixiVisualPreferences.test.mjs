@@ -73,7 +73,7 @@ describe('visual preferences', () => {
         const standard = pixiTableLayers('spectator', { presentation: 'standard' });
         const player = pixiTableLayers('player');
         expect(artistic.scoreboard && artistic.story && artistic.cinematic).toBe(true);
-        expect(standard).toEqual({ ...player, actions: false, handCastables: false, prompt: false, spectatorControls: true });
+        expect(standard).toEqual({ ...player, actions: false, prompt: false, spectatorControls: true });
         expect(pixiTableLayers('player', { presentation: 'standard' }), 'players are unaffected').toEqual(player);
         expect(pixiTableLayers('spectator', { presentation: 'standard', portrait: true }).scoreboard, 'a Short keeps its scorebug').toBe(true);
     });

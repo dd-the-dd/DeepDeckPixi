@@ -1824,6 +1824,25 @@ describe('GameSessionClient', () => {
         })]);
     });
 
+    test('Feature: a watched frame names the graveyard or exile card its action uses, never a face-down one.', () => {
+        const pile = (id, flags = {}) => ({
+            controller: 'player-2', definition: { id, name: id, rules: [], typeLine: 'Instant' }, flags, instanceId: id, owner: 'player-2', tapped: false,
+        });
+        const usableBy = (cardInstanceId, kind = 'castSpell') => {
+            const view = sessionView();
+            view.state.players[1].graveyard = [pile('grave')];
+            view.state.players[1].exile = [pile('open'), pile('down', { faceDown: true })];
+            const { exile, graveyard } = projectGameSessionView({
+                ...view, decision: null, selectedAction: { cardInstanceId, id: 'action', kind, playerId: 'player-2' },
+            }).players[1].zones;
+            return [...graveyard.cards, ...exile.cards].map(card => card.actionState.usableBy);
+        };
+        expect(usableBy('grave')).toEqual(['player-2', undefined, undefined]);
+        expect(usableBy('open', 'playLand')).toEqual([undefined, 'player-2', undefined]);
+        expect(usableBy('down')).toEqual([undefined, undefined, undefined]);
+        expect(usableBy('grave', 'chooseResolution')).toEqual([undefined, undefined, undefined]);
+    });
+
     test('Bug: Commander and mulligan art survive Rust definition-id changes.', () => {
         const catalog = gameSessionCardCatalogFromDeckSelections([{
             cards: [{
