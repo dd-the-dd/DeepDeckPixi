@@ -67,7 +67,7 @@ describe('cards of other zones shown with the hand', () => {
         }
         expect(shown.c).toEqual({ badges: [], board: ['c-commander'], hand: ['c-hand'] });
         // The count of a hand is the host's: the commander is not in it.
-        if (!extra.viewMode) expect(wrapper.findAll('.pixi-hand-count').map(count => count.text())).toEqual(['1', '1', '1']);
+        if (!extra.viewMode) expect(wrapper.findAll('.pixi-hand-count').map(count => count.text())).toEqual(['1 en main', '1 en main', '1 en main']);
         wrapper.unmount();
     });
 
