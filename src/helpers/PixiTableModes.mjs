@@ -555,16 +555,42 @@ export function pixiThreatPlayerId(byPlayer, players = [], { margin = 0.05 } = {
     return best && total > 0 && best.value / total >= 1 / alive.length + margin ? best.id : null;
 }
 
-/** Face-up spectator hand: an overlapping row, left to right. */
-export function pixiSpectatorHandRow({ count, x, bottom, cardWidth, step, maxWidth = Infinity }) {
+/**
+ * Face-up spectator hand: an overlapping row, left to right. `strips` is the
+ * width each card keeps in view under the next one (0: none asked).
+ */
+export function pixiSpectatorHandRow({ count, x, bottom, cardWidth, step, maxWidth = Infinity, strips = [] }) {
     const cardHeight = tall(cardWidth);
-    // A crowded hand overlaps more to stay inside `maxWidth`.
-    if (count > 1 && Number.isFinite(maxWidth)) step = Math.min(step, Math.max(0, maxWidth - cardWidth) / (count - 1));
-    return Array.from({ length: Math.max(0, count) }, (_, index) => ({
-        rotation: 0,
-        x: x + cardWidth / 2 + index * step,
-        y: bottom - cardHeight / 2,
-    }));
+    const kept = Array.from({ length: Math.max(0, count - 1) }, (_, index) => strips[index] ?? 0);
+    // A crowded hand overlaps more to stay inside `maxWidth`; the asked strips stay.
+    if (count > 1 && Number.isFinite(maxWidth)) {
+        const room = Math.max(0, maxWidth - cardWidth);
+        step = Math.min(step, room / (count - 1));
+        const wide = kept.filter(strip => strip > step);
+        const left = room - wide.reduce((sum, strip) => sum + strip, 0);
+        if (wide.length < kept.length) step = Math.min(step, Math.max(0, left) / (kept.length - wide.length));
+    }
+    let left = x + cardWidth / 2;
+    return Array.from({ length: Math.max(0, count) }, (_, index) => {
+        const slot = { rotation: 0, x: left, y: bottom - cardHeight / 2 };
+        left += Math.max(step, kept[index] ?? 0);
+        return slot;
+    });
+}
+
+/**
+ * How far each card of a crowded hand rises so that the zone's name at its
+ * top-left corner clears the cards drawn over it. `names` holds the name's size
+ * for a card of another zone, null for a card of the hand; `step` is the space
+ * between two cards. No card rises when every name fits in it.
+ */
+export function pixiHandZoneLifts(names = [], step = Infinity) {
+    if (!names.some((name, index) => name && index < names.length - 1 && name.width > step)) return names.map(() => 0);
+    const lifts = names.map(() => 0);
+    for (let index = names.length - 2; index >= 0; index -= 1) {
+        if (names[index]) lifts[index] = names[index].height + (names[index + 1] ? lifts[index + 1] : 0);
+    }
+    return lifts;
 }
 
 const CASTING_ACTION = /^(cast|play)/iu;

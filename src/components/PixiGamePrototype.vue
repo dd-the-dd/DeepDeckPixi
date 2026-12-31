@@ -1569,6 +1569,7 @@ import {
 import {
     pixiEvaluation,
     pixiHandZoneCastables,
+    pixiHandZoneLifts,
     PIXI_SEAT_COLORS,
     pixiAttackLean,
     pixiScoreboard,
@@ -2773,8 +2774,9 @@ function setGroupBadge(view, count) {
 }
 
 // Badges keep a readable size on small, far-away cards.
+const badgeFactor = scale => Math.min(2.4, Math.max(1, 0.9 / Math.max(0.05, scale)));
 function applyBadgeScale(view, scale) {
-    const factor = Math.min(2.4, Math.max(1, 0.9 / Math.max(0.05, scale)));
+    const factor = badgeFactor(scale);
     for (const badge of [view.statsBadge, view.groupBadge]) {
         badge?.scale.set(factor);
     }
@@ -3096,9 +3098,9 @@ function createCardView(model, options = {}) {
         const outline = new Graphics();
         const outlineWidth = model.targetable ? 5 : 4;
         const outlineInset = outlineWidth / 2;
-        // A commander stays yellow; a brighter blue rim says it can be cast now.
+        // A commander is yellow, castable or not: a brighter rim says it can be cast now.
         const castable = model.handZone === 'commandZone' && model.actionable && !model.targetable;
-        outline.lineStyle(outlineWidth + 5, castable ? PIXI_CARD_OUTLINE_COLORS.actionable : outlineColor, castable ? 0.85 : 0.24);
+        outline.lineStyle(outlineWidth + 5, outlineColor, castable ? 0.75 : 0.24);
         outline.drawRoundedRect(
             -width / 2 - 4,
             -height / 2 - 4,
@@ -3791,6 +3793,12 @@ function layoutBoard(entry, board, width) {
     }
 }
 
+// The zone's name on a card drawn at `scale`, in screen pixels.
+function zoneNameSize(view, scale) {
+    const size = scale * badgeFactor(scale);
+    return { height: view.handZoneBadge.boxSize.height * size, width: view.handZoneBadge.boxSize.width * size };
+}
+
 function layoutLocalHand(views, hand, width, height) {
     handViews = views;
     const fan = pixiHandFanB({
@@ -3802,11 +3810,15 @@ function layoutLocalHand(views, hand, width, height) {
         spacing: hand.spacing,
     });
     const scale = hand.cardWidth / cardWidth;
+    // A crowded hand (a phone) leaves no room for a zone's name between two cards:
+    // the cards of other zones then rise, one line above those that cover them.
+    const step = fan.length > 1 ? fan[1].x - fan[0].x : Infinity;
+    const lifts = pixiHandZoneLifts(views.map(view => (view.handZoneBadge ? zoneNameSize(view, scale) : null)), step);
     views.forEach((view, index) => {
         const slot = fan[index];
         view.handIndex = index;
         view.visible = handsVisible();
-        placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
+        placeLiveView(view, slot.x, slot.y - lifts[index], slot.rotation, scale, index);
         applyBadgeScale(view, view.restScale);
         if (!view.hovered) view.hitArea = view.inLocalHand ? handSlotHitArea : cardHitArea;
     });
@@ -3814,8 +3826,12 @@ function layoutLocalHand(views, hand, width, height) {
 
 // A spectator sees hands face up (when known), as small overlapping rows.
 function layoutSpectatorHand(views, hand) {
-    const row = pixiSpectatorHandRow({ ...hand, count: views.length });
     const scale = hand.cardWidth / cardWidth;
+    const row = pixiSpectatorHandRow({
+        ...hand,
+        count: views.length,
+        strips: views.map(view => (view.handZoneBadge ? zoneNameSize(view, scale).width : 0)),
+    });
     views.forEach((view, index) => {
         const slot = row[index];
         view.handIndex = index;
@@ -3831,14 +3847,23 @@ function handsVisible() {
     return viewMode.value === 'player' || handsShown.value;
 }
 
-function layoutOpponentHand(views, hand) {
-    const fan = pixiOpponentHandFan({ backWidth: hand.backWidth, centerX: hand.centerX, count: views.length });
+function layoutOpponentHand(views, hand, rightLimit) {
+    const cards = views.filter(view => !view.handZoneBadge);
+    const others = views.filter(view => view.handZoneBadge);
+    const fan = pixiOpponentHandFan({ backWidth: hand.backWidth, centerX: hand.centerX, count: cards.length });
     const scale = hand.backWidth / cardWidth;
-    views.forEach((view, index) => {
+    // The commander lies whole at the end of the fan of backs, which hangs half out of view.
+    const end = Math.min((fan.at(-1)?.x ?? hand.centerX) + hand.backWidth * 0.8, rightLimit - hand.backWidth / 2);
+    others.forEach((view, index) => {
+        const left = others.length - 1 - index;
+        view.visible = handsVisible();
+        placeLiveView(view, end - left * zoneNameSize(view, scale).width, (cardHeight * scale) / 2 + 5, 0, scale, 100 + index);
+        applyBadgeScale(view, view.restScale);
+    });
+    cards.forEach((view, index) => {
         const slot = fan[index];
         view.visible = handsVisible();
         placeLiveView(view, slot.x, slot.y, slot.rotation, scale, index);
-        applyBadgeScale(view, view.restScale);
     });
 }
 
@@ -3930,7 +3955,7 @@ function layoutScene() {
         if (duel || multi || layout.portrait) {
             layoutSpectatorHand(entry.handViews, seat.hand);
         } else {
-            layoutOpponentHand(entry.handViews, seat.hand);
+            layoutOpponentHand(entry.handViews, seat.hand, seat.board.x1);
         }
     });
     layoutLinkedExileViews();

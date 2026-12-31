@@ -4,6 +4,7 @@ import {
     pixiStackShowcase,
     pixiAttackLean,
     pixiEvaluation,
+    pixiHandZoneLifts,
     pixiHandZoneCastables,
     pixiScoreboard,
     PIXI_CINEMA_STACK_LIMIT,
@@ -509,6 +510,10 @@ describe('spectated table of three or four players', () => {
         expect(row.at(-1).x + 30).toBeLessThanOrEqual(270.001);
         const loose = pixiSpectatorHandRow({ count: 2, x: 0, bottom: 300, cardWidth: 60, step: 45, maxWidth: 270 });
         expect(loose[1].x - loose[0].x).toBe(45);
+        // The name of another zone stays in view: the hand's own cards give way.
+        const named = pixiSpectatorHandRow({ count: 8, x: 0, bottom: 300, cardWidth: 60, step: 45, maxWidth: 270, strips: [40, 0, 0, 0, 0, 0, 40, 40] });
+        expect([named[1].x - named[0].x, named[7].x - named[6].x]).toEqual([40, 40]);
+        expect(named.at(-1).x + 30).toBeLessThanOrEqual(270.001);
     });
 
     test('the turn ring lists seats in turn order with the active and eliminated ones', () => {
@@ -585,6 +590,13 @@ describe('pixiShortPlayerName', () => {
         expect(pixiShortPlayerName({ id: 'x', name: '(frozen)' })).toBe('(frozen)');
         expect(pixiShortPlayerName(null)).toBe('');
     });
+});
+
+test('in a crowded hand, the cards of other zones rise until each name clears the cards over it', () => {
+    const name = { height: 20, width: 36 };
+    expect(pixiHandZoneLifts([name, null, null, name, name], 48)).toEqual([0, 0, 0, 0, 0]);
+    expect(pixiHandZoneLifts([name, null, null, name, name], 8)).toEqual([20, 0, 0, 20, 0]);
+    expect(pixiHandZoneLifts([name, name, null, null], 8)).toEqual([40, 20, 0, 0]);
 });
 
 describe('cards of other zones a player may use now', () => {
