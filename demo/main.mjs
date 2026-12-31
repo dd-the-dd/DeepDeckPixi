@@ -39,6 +39,27 @@ if (query.has('storm')) {
     const player = initial.players.find(candidate => candidate.local);
     if (player) player.storm = { castThisTurn: Number(query.get('storm')) || 0, deck: true, seen: false };
 }
+// ?zones=1: every seat keeps a commander in its command zone; watching, the viewer's seat
+// is about to play the sample graveyard and exile cards. &hand=<n> sizes the open hands.
+if (query.get('zones') === '1') {
+    const commanders = { ines: 'goyf', jules: 'solitude', mathilde: 'adeline', me: 'ragavan' };
+    for (const player of initial.players) {
+        const key = commanders[player.id];
+        player.zones.push({ cards: [{ actionable: Boolean(player.local) && viewMode === 'player', commander: true, id: `commander-${player.id}`, imageUrl: pixiDemoImageUrl(key), kind: 'zone', name: key, sourceZone: 'commandZone' }], count: 1, id: 'commandZone' });
+    }
+}
+if (viewMode === 'spectator') {
+    for (const zone of initial.players.find(player => player.local).zones) {
+        for (const card of zone.cards) if (card.actionable) card.raw = { ...card.raw, actionState: { ...card.raw?.actionState, playedBy: 'me' } };
+    }
+}
+if (query.has('hand')) {
+    for (const player of initial.players) {
+        const count = Number(query.get('hand'));
+        player.hand = Array.from({ length: count }, (_, index) => ({ ...player.hand[index % player.hand.length], id: `${player.id}-hand-${index}` }));
+        player.handCount = count;
+    }
+}
 // ?top=owner or everyone: the viewer, or the opponent, has a library whose top card is shown;
 // in the sandbox, any value gives the sample deck a permanent that shows it.
 if (query.has('top')) {

@@ -65,6 +65,15 @@ test('Pixi only gives an idle commander a yellow outline in the command zone', (
     ).toBeNull();
 });
 
+test('a card shown with the hand is framed by the zone it lies in, castable or not', () => {
+    for (const zone of ['commandZone', 'graveyard', 'exile']) {
+        for (const actionable of [true, false]) {
+            expect(pixiCardOutlineColor({ actionable, handZone: zone, sceneZone: zone })).toBe(PIXI_CARD_OUTLINE_COLORS[zone]);
+        }
+    }
+    expect(pixiCardOutlineColor({ handZone: 'exile', targetable: true })).toBe(PIXI_CARD_OUTLINE_COLORS.targetable);
+});
+
 test('target selection takes precedence over every zone outline', () => {
     expect(
         pixiCardOutlineColor({

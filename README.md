@@ -305,6 +305,19 @@ projection keeps it as `state.summoningSick`), except for a creature whose
 effective keywords include `haste`, which can attack. Without an engine, the
 sandbox marks a creature that arrived this turn, until the next turn.
 
+## Cards of other zones, with the hand
+
+Playing or watching, with two players or more, the hand also shows the cards its player may play from
+elsewhere, framed and named by zone: yellow, the commander while it is in the command zone; violet, a
+graveyard card; red, an exiled one. They stay in their pile, are not in the hand's count, and a click on
+one is a click on the card in its pile.
+
+A graveyard or exile card appears only when the Engine says it can be cast or played now. Playing: its
+actions (`actionState.options`) or its playable cards (`actionState.plays`). Watching: `actionState.playedBy`, a
+player id, which `projectGameSessionView` sets from the frame's `selectedAction`, never for a face-down
+card. A frame names only the action chosen, so a watched card appears on the frame that plays it; a host
+that knows every playable card may set `playedBy` itself. `scene.layers.handCastables: false` hides them.
+
 ## Visual preferences
 
 The settings menu (⚙, bottom right: among a live seat's buttons, in the dock

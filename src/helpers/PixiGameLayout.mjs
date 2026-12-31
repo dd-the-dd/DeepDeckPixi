@@ -29,6 +29,10 @@ export function pixiCardOutlineColor(card = {}) {
     if (card.targetable) {
         return PIXI_CARD_OUTLINE_COLORS.targetable;
     }
+    // Shown with the hand: the frame says which zone it comes from.
+    if (card.handZone) {
+        return PIXI_CARD_OUTLINE_COLORS[card.handZone] ?? null;
+    }
     if (card.actionable && card.sceneZone === 'graveyard') {
         return PIXI_CARD_OUTLINE_COLORS.graveyard;
     }
