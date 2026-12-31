@@ -170,6 +170,8 @@ const decklistPlayerId = ref(null);
 const analysis = shallowRef(null);
 let cueSerial = 0;
 let lastFrame = -1;
+/** Live: this game's intro was already shown. */
+let introduced = false;
 let clock = null;
 let holdUntil = 0;
 /** The sting on screen (`{ event }`) while a shot's images load, or null. */
@@ -211,8 +213,11 @@ function buildDirector() {
 }
 
 /** A new director (late match context, new settings or frames): in replay,
- *  play the shown frame again so its cold open, intro and hold are not lost. */
+ *  play the shown frame again so its cold open, intro and hold are not lost.
+ *  Live, the intro plays once: on screen, it goes on and takes the new context. */
 function rebuild() {
+    const played = lastFrame;
+    const intro = activeCues.value.filter(cue => cue.kind === 'intro');
     if (!replay.value && !directed.value) {
         // Without direction the table shows the newest frame, of the newest game.
         if (nextScenes.length) liveScenes.value = nextScenes;
@@ -222,6 +227,10 @@ function rebuild() {
     }
     buildDirector();
     if (replay.value) playFrame(displayFrame.value);
+    else if (introduced && directed.value && played === liveFrame.value) {
+        lastFrame = played;
+        if (resolved.value.intro) activeCues.value = intro;
+    }
 }
 const sameGame = (one, other) => !one?.gameKey || !other?.gameKey || one.gameKey === other.gameKey;
 
@@ -229,6 +238,7 @@ const sameGame = (one, other) => !one?.gameKey || !other?.gameKey || one.gameKey
 function startGame(scenes) {
     nextScenes = [];
     endedAt = null;
+    introduced = false;
     holdUntil = 0;
     camera.value = null;
     decklistPlayerId.value = null;
@@ -486,6 +496,7 @@ function applyCues(frame, cues) {
             focusCamera(cue, now);
             continue;
         }
+        if (cue.kind === 'intro') introduced = true;
         if (SHOT_KINDS.has(cue.kind)) {
             const ms = cueDuration(cue);
             holdUntil = Math.max(holdUntil, now + ms);
