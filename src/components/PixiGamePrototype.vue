@@ -3461,7 +3461,7 @@ function renderLiveScene() {
         });
         // Cards of other zones shown with the hand, framed and named by zone. The
         // commander opens it while it is in the command zone; what the engine lets
-        // the player use from a graveyard or an exile zone closes it, as linked
+        // the player play from a graveyard or an exile zone closes it, as linked
         // copies: a click sends the real card and its real zone.
         const addZoneView = (card, owner, zone) => {
             const view = createLiveCardView({ ...card, handZone: zone, raw: card.raw ?? card }, owner, zone, indexedViews);
@@ -3473,8 +3473,8 @@ function renderLiveScene() {
         playerHandViews.unshift(...commandCards.map(card => addZoneView(card, player, 'commandZone')));
         const watching = viewMode.value === 'spectator';
         if (layers.value.handCastables && (watching || player.local)) {
-            const usable = pixiHandZoneCastables(allPlayers.value, watching ? { watchedPlayerId: player.id } : {});
-            playerHandViews.push(...usable.map(({ card, player: owner, zone }) => (
+            const playable = pixiHandZoneCastables(allPlayers.value, watching ? { watchedPlayerId: player.id } : {});
+            playerHandViews.push(...playable.map(({ card, player: owner, zone }) => (
                 addZoneView({ ...card, id: `${card.id}:hand-${zone}` }, owner, zone)
             )));
         }

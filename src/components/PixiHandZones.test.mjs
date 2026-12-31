@@ -43,11 +43,12 @@ const seat = (id, { battlefield = [], command = [commander(id)], exile = [], gra
 const four = seats => ['a', 'b', 'c', 'd'].map(id => seat(id, { local: id === 'a', ...seats?.[id] }));
 
 /** What each seat's hand and board show, and the badge of every card that comes from another zone. */
-function table(players, extra = {}, props = {}) {
+async function table(players, extra = {}, props = {}) {
     const wrapper = mount(PixiGamePrototype, { props: { mode: extra.viewMode ? 'replay' : 'play', scene: { players, stack: [], ...extra }, ...props } });
     const vm = wrapper.vm;
-    vm.app = { renderer: { resize() {} }, screen: { height: 768, width: 1366 }, stage: new vm.Container(), ticker: { remove() {} }, destroy() {} };
+    vm.app = { renderer: { off() {} }, screen: { height: 768, width: 1366 }, stage: new vm.Container(), ticker: { remove() {} }, destroy() {} };
     vm.buildScene();
+    await wrapper.vm.$nextTick();
     const shown = Object.fromEntries(vm.livePlayerViews.map(({ handViews, permanentViews, player }) => [player.id, {
         badges: handViews.filter(view => view.handZoneBadge).map(view => view.handZoneBadge.badgeLabel.text),
         board: permanentViews.map(view => view.cardId),
@@ -59,8 +60,8 @@ function table(players, extra = {}, props = {}) {
 const modes = [['playing', {}], ['watching', { viewMode: 'spectator' }]];
 
 describe('cards of other zones shown with the hand', () => {
-    test.each(modes)('%s, four players: every commander opens its player\'s hand while in the command zone, and only then', (_, extra) => {
-        const { shown, wrapper } = table(four({ c: { battlefield: [commander('c')], command: [] } }), extra);
+    test.each(modes)('%s, four players: every commander opens its player\'s hand while in the command zone, and only then', async (_, extra) => {
+        const { shown, wrapper } = await table(four({ c: { battlefield: [commander('c')], command: [] } }), extra);
         for (const id of ['a', 'b', 'd']) {
             expect(shown[id]).toEqual({ badges: ['Cmdt'], board: [], hand: [`${id}-commander`, `${id}-hand`] });
         }
@@ -70,20 +71,20 @@ describe('cards of other zones shown with the hand', () => {
         wrapper.unmount();
     });
 
-    test.each(modes)('%s, a duel: the commander is in the hand of each player', (_, extra) => {
-        const { shown, wrapper } = table([seat('a', { local: true }), seat('b')], extra);
+    test.each(modes)('%s, a duel: the commander is in the hand of each player', async (_, extra) => {
+        const { shown, wrapper } = await table([seat('a', { local: true }), seat('b')], extra);
         expect([shown.a.hand, shown.b.hand]).toEqual([['a-commander', 'a-hand'], ['b-commander', 'b-hand']]);
         wrapper.unmount();
     });
 
-    test('playing: a graveyard and an exile card the engine offers close the hand, and act as in their pile', () => {
+    test('playing: a graveyard and an exile card the engine offers close the hand, and act as in their pile', async () => {
         const flashback = { actionable: true, id: 'flashback', name: 'Flashback', raw: { actionState: cast, id: 'flashback' } };
         const adventure = { actionable: true, id: 'adventure', name: 'Adventure', raw: { actionState: cast, id: 'adventure' } };
         const players = [
             seat('a', { command: [], exile: [{ id: 'lost', name: 'Lost' }, adventure], graveyard: [flashback, { id: 'dead', name: 'Dead' }], local: true }),
             seat('b', { command: [] }),
         ];
-        const { shown, vm, wrapper } = table(players);
+        const { shown, vm, wrapper } = await table(players);
         expect(shown.a).toEqual({ badges: ['Cim.', 'Exil'], board: [], hand: ['a-hand', 'flashback:hand-graveyard', 'adventure:hand-exile'] });
         expect(shown.b.hand).toEqual(['b-hand']);
         const copy = vm.livePlayerViews[0].handViews[1];
@@ -95,9 +96,9 @@ describe('cards of other zones shown with the hand', () => {
         wrapper.unmount();
     });
 
-    test('watching: the card a frame says is being used joins the hand of its player, never a face-down one', () => {
-        const usedBy = (id, player, more = {}) => ({ id, name: id, raw: { actionState: { usableBy: player }, id }, ...more });
-        const { shown, wrapper } = table(four({
+    test('watching: the card a frame says is being used joins the hand of its player, never a face-down one', async () => {
+        const usedBy = (id, player, more = {}) => ({ id, name: id, raw: { actionState: { playedBy: player }, id }, ...more });
+        const { shown, wrapper } = await table(four({
             b: { command: [], exile: [usedBy('down', 'b', { faceDown: true })], graveyard: [usedBy('escape', 'b')] },
         }), { viewMode: 'spectator' });
         expect(shown.b).toEqual({ badges: ['Cim.'], board: [], hand: ['b-hand', 'escape:hand-graveyard'] });

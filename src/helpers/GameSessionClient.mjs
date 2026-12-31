@@ -1041,6 +1041,11 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
     const chosenValues = options.battlefield ? pixiChosenValues(instance, options.chosenValues) : [];
     // Told only that a card can be used, the table opens it to learn how.
     const opens = presentationActions.length === 0 && options.playable?.has(instance.instanceId) === true;
+    // From a graveyard or exile, a cast comes with its cost and a land has none; the
+    // engine names no action, so an ability to activate there is told apart by both.
+    const told = opens ? options.playable.get(instance.instanceId) : null;
+    const playedFrom = ['exile', 'graveyard'].includes(sourceZone) && !told?.manaOnly &&
+        (Boolean(told?.castCost) || /\bland\b/iu.test(definition.typeLine ?? ''));
     return {
         ...metadata,
         canonicalRules: definition.rules ?? [],
@@ -1080,7 +1085,7 @@ function displayCard(instance, cardCatalog, actions, sourceZone = '', calculated
             actionable: presentationActions.length > 0 || opens,
             actions: presentationActions.map(action => action.label),
             ...(opens ? { opens } : {}),
-            ...(opens && options.playable.get(instance.instanceId)?.manaOnly ? { manaOnly: true } : {}),
+            ...(opens && playedFrom ? { plays: true } : {}),
             options: presentationActions,
         },
     };
@@ -1553,12 +1558,12 @@ export function projectGameSessionView(view, options = {}) {
         return castCost ? { ...card, castCost } : card;
     };
     // A watched or saved frame lists no options, only the action chosen: that card
-    // is used from its zone. One lying face down there is not pointed out.
-    const chosen = /^(cast|play|activate)/u.test(view.selectedAction?.kind ?? '') ? view.selectedAction : null;
-    const withChosenUse = instances => card => {
+    // is played from its zone. One lying face down there is not pointed out.
+    const chosen = /^(cast|play)/u.test(view.selectedAction?.kind ?? '') ? view.selectedAction : null;
+    const withChosenPlay = instances => card => {
         if (!chosen?.playerId || card.id !== chosen.cardInstanceId) return card;
         if (instances.find(instance => instance?.instanceId === card.id)?.flags?.faceDown) return card;
-        return { ...card, actionState: { ...card.actionState, usableBy: chosen.playerId } };
+        return { ...card, actionState: { ...card.actionState, playedBy: chosen.playerId } };
     };
     const cardCatalog = options.cardCatalog ?? {};
     const roles = options.playerRoles ?? [];
@@ -1628,10 +1633,10 @@ export function projectGameSessionView(view, options = {}) {
                 }
                 : card;
         });
-        exile.cards = exile.cards.map(withChosenUse(player.exile ?? []));
+        exile.cards = exile.cards.map(withChosenPlay(player.exile ?? []));
         exile.top = exile.cards.at(-1) ?? null;
         const graveyard = zoneView(player.graveyard ?? [], cardCatalog, actions, 'graveyard', playable);
-        graveyard.cards = graveyard.cards.map(withChosenUse(player.graveyard ?? []));
+        graveyard.cards = graveyard.cards.map(withChosenPlay(player.graveyard ?? []));
         graveyard.top = graveyard.cards.at(-1) ?? null;
         const libraryTopInstance = (player.library ?? []).at(-1) ?? null;
         const libraryTop = seesLibraryTop(view, player.id, libraryTopInstance, playerId => (

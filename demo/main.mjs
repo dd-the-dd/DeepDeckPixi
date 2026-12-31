@@ -40,7 +40,7 @@ if (query.has('storm')) {
     if (player) player.storm = { castThisTurn: Number(query.get('storm')) || 0, deck: true, seen: false };
 }
 // ?zones=1: every seat keeps a commander in its command zone; watching, the viewer's seat
-// is about to use the sample graveyard and exile cards. &hand=<n> sizes the open hands.
+// is about to play the sample graveyard and exile cards. &hand=<n> sizes the open hands.
 if (query.get('zones') === '1') {
     const commanders = { ines: 'goyf', jules: 'solitude', mathilde: 'adeline', me: 'ragavan' };
     for (const player of initial.players) {
@@ -50,7 +50,7 @@ if (query.get('zones') === '1') {
 }
 if (viewMode === 'spectator') {
     for (const zone of initial.players.find(player => player.local).zones) {
-        for (const card of zone.cards) if (card.actionable) card.raw = { ...card.raw, actionState: { ...card.raw?.actionState, usableBy: 'me' } };
+        for (const card of zone.cards) if (card.actionable) card.raw = { ...card.raw, actionState: { ...card.raw?.actionState, playedBy: 'me' } };
     }
 }
 if (query.has('hand')) {

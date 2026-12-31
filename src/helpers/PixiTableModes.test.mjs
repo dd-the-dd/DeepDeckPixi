@@ -597,8 +597,8 @@ describe('cards of other zones a player may use now', () => {
             pile('graveyard', [
                 { actionable: true, id: 'flashback', raw: { actionState: cast } },
                 { actionable: true, id: 'land', raw: { actionState: { options: [{ kind: 'playLand' }] } } },
-                { actionable: true, id: 'told', raw: { actionState: { opens: true, options: [] } } },
-                { actionable: true, id: 'mana', raw: { actionState: { manaOnly: true, opens: true, options: [] } } },
+                { actionable: true, id: 'told', raw: { actionState: { opens: true, options: [], plays: true } } },
+                { actionable: true, id: 'ability', raw: { actionState: { opens: true, options: [] } } },
                 { actionable: true, id: 'dredge', raw: { actionState: { options: [{ kind: 'chooseResolution' }] } } },
                 { id: 'text', oracleText: 'Flashback {2}{R}', raw: { oracleText: 'Flashback {2}{R}' } },
             ]),
@@ -610,11 +610,11 @@ describe('cards of other zones a player may use now', () => {
         expect(pixiHandZoneCastables([{ id: 'x' }])).toEqual([]);
     });
 
-    test('a watched table: only what the frame says that player uses, never a face-down card', () => {
-        const usableBy = id => ({ actionState: { usableBy: id } });
+    test('a watched table: only what the frame says that player plays, never a face-down card', () => {
+        const playedBy = id => ({ actionState: { playedBy: id } });
         const players = [{ id: 'a', zones: [
-            pile('graveyard', [{ id: 'one', raw: usableBy('a') }, { actionable: true, id: 'unsaid', raw: { actionState: cast } }]),
-            pile('exile', [{ faceDown: true, id: 'down', raw: usableBy('a') }, { id: 'stolen', raw: usableBy('b') }]),
+            pile('graveyard', [{ id: 'one', raw: playedBy('a') }, { actionable: true, id: 'unsaid', raw: { actionState: cast } }]),
+            pile('exile', [{ faceDown: true, id: 'down', raw: playedBy('a') }, { id: 'stolen', raw: playedBy('b') }]),
         ] }, { id: 'b', zones: [] }];
         expect(names(pixiHandZoneCastables(players, { watchedPlayerId: 'a' }))).toEqual(['a:graveyard:one']);
         expect(names(pixiHandZoneCastables(players, { watchedPlayerId: 'b' }))).toEqual(['a:exile:stolen']);

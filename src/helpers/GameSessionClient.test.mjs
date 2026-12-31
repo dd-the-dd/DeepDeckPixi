@@ -1824,23 +1824,32 @@ describe('GameSessionClient', () => {
         })]);
     });
 
-    test('Feature: a watched frame names the graveyard or exile card its action uses, never a face-down one.', () => {
+    test('Feature: a watched frame names the graveyard or exile card its action plays, never a face-down one.', () => {
         const pile = (id, flags = {}) => ({
             controller: 'player-2', definition: { id, name: id, rules: [], typeLine: 'Instant' }, flags, instanceId: id, owner: 'player-2', tapped: false,
         });
-        const usableBy = (cardInstanceId, kind = 'castSpell') => {
+        const playedBy = (cardInstanceId, kind = 'castSpell') => {
             const view = sessionView();
-            view.state.players[1].graveyard = [pile('grave')];
-            view.state.players[1].exile = [pile('open'), pile('down', { faceDown: true })];
+            Object.assign(view.state.players[0], { exile: [pile('open'), pile('down', { faceDown: true })], graveyard: [pile('grave')] });
             const { exile, graveyard } = projectGameSessionView({
                 ...view, decision: null, selectedAction: { cardInstanceId, id: 'action', kind, playerId: 'player-2' },
-            }).players[1].zones;
-            return [...graveyard.cards, ...exile.cards].map(card => card.actionState.usableBy);
+            }).players[0].zones;
+            return [...graveyard.cards, ...exile.cards].map(card => card.actionState.playedBy);
         };
-        expect(usableBy('grave')).toEqual(['player-2', undefined, undefined]);
-        expect(usableBy('open', 'playLand')).toEqual([undefined, 'player-2', undefined]);
-        expect(usableBy('down')).toEqual([undefined, undefined, undefined]);
-        expect(usableBy('grave', 'chooseResolution')).toEqual([undefined, undefined, undefined]);
+        expect(playedBy('grave')).toEqual(['player-2', undefined, undefined]);
+        expect(playedBy('open', 'playLand')).toEqual([undefined, 'player-2', undefined]);
+        expect(playedBy('down')).toEqual([undefined, undefined, undefined]);
+        expect(playedBy('grave', 'activateAbility')).toEqual([undefined, undefined, undefined]);
+    });
+
+    test('Feature: among the playable cards of a graveyard, those to cast or a land to play, not an ability.', () => {
+        const view = sessionView();
+        const pile = (id, typeLine) => ({ controller: 'player-1', definition: { id, name: id, rules: [], typeLine }, flags: {}, instanceId: id, owner: 'player-1', tapped: false });
+        view.state.players[0].graveyard = [pile('spell', 'Instant'), pile('land', 'Land'), pile('ability', 'Creature'), pile('mana', 'Land'), pile('dead', 'Instant')];
+        const cards = [{ cardInstanceId: 'spell', castCost: '{0}' }, { cardInstanceId: 'land' }, { cardInstanceId: 'ability' }, { cardInstanceId: 'mana', manaOnly: true }];
+        const { graveyard } = projectGameSessionView({ ...view, decision: { ...view.decision, options: [] }, playableCards: { cards } }).players[0].zones;
+        expect(graveyard.cards.map(card => [card.actionState.actionable, Boolean(card.actionState.plays)]))
+            .toEqual([[true, true], [true, true], [true, false], [true, false], [false, false]]);
     });
 
     test('Bug: Commander and mulligan art survive Rust definition-id changes.', () => {

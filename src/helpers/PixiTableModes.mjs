@@ -567,32 +567,32 @@ export function pixiSpectatorHandRow({ count, x, bottom, cardWidth, step, maxWid
     }));
 }
 
-const USING_ACTION = /^(cast|play|activate)/iu;
+const CASTING_ACTION = /^(cast|play)/iu;
 
-/** Whether the engine offers a way to use this card from where it is (never one that only makes mana). */
-function usableFromZone(card) {
+/** Whether the engine offers to cast or play this card from where it is. */
+function playableFromZone(card) {
     const state = card?.raw?.actionState ?? card?.actionState ?? {};
     // A seat told only its playable cards has no options until it opens one.
-    if (state.opens) return !state.manaOnly;
-    return Array.isArray(state.options) && state.options.some(option => USING_ACTION.test(String(option?.kind ?? '')));
+    if (state.opens) return Boolean(state.plays);
+    return Array.isArray(state.options) && state.options.some(option => CASTING_ACTION.test(String(option?.kind ?? '')));
 }
 
 /**
- * The cards of the graveyards and exile zones that a player may use right now
- * (cast, flashback, escape, a land to play, an ability to activate there…).
+ * The cards of the graveyards and exile zones that a player may cast or play
+ * right now (flashback, escape, an adventure on exile, a land to play…).
  * They stay in their zone; the table shows linked copies with that player's
  * hand. The engine alone says which: its actions, its playable cards, or the
  * action a watched frame says was chosen. The card's text is never read.
  *
  * Without `watchedPlayerId`, those the local player may act on. With it, those
- * the watched frame says that player may use, never a face-down one.
+ * the watched frame says that player plays, never a face-down one.
  */
 export function pixiHandZoneCastables(players = [], { watchedPlayerId = null } = {}) {
     const offered = watchedPlayerId === null
-        ? card => card.actionable && usableFromZone(card)
+        ? card => card.actionable && playableFromZone(card)
         : card => {
-            const usableBy = (card.raw?.actionState ?? card.actionState)?.usableBy ?? null;
-            return usableBy !== null && String(usableBy) === String(watchedPlayerId);
+            const playedBy = (card.raw?.actionState ?? card.actionState)?.playedBy ?? null;
+            return playedBy !== null && String(playedBy) === String(watchedPlayerId);
         };
     return ['graveyard', 'exile'].flatMap(zone => players.flatMap(player => (
         ((player?.zones ?? []).find(candidate => candidate.id === zone)?.cards ?? [])
