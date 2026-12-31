@@ -235,6 +235,37 @@ describe('PixiBroadcastStage', () => {
         expect(all.findIndex(scene => scene.players === toRaw(shown.players))).toBe(4);
     });
 
+    test.each([2, 4])('live broadcast, %i players: a context that arrives late completes the intro, never plays it again', async count => {
+        const all = scenes().map(scene => ({ ...scene, players: Array.from({ length: count }, (_, index) => ({ ...scene.players[index % 2], id: `p${index}`, name: `Player ${index + 1}` })) }));
+        const wrapper = mountStage({ bufferFrames: 3, matchContext: null, scene: all[0], settings: 'broadcast' });
+        for (let index = 1; index < 5; index += 1) await wrapper.setProps({ scene: all[index] });
+        const layer = wrapper.findComponent(BroadcastLayerStub);
+        const intros = new Set();
+        let gone = false;
+        const watchIntro = async ms => {
+            for (let step = 0; step < ms / 100; step += 1) {
+                await vi.advanceTimersByTimeAsync(100);
+                const intro = layer.props('cues').find(cue => cue.kind === 'intro');
+                if (intro) {
+                    expect(gone).toBe(false);
+                    intros.add(intro.id);
+                } else gone = intros.size > 0;
+            }
+        };
+        await watchIntro(1000);
+        expect(intros.size).toBe(1);
+        expect(layer.props('players').map(player => player.name)).toEqual(all[0].players.map(player => player.name));
+        await wrapper.setProps({ matchContext: { ...duelContext, status: 'pending' } });
+        await watchIntro(1000);
+        await wrapper.setProps({ matchContext: duelContext });
+        await watchIntro(1000);
+        expect(gone).toBe(false);
+        expect(layer.props('matchContext')).toEqual(duelContext);
+        await watchIntro(20000);
+        expect(intros.size).toBe(1);
+        expect(gone).toBe(true);
+    });
+
     test('live broadcast: card images that arrive late also reach the buffered frames', async () => {
         const card = (id, name, imageUrl = '') => ({ id, imageUrl, name, typeLine: 'Land' });
         const table = (turn, imageUrl) => ({
